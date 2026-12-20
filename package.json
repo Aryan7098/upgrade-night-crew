@@ -1,0 +1,19 @@
+{
+  "name": "night-shift-docs-drift",
+  "version": "0.1.0",
+  "description": "Docs Drift Fixer: an overnight Omega agent crew that finds broken docs code examples, has Tirion fix them, and opens PRs only after the snippet runs and the SonarQube quality gate passes.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@future-agi/omega-core": "^1.8.3",
+    "@future-agi/omega-memory": "^1.8.3",
+    "@future-agi/omega-sdk": "^1.8.3"
+  }
+}

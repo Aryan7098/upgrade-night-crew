@@ -1,0 +1,50 @@
+# Docs Drift Fixer (Night Shift)
+
+Overnight, a crew of Omega agents finds README and docs code examples that no longer work against the real code. Tirion fixes the docs, and a PR only opens once the snippet runs and SonarQube's quality gate passes. You wake up to a morning report.
+
+Built for the WeMakeDevs Night Shift hackathon. The design is in [planning/SPEC.md](planning/SPEC.md).
+
+## The crew
+
+```
+Scout ──► Runner ──► Fixer (Tirion) ──► Gatekeeper (SonarQube) ──► Reporter
+```
+
+| Agent | Job |
+|---|---|
+| Scout | finds JS/TS code blocks in a target's `*.md` files |
+| Runner | runs each snippet in a sandbox with no tokens and sorts the failures; only real drift moves on |
+| Fixer | Tirion runs headless in a throwaway git worktree and edits the markdown |
+| Gatekeeper | re-runs the fixed snippet, rejects any non-`.md` change, opens a PR on the fork, waits for the SonarQube Cloud gate |
+| Reporter | writes `runs/<date>/morning-report.md` |
+
+Status: foundation only so far (crash-safe state, logging, config). The agents come next.
+
+## Setup
+
+Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncode/tirion) CLI.
+
+1. Install dependencies:
+   ```sh
+   npm install
+   ```
+2. Copy `.env.example` to `.env` and fill in the model API key, `GITHUB_TOKEN`, `SONAR_TOKEN` and `SONAR_ORG`. `SHIFT_END` (local `HH:MM`) and `MAX_FIXES` have defaults. `.env` is gitignored, and the loader in `src/env.mjs` never prints values.
+3. Check the targets in `targets.json` (forks of yaml, ajv and xstate, with their SonarQube Cloud project keys).
+4. Run the tests:
+   ```sh
+   npm test
+   ```
+
+## How it survives a pulled plug
+
+- `src/state.mjs` writes every JSON file to a temp file, fsyncs it, and renames it over the target, so a kill leaves the previous file intact.
+- Finished snippets go into the append-only `state/ledger.jsonl`; a restart skips them.
+- The latest workflow checkpoint lives in `state/checkpoint.json` and is cleared when a snippet's workflow ends.
+- `src/log.mjs` writes `runs/<date>/night.log.jsonl` and a readable `runs/<date>/night.log`.
+
+## Tools used
+
+- **Tirion**: built this project, and is the crew's Fixer.
+- **Omega** (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`): agent workflows, checkpoints, running Tirion as a subagent.
+- **SonarQube Cloud**: Automatic Analysis on this repo and on the target forks; the Gatekeeper waits for each PR's quality gate.
+- **Claude Code**: planning notes in [planning/](planning/).
