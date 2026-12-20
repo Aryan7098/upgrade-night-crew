@@ -19,6 +19,7 @@ export function stateDir() {
 
 export const ledgerPath = () => path.join(stateDir(), 'ledger.jsonl');
 export const checkpointPath = () => path.join(stateDir(), 'checkpoint.json');
+export const queuePath = () => path.join(stateDir(), 'queue.json');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
