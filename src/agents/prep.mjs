@@ -219,10 +219,21 @@ export async function watchAndTriage(fork, sha, baseCi, options = {}) {
   const runIds = [...new Set(ci.failedJobs.map((job) => job.runId).filter(Boolean))];
   if (result.class === 'flaky-infra' && runIds.length > 0) {
     logger('triage', `${fork}@${short(sha)} looks flaky (${result.keyLine}), re-running once`);
-    await rerunFailedJobs(fork, runIds, { gh, logger });
-    rerun = true;
-    ci = await waitForCi(fork, sha, { ...wait, runIds });
-    result = triage(ci, baseCi);
+    try {
+      await rerunFailedJobs(fork, runIds, { gh, logger });
+      rerun = true;
+    } catch (err) {
+      if (!(err instanceof GitHubError) || err.status < 400 || err.status > 499) throw err;
+      // Treat it as a re-run that failed again: same CI result, not flaky.
+      // triage() already ruled out base-broken, so this is a code break.
+      const why = err.message.slice(err.message.indexOf('failed: ') + 'failed: '.length);
+      logger('triage', `${fork}@${short(sha)} could not re-run: ${why}, treating as not flaky`);
+      result = { class: 'code-break', keyLine: result.keyLine };
+    }
+    if (rerun) {
+      ci = await waitForCi(fork, sha, { ...wait, runIds });
+      result = triage(ci, baseCi);
+    }
   }
   const detail = result.keyLine ? `: ${result.keyLine}` : '';
   logger('triage', `${fork}@${short(sha)} ${result.class}${detail}`);

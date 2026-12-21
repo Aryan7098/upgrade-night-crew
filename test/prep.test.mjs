@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { BASE_BRANCH, baseRefFor, checkBase, prepUpgrade, syncFork } from '../src/agents/prep.mjs';
+import { BASE_BRANCH, baseRefFor, checkBase, prepUpgrade, syncFork, watchAndTriage } from '../src/agents/prep.mjs';
 import { createGit, gitEnv } from '../src/git.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { fakeGit } from './fixtures/fake-git.mjs';
@@ -178,6 +178,47 @@ describe('prepUpgrade', () => {
     assert.equal(baseRefFor(target, null), 'master');
     assert.equal(baseRefFor(target, { needsFix: false }), 'master');
     assert.equal(baseRefFor(target, { needsFix: true }), BASE_BRANCH);
+  });
+});
+
+describe('watchAndTriage', () => {
+  it('a 403 on rerun-failed-jobs is logged, skips the re-run and is treated as not flaky', async () => {
+    const sha = 'abcdef0123456789abcdef0123456789abcdef01';
+    const rerunKey = `${FORK_API}/actions/runs/111/rerun-failed-jobs`;
+    const { options, calls } = setup({
+      [`${FORK_API}/commits/${sha}/check-runs?per_page=100`]: {
+        body: {
+          check_runs: [
+            {
+              id: 9,
+              name: 'build (14.x)',
+              status: 'completed',
+              conclusion: 'failure',
+              html_url: `https://github.com/${target.fork}/actions/runs/111/job/9`,
+              details_url: `https://github.com/${target.fork}/actions/runs/111/job/9`,
+              app: { slug: 'github-actions' },
+            },
+          ],
+        },
+      },
+      [`${FORK_API}/actions/jobs/9/logs`]: { body: 'setup\n##[error]Cache service responded with 400\n' },
+      [rerunKey]: { status: 403, body: { message: 'Resource not accessible by personal access token' } },
+    });
+    const result = await watchAndTriage(target.fork, sha, null, { ...options, wait: { sleep: async () => {} } });
+
+    assert.equal(result.class, 'code-break');
+    assert.equal(result.keyLine, 'Cache service responded with 400');
+    assert.equal(result.rerun, false);
+    assert.equal(result.ci.conclusion, 'failure', 'for the base this means base-broken with needsFix: true');
+    assert.equal(calls.filter((call) => call.key === rerunKey).length, 1);
+    const checkPolls = calls.filter((call) => call.key.includes('/check-runs'));
+    assert.equal(checkPolls.length, 1, 'no second wait for a re-run that never started');
+    assert.ok(
+      logs.includes(
+        'triage Aryan7098/passport-saml@abcdef0 could not re-run: 403 Resource not accessible by personal access token, treating as not flaky',
+      ),
+      logs.join('\n'),
+    );
   });
 });
 
