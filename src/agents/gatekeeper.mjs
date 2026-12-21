@@ -25,7 +25,7 @@ import { noCrossRefs } from '../refs.mjs';
 import { createSonar, formatCondition, formatIssue, toIssue } from '../sonar.mjs';
 import { readJson, writeJsonAtomic } from '../state.mjs';
 import { waitForCi } from './ciwatch.mjs';
-import { compareRef, fixCommits, loadJob, syncPrBody } from './fixer.mjs';
+import { baseDependency, compareRef, fixCommits, loadJob, syncPrBody } from './fixer.mjs';
 import { BASE_BRANCH, clone, upgradeBranch, workDir } from './prep.mjs';
 import { findTarget } from './scout.mjs';
 import { keyLine } from './triage.mjs';
@@ -310,9 +310,10 @@ const marker = (status, head) => `<!-- night-shift-gate ${status} ${head} -->`;
  * When the text changed since (newer history or cost), the comment is edited,
  * so it always shows the current summary; an identical one is left alone.
  */
-async function commentOnce({ gh, logger }, target, pr, status, head, body, label) {
+async function commentOnce({ gh, logger }, target, pr, status, head, body, label, lead = '') {
   const mark = marker(status, head);
-  const full = `${noCrossRefs(body)}\n\n${mark}`;
+  // `lead` (the depends-on-base line) is already safe and keeps its same-fork #number.
+  const full = `${lead ? `${lead}\n\n` : ''}${noCrossRefs(body)}\n\n${mark}`;
   const existing = await gh.getAll(`/repos/${target.fork}/issues/${pr.number}/comments?per_page=100`);
   const old = existing.find((comment) => String(comment.body ?? '').includes(mark));
   if (!old) {
@@ -447,6 +448,8 @@ export async function gate(job, ci, options = {}) {
 
   // The PR body follows the branch (fix commits, needs-human line), whatever the outcome.
   const breaking = await syncPrBody(ctx, { target, job, dir, head, statePath, label });
+  // Built on a base that needs a human: the gate may still pass, but the comment says what merging brings along.
+  const depends = await baseDependency(target, job, state);
 
   // 1. Diff policy: only what the Fixer changed on top of Prep's commit.
   const tip = await prepTip(ctx.git, dir, fromRef, head);
@@ -472,7 +475,7 @@ export async function gate(job, ci, options = {}) {
     const reasons = [...policy.reasons, ...ciReasons];
     ctx.logger('gate', `${label}: ${status}: ${reasons.join('; ')}`);
     const title = policy.ok ? 'CI is not green' : 'the change breaks the diff policy';
-    await commentOnce(ctx, target, pr, status, head, [`**Night shift gate: not ready, ${title}** (\`${short(head)}\`)`, '', ...bullets(reasons)].join('\n'), label);
+    await commentOnce(ctx, target, pr, status, head, [`**Night shift gate: not ready, ${title}** (\`${short(head)}\`)`, '', ...bullets(reasons)].join('\n'), label, depends);
     return result(status, reasons);
   }
 
@@ -505,7 +508,7 @@ export async function gate(job, ci, options = {}) {
       ...bullets(shown),
       ...more,
     ].join('\n');
-    await commentOnce(ctx, target, pr, 'gate-failed', head, body, label);
+    await commentOnce(ctx, target, pr, 'gate-failed', head, body, label, depends);
     return result('gate-failed', reasons, { issues });
   }
 
@@ -522,12 +525,12 @@ export async function gate(job, ci, options = {}) {
       '',
       ...summary,
     ].join('\n');
-    await commentOnce(ctx, target, pr, 'needs-human', head, body, label);
+    await commentOnce(ctx, target, pr, 'needs-human', head, body, label, depends);
     return result('needs-human', [`${needsHuman}${needsHumanReason ? `: ${needsHumanReason}` : ''}`]);
   }
 
   await markReady(ctx, target, pr, label);
-  await commentOnce(ctx, target, pr, 'passed', head, [`**Night shift gate: ready for review** (\`${short(head)}\`)`, '', ...summary].join('\n'), label);
+  await commentOnce(ctx, target, pr, 'passed', head, [`**Night shift gate: ready for review** (\`${short(head)}\`)`, '', ...summary].join('\n'), label, depends);
   ctx.logger('gate', `${label}: passed, PR ${pr.number} is ready for review`);
   return result('passed');
 }

@@ -564,9 +564,29 @@ export async function runTirion({ worktree, task, promptFile, tirion = {}, timeo
 export const needsHumanLine = (needsHuman, reason) =>
   `**Needs a human: ${needsHuman}.** ${reason}. Whether to drop it is the maintainer's call, so this PR stays a draft.`;
 
-const NEEDS_HUMAN_PREFIX = /^\*\*Needs a human: [^\n]*(?:\n+|$)/;
+const NEEDS_HUMAN_PREFIX = /^\*\*(?:Needs a human: |Depends on the base PR)[^\n]*(?:\n+|$)/;
 
-/** A PR body without its needs-human line(s) at the top. */
+/**
+ * "**Depends on the base PR #1** (CI fixes, needs a human: drops Node 12).
+ * Merge or rebase onto that first." The base PR is on the fork itself, so its
+ * #number may link; the reason still goes through noCrossRefs.
+ */
+export function dependsOnBaseLine(basePr, reason) {
+  const which = basePr ? `the base PR #${basePr}` : 'the base PR';
+  return `**Depends on ${which}** (CI fixes, needs a human: ${noCrossRefs(reason)}). Merge or rebase onto that first.`;
+}
+
+/**
+ * The dependency line for an upgrade built on night-shift/base while the base
+ * needs a human (merging the upgrade would merge the base's changes too), or ''.
+ */
+export async function baseDependency(target, job, state) {
+  if (isBase(job) || state?.baseRef !== BASE_BRANCH) return '';
+  const base = await readJson(baseStatePath(target.name), {});
+  return base.needsHuman ? dependsOnBaseLine(base.pr, base.needsHuman) : '';
+}
+
+/** A PR body without its needs-human and depends-on-base lines at the top. */
 export function withoutNeedsHuman(body) {
   let text = String(body ?? '');
   while (NEEDS_HUMAN_PREFIX.test(text)) text = text.replace(NEEDS_HUMAN_PREFIX, '');
@@ -617,7 +637,8 @@ async function reconcileNeedsHuman({ gh, logger }, { target, job, branch, breaki
   let rest = withoutNeedsHuman(current);
   if (isBase(job) && fixes.length > 0) rest = baseFixBody(target.defaultBranch, fixes);
   const line = breaking ? needsHumanLine(breaking.needsHuman, breaking.reason) : '';
-  const body = noCrossRefs(line ? `${line}\n\n${rest}` : rest);
+  const depends = await baseDependency(target, job, state);
+  const body = [depends, noCrossRefs(line ? `${line}\n\n${rest}` : rest)].filter(Boolean).join('\n\n');
   if (body !== current) await gh.patch(`/repos/${target.fork}/pulls/${pr.number}`, { body });
   return want.needsHuman ?? null;
 }

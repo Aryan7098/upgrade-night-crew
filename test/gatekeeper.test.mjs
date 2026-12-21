@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { baseFixBody } from '../src/agents/fixer.mjs';
+import { baseDependency, baseFixBody, dependsOnBaseLine, withoutNeedsHuman } from '../src/agents/fixer.mjs';
 import { beforeKeyLines, checkDiffPolicy, costLine, gate, parseDiff, READY_LABEL } from '../src/agents/gatekeeper.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { createSonar } from '../src/sonar.mjs';
@@ -252,6 +252,34 @@ describe('gate', () => {
     assert.ok(!same.calls.some((c) => c.key.includes('/issues/comments')), 'identical: nothing posted or edited');
   });
 
+  it('an upgrade on a base that needs a human: still ready, but PR body and comment say it depends on the base PR', async () => {
+    process.env.NIGHT_SHIFT_STATE_DIR = stateDir;
+    try {
+      await writeJsonAtomic(path.join(stateDir, 'base-passport-saml.json'), { pr: 1, needsHuman: 'drops Node 12, 14, 16, 17' });
+      const s = setup({ [QG]: gateStatus('OK') });
+      await writeJsonAtomic(s.options.statePath, { baseRef: 'night-shift/base' });
+      const result = await gate(job, greenCi, { ...s.options, state: { ...state, baseRef: 'night-shift/base' } });
+      assert.equal(result.status, 'passed', 'its own change passes, so it is marked ready');
+      assert.ok(s.posted().some(([key]) => key === '/graphql'));
+
+      const line = '**Depends on the base PR #1** (CI fixes, needs a human: drops Node 12, 14, 16, 17). Merge or rebase onto that first.';
+      const [[, body]] = s.patched();
+      assert.ok(body.startsWith(line), body);
+      const [comment] = s.comments();
+      assert.ok(comment.startsWith(`${line}\n\n**Night shift gate: ready for review**`), comment);
+      assert.ok(!comment.includes('`#1`'), 'a same-fork PR number stays a link');
+    } finally {
+      delete process.env.NIGHT_SHIFT_STATE_DIR;
+    }
+  });
+
+  it('withoutNeedsHuman strips the dependency line too, so a body can be rebuilt without it', () => {
+    const line = dependsOnBaseLine(1, 'drops Node 12');
+    const needs = '**Needs a human: drops Node 18.** x.';
+    assert.equal(withoutNeedsHuman(`${line}\n\n${needs}\n\nNight-shift copy of x.`), 'Night-shift copy of x.');
+    assert.equal(dependsOnBaseLine(null, 'drops Node 12').slice(0, 32), '**Depends on the base PR** (CI f');
+  });
+
   it('an upgrade on a fixed base is measured against night-shift/base, not master', async () => {
     const s = setup({ [QG]: gateStatus('OK') }, { breaking: true });
     await writeJsonAtomic(s.options.statePath, { baseRef: 'night-shift/base' });
@@ -326,6 +354,20 @@ describe('gate', () => {
     assert.equal(result.status, 'ci-failed');
     assert.deepEqual(s.patched(), [[`${FORK}/pulls/1`, baseFixBody('master', [{ sha: HEAD, summary: 'Load chai with a dynamic import.' }])]]);
     assert.doesNotMatch(s.patched()[0][1], /An empty commit/);
+  });
+
+  it('baseDependency: only for an upgrade on night-shift/base whose base needs a human', async () => {
+    process.env.NIGHT_SHIFT_STATE_DIR = stateDir;
+    try {
+      await writeJsonAtomic(path.join(stateDir, 'base-passport-saml.json'), { pr: 1, needsHuman: 'drops Node 12' });
+      assert.match(await baseDependency(target, job, { baseRef: 'night-shift/base' }), /^\*\*Depends on the base PR #1\*\*/);
+      assert.equal(await baseDependency(target, job, { baseRef: 'master' }), '');
+      assert.equal(await baseDependency(target, { ...job, base: true }, { baseRef: 'night-shift/base' }), '');
+      await writeJsonAtomic(path.join(stateDir, 'base-passport-saml.json'), { pr: 1 });
+      assert.equal(await baseDependency(target, job, { baseRef: 'night-shift/base' }), '', 'cleared once the base no longer needs a human');
+    } finally {
+      delete process.env.NIGHT_SHIFT_STATE_DIR;
+    }
   });
 
   it('beforeKeyLines and costLine', () => {
