@@ -95,7 +95,23 @@ function entriesForNight(ledger, night, date) {
 // ---------------------------------------------------------------------------
 // Facts (all computed here, in code)
 
-const CI_LABEL = /^([^:\s]+@[0-9a-fA-F]+):\s+(.*)$/;
+const HEX = '0123456789abcdefABCDEF';
+
+/** Split a CI Watcher line "fork@sha: message" into [label, rest], or null. */
+export function parseCiLabel(message) {
+  const text = String(message ?? '');
+  const colon = text.indexOf(': ');
+  if (colon <= 0) return null;
+  const label = text.slice(0, colon);
+  const at = label.lastIndexOf('@');
+  if (at <= 0 || at === label.length - 1) return null;
+  const repo = label.slice(0, at);
+  const sha = label.slice(at + 1);
+  if (repo.includes('@') || /\s/.test(repo)) return null;
+  for (const ch of sha) if (!HEX.includes(ch)) return null;
+  return [label, text.slice(colon + 2)];
+}
+
 const isCiStart = (rest) => rest.startsWith('watching runs') || rest.startsWith('re-polling saved runs');
 const isCiEnd = (rest) =>
   (rest.startsWith('all ') && rest.includes(' jobs passed')) ||
@@ -109,9 +125,9 @@ export function ciMinutesFrom(events) {
   let ms = 0;
   for (const event of events) {
     if (event.agent !== 'ci') continue;
-    const match = CI_LABEL.exec(String(event.message ?? ''));
+    const match = parseCiLabel(event.message);
     if (!match) continue;
-    const [, label, rest] = match;
+    const [label, rest] = match;
     const t = Date.parse(event.ts);
     if (Number.isNaN(t)) continue;
     if (isCiStart(rest)) {
@@ -252,8 +268,8 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
 
   // Shift duration from the first and last log line (or endedAt for a report generated at SHIFT_END).
   const times = logEvents.map((e) => Date.parse(e.ts)).filter((t) => Number.isFinite(t));
-  const startMs = times.length > 0 ? Math.min(...times) : NaN;
-  const endMs = endedAt !== null && endedAt !== undefined ? new Date(endedAt).getTime() : times.length > 0 ? Math.max(...times) : NaN;
+  const startMs = times.length > 0 ? Math.min(...times) : Number.NaN;
+  const endMs = endedAt !== null && endedAt !== undefined ? new Date(endedAt).getTime() : times.length > 0 ? Math.max(...times) : Number.NaN;
   const hasShift = Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs;
   const minutes = hasShift ? Math.round((endMs - startMs) / 60_000) : 0;
   const shift = {

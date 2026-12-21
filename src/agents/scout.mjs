@@ -28,6 +28,23 @@ const BODY_UPDATE = /Updates `([^`]+)` from (\S+) to (\S+)/g;
 
 const trimDot = (version) => version.replace(/\.$/, '');
 
+// "foo and bar" -> ["foo", "bar"] (the old /\s+and\s+/ split, without the backtracking).
+function splitOnAnd(part) {
+  const out = [];
+  let current = [];
+  for (const token of String(part).trim().split(/\s+/)) {
+    if (!token) continue;
+    if (token === 'and') {
+      if (current.length > 0) out.push(current.join(' '));
+      current = [];
+      continue;
+    }
+    current.push(token);
+  }
+  if (current.length > 0) out.push(current.join(' '));
+  return out;
+}
+
 function splitDirectory(rest) {
   const at = rest.lastIndexOf(' in /');
   if (at === -1) return { rest, directory: null };
@@ -56,7 +73,7 @@ export function parseTitle(title) {
 
   const names = rest
     .split(',')
-    .flatMap((part) => part.trim().split(/\s+and\s+/))
+    .flatMap(splitOnAnd)
     .map((name) => name.trim())
     .filter(Boolean);
   if (names.length < 2 || !names.every((name) => NAME.test(name))) return null;
