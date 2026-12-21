@@ -242,7 +242,7 @@ export async function runNight(options = {}) {
   }
   if ((await runQueue()) === 'stop') return EXIT_CONFIG_ERROR;
 
-  // 4. Keep watch until the shift ends.
+  // 4. Keep watch until the shift ends (demo mode stops once the queue is empty).
   async function recheckWaiting() {
     const queue = await readJson(queuePath(), []);
     for (const entry of [...done.values()].filter((e) => e.status === 'waiting')) {
@@ -264,21 +264,23 @@ export async function runNight(options = {}) {
       }
     }
   }
-  let nextWatch = now() + watchMs;
-  let nextBeat = now() + heartbeatMs;
-  while (now() < meta.shiftEndAt) {
-    await sleep(Math.max(0, Math.min(nextWatch, nextBeat, meta.shiftEndAt) - now()));
-    if (now() >= nextBeat) {
-      const entries = [...done.values()];
-      const waiting = entries.filter((e) => e.status === 'waiting').length;
-      logger('night', `heartbeat: ${entries.length} jobs done, ${waiting} waiting on a gate, Tirion ${meta.fixesUsed}/${maxFixes}`);
-      nextBeat += heartbeatMs;
-    }
-    if (now() >= nextWatch && now() < meta.shiftEndAt) {
-      await scoutAll();
-      if ((await runQueue()) === 'stop') return EXIT_CONFIG_ERROR;
-      await recheckWaiting();
-      nextWatch += watchMs;
+  if (!options.stopWhenIdle) {
+    let nextWatch = now() + watchMs;
+    let nextBeat = now() + heartbeatMs;
+    while (now() < meta.shiftEndAt) {
+      await sleep(Math.max(0, Math.min(nextWatch, nextBeat, meta.shiftEndAt) - now()));
+      if (now() >= nextBeat) {
+        const entries = [...done.values()];
+        const waiting = entries.filter((e) => e.status === 'waiting').length;
+        logger('night', `heartbeat: ${entries.length} jobs done, ${waiting} waiting on a gate, Tirion ${meta.fixesUsed}/${maxFixes}`);
+        nextBeat += heartbeatMs;
+      }
+      if (now() >= nextWatch && now() < meta.shiftEndAt) {
+        await scoutAll();
+        if ((await runQueue()) === 'stop') return EXIT_CONFIG_ERROR;
+        await recheckWaiting();
+        nextWatch += watchMs;
+      }
     }
   }
 

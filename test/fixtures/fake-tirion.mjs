@@ -13,6 +13,7 @@
 //   base-fix    bumps actions/setup-node to v5 in the workflow, exit 0
 //   permission  asks to use the shell; fail-on-ask ends the run, exit 1
 //   cost-line   like fix, but no cost in result-json: only on the stderr summary line
+//   demo-fix    updates the demo fixture's src/welcome.js to greet-lib 2's sayHello
 //   exit-<n>    prints a result-json saying it could not finish, exits n
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -87,6 +88,9 @@ if (mode === 'fix') {
   edit('src/index.js', (text) => `${text}// cost-line edit\n`);
   print(result({ changed: true, summary: 'Small fix.', usage: { session: { turns: 3 } } }));
   process.stderr.write('tirion: done · 3 turns · 41k tokens · $0.19, session $0.19\n');
+} else if (mode === 'demo-fix') {
+  edit('src/welcome.js', (text) => text.replace("import { greet } from 'greet-lib';", "import { sayHello } from 'greet-lib';").replace('return greet(name);', 'return sayHello(name);'));
+  print(result({ changed: true, summary: 'greet-lib 2 renamed greet to sayHello; updated the import and call.' }));
 } else if (mode === 'cli-error') {
   process.stderr.write('error: cli: --output-schema is not supported for provider `claude_code` model `claude-opus-5-5`\n');
   process.exitCode = 2;

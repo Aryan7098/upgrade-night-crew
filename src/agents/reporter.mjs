@@ -115,7 +115,7 @@ export function parseCiLabel(message) {
 const isCiStart = (rest) => rest.startsWith('watching runs') || rest.startsWith('re-polling saved runs');
 const isCiEnd = (rest) =>
   (rest.startsWith('all ') && rest.includes(' jobs passed')) ||
-  (/^\d+ (?:of|failed,)/.test(rest) && rest.includes('jobs')) ||
+  (/^\d+ (?:failed|cancelled|of)\b/.test(rest) && rest.includes(' jobs')) ||
   rest.startsWith('no CI ran') ||
   rest.startsWith('CI still running');
 

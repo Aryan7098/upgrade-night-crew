@@ -114,7 +114,8 @@ export async function isRed(gh, upstream, sha) {
 
 export const jobId = (name, pr, sha) => `${name}#${pr}@${String(sha).slice(0, SHORT_SHA)}`;
 
-function describePackage({ name, from, to }) {
+/** "chai 4.5.0 → 6.3.0", or just the name when the versions are unknown. */
+export function describePackage({ name, from, to }) {
   return from && to ? `${name} ${from} → ${to}` : name;
 }
 
@@ -130,10 +131,10 @@ async function saveJobs(repo, jobs) {
 }
 
 /**
- * Scout one target: list its red bot PRs, write them to state/queue.json
- * (replacing only this repo's jobs) and return them.
+ * The red bot PRs of `target.upstream` as jobs (read-only: nothing is written).
+ * Grouped PRs and PRs for a subdirectory are skipped, as in v1.
  */
-export async function scout(target, { gh = createGitHub() } = {}) {
+export async function redBotJobs(target, { gh = createGitHub(), logger = log } = {}) {
   const pulls = await gh.getAll(`/repos/${target.upstream}/pulls?state=open&per_page=100`);
   const jobs = [];
   for (const pr of pulls.filter((p) => BOT_AUTHORS.has(p.user?.login))) {
@@ -141,7 +142,7 @@ export async function scout(target, { gh = createGitHub() } = {}) {
     const parsed = parseTitle(pr.title);
     const reason = skipReason(parsed);
     if (reason) {
-      log('scout', `${label} skipped (${reason})`, { title: pr.title });
+      logger('scout', `${label} skipped (${reason})`, { title: pr.title });
       continue;
     }
     if (!(await isRed(gh, target.upstream, pr.head.sha))) continue;
@@ -158,10 +159,19 @@ export async function scout(target, { gh = createGitHub() } = {}) {
     };
     jobs.push(job);
     const since = String(pr.created_at ?? '').slice(0, 10) || 'unknown';
-    log('scout', `${label} ${job.packages.map(describePackage).join(', ')}, red since ${since}`, { id: job.id });
+    logger('scout', `${label} ${job.packages.map(describePackage).join(', ')}, red since ${since}`, { id: job.id });
   }
+  return jobs;
+}
+
+/**
+ * Scout one target: list its red bot PRs, write them to state/queue.json
+ * (replacing only this repo's jobs) and return them.
+ */
+export async function scout(target, { gh = createGitHub(), logger = log } = {}) {
+  const jobs = await redBotJobs(target, { gh, logger });
   await saveJobs(target.name, jobs);
-  log('scout', `${target.name}: ${jobs.length} red bot PRs queued`);
+  logger('scout', `${target.name}: ${jobs.length} red bot PRs queued`);
   return jobs;
 }
 
