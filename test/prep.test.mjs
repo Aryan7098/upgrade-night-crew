@@ -60,6 +60,15 @@ function setup(routes, gitOptions) {
   return { options, fake, calls: stub.calls };
 }
 
+// Outside code spans: no upstream URL, no owner/repo#N, no bare #N.
+function assertNoUpstreamReference(text) {
+  const outsideCode = text.replaceAll(/`[^`\n]*`/g, '');
+  assert.doesNotMatch(outsideCode, /github\.com\/node-saml/i, text);
+  assert.doesNotMatch(outsideCode, /node-saml\//i, text);
+  assert.doesNotMatch(outsideCode, /[\w.-]+\/[\w.-]+#\d+/, text);
+  assert.doesNotMatch(outsideCode, /(?:^|[^\w])#\d+/, text);
+}
+
 const writes = (calls) => calls.filter((call) => call.method !== 'GET').map((call) => [call.method, call.key, call.body]);
 
 describe('syncFork', () => {
@@ -136,7 +145,9 @@ describe('prepUpgrade', () => {
       { title: created.title, head: created.head, base: created.base, draft: created.draft },
       { title: '[night-shift] Bump chai from 4.5.0 to 6.3.0', head: branch, base: 'master', draft: true },
     );
-    assert.match(created.body, /https:\/\/github\.com\/node-saml\/passport-saml\/pull\/994/);
+    assert.match(created.body, /^Night-shift copy of `node-saml\/passport-saml#994` \(/);
+    assertNoUpstreamReference(created.body);
+    assertNoUpstreamReference(created.title);
     assert.deepEqual(writes(calls)[1], ['POST', `${FORK_API}/issues/13/labels`, '{"labels":["night-shift"]}']);
 
     const before = { git: fake.calls.length, http: calls.length };

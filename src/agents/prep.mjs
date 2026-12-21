@@ -19,6 +19,7 @@ import { loadEnv } from '../env.mjs';
 import { createGit } from '../git.mjs';
 import { createGitHub, GitHubError } from '../github.mjs';
 import { log } from '../log.mjs';
+import { noCrossRefs, upstreamRef } from '../refs.mjs';
 import { queuePath, readJson, stateDir, writeJsonAtomic } from '../state.mjs';
 import { rerunFailedJobs, waitForCi } from './ciwatch.mjs';
 import { findTarget } from './scout.mjs';
@@ -94,7 +95,10 @@ async function startFresh(git, dir, branch, from) {
   await git(['checkout', '--quiet', '-B', branch, from], { cwd: dir });
 }
 
-/** Reuse the open PR for `branch` or open a draft one; make sure it is labelled. */
+/**
+ * Reuse the open PR for `branch` or open a draft one; make sure it is labelled.
+ * Title and body go through noCrossRefs so nothing links back upstream.
+ */
 async function ensurePr({ gh, logger }, target, { branch, title, body }) {
   const owner = target.fork.split('/')[0];
   const head = encodeURIComponent(`${owner}:${branch}`);
@@ -103,10 +107,10 @@ async function ensurePr({ gh, logger }, target, { branch, title, body }) {
   const reused = Boolean(pr);
   if (!pr) {
     pr = await gh.post(`/repos/${target.fork}/pulls`, {
-      title,
+      title: noCrossRefs(title),
       head: branch,
       base: target.defaultBranch,
-      body,
+      body: noCrossRefs(body),
       draft: true,
     });
   }
@@ -142,9 +146,9 @@ export async function checkBase(target, options = {}) {
 }
 
 function upgradeBody(target, job, baseRef) {
-  const link = `https://github.com/${target.upstream}/pull/${job.upstreamPr}`;
+  // Written as code, not a link: a link would show up on the upstream PR.
   return [
-    `Night-shift copy of ${link} (${job.title}).`,
+    `Night-shift copy of ${upstreamRef(target.upstream, job.upstreamPr)} (${job.title}).`,
     '',
     `Built from \`${baseRef}\` plus the bot's commit(s), so this fork's CI tests the upgrade.`,
     'It stays a draft until CI and the SonarQube quality gate pass. Opened by Upgrade Night Crew; it never merges.',
