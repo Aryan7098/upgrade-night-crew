@@ -1,0 +1,26 @@
+2026-07-16T14:23:05.4410321Z Current runner version: '2.330.0'
+2026-07-16T14:23:05.4442218Z ##[group]Operating System
+2026-07-16T14:23:05.4442944Z Ubuntu
+2026-07-16T14:23:05.4443391Z 24.04.3
+2026-07-16T14:23:05.4443802Z LTS
+2026-07-16T14:23:05.4444251Z ##[endgroup]
+2026-07-16T14:23:07.1290052Z ##[group]Run actions/checkout@v2
+2026-07-16T14:23:07.1290660Z with:
+2026-07-16T14:23:07.1291021Z   repository: Aryan7098/barrelsby
+2026-07-16T14:23:07.1291550Z   token: ***
+2026-07-16T14:23:07.1291890Z ##[endgroup]
+2026-07-16T14:23:07.9311234Z Syncing repository: Aryan7098/barrelsby
+2026-07-16T14:23:08.0412774Z ##[group]Run actions/setup-node@v2
+2026-07-16T14:23:08.0413210Z with:
+2026-07-16T14:23:08.0413544Z   node-version: 14.x
+2026-07-16T14:23:08.0413911Z   cache: npm
+2026-07-16T14:23:08.0414302Z   always-auth: false
+2026-07-16T14:23:08.0414678Z   check-latest: false
+2026-07-16T14:23:08.0415213Z   token: ***
+2026-07-16T14:23:08.0415526Z ##[endgroup]
+2026-07-16T14:23:08.2051137Z Found in cache @ /opt/hostedtoolcache/node/14.21.3/x64
+2026-07-16T14:23:08.2109961Z [command]/opt/hostedtoolcache/node/14.21.3/x64/bin/npm config get cache
+2026-07-16T14:23:08.6317305Z /home/runner/.npm
+2026-07-16T14:23:08.9254473Z ##[error]Cache service responded with 400
+2026-07-16T14:23:08.9407781Z Post job cleanup.
+2026-07-16T14:23:09.0531286Z Cleaning up orphan processes

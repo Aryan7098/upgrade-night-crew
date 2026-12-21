@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { EXCERPT_MAX_BYTES, excerptFromLog, rerunFailedJobs, waitForCi } from '../src/agents/ciwatch.mjs';
+import { createGitHub } from '../src/github.mjs';
+import { stubFetch } from './fixtures/stub-fetch.mjs';
+
+const FORK = 'Aryan7098/barrelsby';
+const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
+const CHECKS = `/repos/${FORK}/commits/${SHA}/check-runs?per_page=100`;
+const jobsOf = (runId) => `/repos/${FORK}/actions/runs/${runId}/jobs?filter=latest&per_page=100`;
+const LOG_9 = `/repos/${FORK}/actions/jobs/9/logs`;
+const ESC = String.fromCodePoint(27);
+
+const checkRun = (id, status, conclusion, extra = {}) => ({
+  id,
+  name: `job ${id}`,
+  status,
+  conclusion,
+  html_url: `https://github.com/${FORK}/actions/runs/111/job/${id}`,
+  details_url: `https://github.com/${FORK}/actions/runs/111/job/${id}`,
+  app: { slug: 'github-actions' },
+  ...extra,
+});
+const job = (id, status, conclusion) => ({
+  id,
+  run_id: 111,
+  name: `job ${id}`,
+  status,
+  conclusion,
+  html_url: `https://github.com/${FORK}/actions/runs/111/job/${id}`,
+});
+
+function setup(routes) {
+  const stub = stubFetch(routes);
+  const gh = createGitHub({ token: 'test-token', fetch: stub.fetch, logger: () => {} });
+  let t = 0;
+  const logs = [];
+  const options = {
+    gh,
+    now: () => t,
+    sleep: async (ms) => {
+      t += ms;
+    },
+    logger: (agent, message) => logs.push(`${agent} ${message}`),
+  };
+  return { options, calls: stub.calls, logs, elapsedMin: () => t / 60_000 };
+}
+
+describe('waitForCi', () => {
+  it('returns no-ci when no check run appears within 5 minutes', async () => {
+    const { options, logs, elapsedMin } = setup({ [CHECKS]: { body: { check_runs: [] } } });
+    const result = await waitForCi(FORK, SHA, options);
+    assert.deepEqual(result, { conclusion: 'no-ci', failedJobs: [], logExcerpt: '', runIds: [] });
+    assert.equal(elapsedMin(), 5);
+    assert.match(logs.at(-1), /^ci Aryan7098\/barrelsby@abcdef0: no CI ran: enable Actions on the fork$/);
+  });
+
+  it('polls every 30 s until done; success, neutral and skipped pass; other apps are ignored', async () => {
+    const seen = [];
+    const { options, elapsedMin } = setup({
+      [CHECKS]: [
+        { body: { check_runs: [checkRun(1, 'queued', null)] } },
+        { body: { check_runs: [checkRun(1, 'in_progress', null)] } },
+        {
+          body: {
+            check_runs: [
+              checkRun(1, 'completed', 'success'),
+              checkRun(2, 'completed', 'neutral'),
+              checkRun(3, 'completed', 'skipped'),
+              { id: 4, name: 'SonarCloud', status: 'completed', conclusion: 'failure', app: { slug: 'sonarqubecloud' } },
+            ],
+          },
+        },
+      ],
+    });
+    const result = await waitForCi(FORK, SHA, { ...options, onRunIds: (ids) => seen.push(ids) });
+    assert.deepEqual(result, { conclusion: 'success', failedJobs: [], logExcerpt: '', runIds: [111] });
+    assert.equal(elapsedMin(), 1);
+    assert.deepEqual(seen, [[111]], 'run ids are reported once, as soon as they appear');
+  });
+
+  it('reports failed jobs with an excerpt of the first one', async () => {
+    const { options } = setup({
+      [CHECKS]: { body: { check_runs: [checkRun(8, 'completed', 'success'), checkRun(9, 'completed', 'cancelled')] } },
+      [LOG_9]: { body: '2026-07-16T14:23:08.9Z setup\n2026-07-16T14:23:08.9Z ##[error]Cache service responded with 400\n' },
+    });
+    const result = await waitForCi(FORK, SHA, options);
+    assert.equal(result.conclusion, 'failure');
+    assert.deepEqual(result.failedJobs, [
+      { name: 'job 9', jobId: 9, url: `https://github.com/${FORK}/actions/runs/111/job/9`, runId: 111 },
+    ]);
+    assert.equal(result.logExcerpt, 'setup\n##[error]Cache service responded with 400');
+  });
+
+  it('re-polls saved runIds instead of waiting for new check runs', async () => {
+    const { options, calls, logs } = setup({
+      [jobsOf(111)]: [
+        { body: { jobs: [job(9, 'in_progress', null)] } },
+        { body: { jobs: [job(9, 'completed', 'failure')] } },
+      ],
+      [LOG_9]: { body: 'Error: boom\n##[error]Process completed with exit code 1.' },
+    });
+    const result = await waitForCi(FORK, SHA, { ...options, runIds: [111] });
+    assert.equal(result.conclusion, 'failure');
+    assert.deepEqual(result.runIds, [111]);
+    assert.equal(result.failedJobs[0].jobId, 9);
+    assert.ok(!calls.some((call) => call.key.includes('check-runs')), 'no new wait on the commit');
+    assert.match(logs[0], /re-polling saved runs 111/);
+  });
+
+  it('times out after timeoutMin and keeps the run ids', async () => {
+    const { options, elapsedMin } = setup({ [CHECKS]: { body: { check_runs: [checkRun(1, 'in_progress', null)] } } });
+    const result = await waitForCi(FORK, SHA, { ...options, timeoutMin: 40 });
+    assert.deepEqual(result, { conclusion: 'timeout', failedJobs: [], logExcerpt: '', runIds: [111] });
+    assert.equal(elapsedMin(), 40);
+  });
+
+  it('rerunFailedJobs posts once per run', async () => {
+    const { options, calls } = setup({ [`/repos/${FORK}/actions/runs/111/rerun-failed-jobs`]: { status: 201 } });
+    await rerunFailedJobs(FORK, [111], options);
+    assert.deepEqual(
+      calls.map((call) => [call.method, call.key]),
+      [['POST', `/repos/${FORK}/actions/runs/111/rerun-failed-jobs`]],
+    );
+  });
+});
+
+describe('excerptFromLog', () => {
+  const stamp = '2026-09-27T11:49:21.3921000Z ';
+  const numbered = (count) => Array.from({ length: count }, (_, i) => `${stamp}${ESC}[36mline ${i + 1}${ESC}[0m`);
+
+  it('strips ANSI and timestamps and keeps the 80 lines before the first ##[error]', () => {
+    const lines = numbered(150);
+    lines.splice(120, 0, `${stamp}##[error]first`);
+    lines.push(`${stamp}##[error]second`);
+    const out = excerptFromLog(lines.join('\r\n')).split('\n');
+    assert.equal(out.length, 81);
+    assert.equal(out[0], 'line 41');
+    assert.equal(out.at(-1), '##[error]first');
+    assert.ok(!out.join('\n').includes(ESC) && !out.join('\n').includes('2026-'));
+  });
+
+  it('keeps the last 80 lines when there is no ##[error]', () => {
+    const out = excerptFromLog(`${numbered(100).join('\n')}\n\n`).split('\n');
+    assert.equal(out.length, 80);
+    assert.deepEqual([out[0], out.at(-1)], ['line 21', 'line 100']);
+  });
+
+  it('caps the excerpt at 8 KB, keeping the error end', () => {
+    const long = Array.from({ length: 80 }, (_, i) => `${i} ${'x'.repeat(300)}`);
+    const out = excerptFromLog([...long, '##[error]boom'].join('\n'));
+    assert.ok(Buffer.byteLength(out) <= EXCERPT_MAX_BYTES);
+    assert.ok(out.endsWith('##[error]boom'));
+    assert.ok(Buffer.byteLength(excerptFromLog('é'.repeat(9000))) <= EXCERPT_MAX_BYTES);
+  });
+});

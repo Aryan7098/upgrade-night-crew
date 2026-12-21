@@ -1,0 +1,26 @@
+2026-09-27T11:49:02.1123000Z ##[group]Run npm test
+2026-09-27T11:49:02.1123500Z npm test
+2026-09-27T11:49:02.1135000Z shell: /usr/bin/bash -e {0}
+2026-09-27T11:49:02.1135500Z ##[endgroup]
+2026-09-27T11:49:02.4100000Z 
+2026-09-27T11:49:02.4101000Z > @node-saml/passport-saml@5.1.0 test
+2026-09-27T11:49:02.4101500Z > npm run prettier-check && npm run lint && npm run tsc && mocha
+2026-09-27T11:49:02.4102000Z 
+2026-09-27T11:49:09.2000000Z > @node-saml/passport-saml@5.1.0 tsc
+2026-09-27T11:49:09.2000500Z > tsc
+2026-09-27T11:49:09.2001000Z 
+2026-09-27T11:49:20.9000000Z 
+2026-09-27T11:49:21.0000000Z > mocha
+2026-09-27T11:49:21.0000100Z 
+2026-09-27T11:49:21.3920000Z /home/runner/work/passport-saml/passport-saml/node_modules/mocha/lib/cli/options.js:12
+2026-09-27T11:49:21.3920100Z const {parse} = require('./parse-args');
+2026-09-27T11:49:21.3920200Z                  ^
+2026-09-27T11:49:21.3920300Z 
+2026-09-27T11:49:21.3921000Z Error [ERR_REQUIRE_ESM]: require() of ES Module /home/runner/work/passport-saml/passport-saml/node_modules/mocha/lib/cli/parse-args.js from /home/runner/work/passport-saml/passport-saml/node_modules/mocha/lib/cli/options.js not supported.
+2026-09-27T11:49:21.3921100Z Instead change the require of parse-args.js in /home/runner/work/passport-saml/passport-saml/node_modules/mocha/lib/cli/options.js to a dynamic import() which is available in all CommonJS modules.
+2026-09-27T11:49:21.3921200Z     at Object.<anonymous> (/home/runner/work/passport-saml/passport-saml/node_modules/mocha/lib/cli/options.js:12:17) {
+2026-09-27T11:49:21.3921300Z   code: 'ERR_REQUIRE_ESM'
+2026-09-27T11:49:21.3921400Z }
+2026-09-27T11:49:21.3921500Z 
+2026-09-27T11:49:21.3921600Z Node.js v18.20.8
+2026-09-27T11:49:21.4100000Z ##[error]Process completed with exit code 1.

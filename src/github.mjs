@@ -122,8 +122,11 @@ export function createGitHub({
     return headers;
   }
 
-  /** One call with rate-limit retries. Resolves to {status, data, headers}. */
-  async function request(method, pathOrUrl, body = undefined) {
+  /**
+   * One call with rate-limit retries. Resolves to {status, data, headers}.
+   * With {raw: true}, data is the response text instead of parsed JSON.
+   */
+  async function request(method, pathOrUrl, body = undefined, { raw = false } = {}) {
     const url = resolveUrl(pathOrUrl);
     const where = redact(url.pathname + url.search);
     const init = { method, headers: headersFor(body !== undefined) };
@@ -131,7 +134,7 @@ export function createGitHub({
     for (let attempt = 0; ; attempt++) {
       const res = await fetchImpl(url.href, init);
       const text = await res.text();
-      if (res.ok) return { status: res.status, data: parseBody(text), headers: res.headers };
+      if (res.ok) return { status: res.status, data: raw ? text : parseBody(text), headers: res.headers };
       const delay = rateLimitDelay({ status: res.status, headers: res.headers, text, attempt, nowMs: now() });
       if (delay === null || attempt >= maxRetries) {
         throw new GitHubError(method, where, res.status, redact(errorDetail(text)));
@@ -148,6 +151,8 @@ export function createGitHub({
   return {
     request,
     get: async (path) => (await request('GET', path)).data,
+    /** GET a text resource such as a job log (fetch follows the redirect). */
+    getText: async (path) => (await request('GET', path, undefined, { raw: true })).data,
     post: async (path, body) => (await request('POST', path, body ?? {})).data,
     patch: async (path, body) => (await request('PATCH', path, body ?? {})).data,
     /**

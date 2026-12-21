@@ -1,0 +1,160 @@
+// CI Watcher: waits for the fork's GitHub Actions jobs on one commit.
+//
+// waitForCi(fork, sha) polls the commit's check runs every 30 s until all are
+// completed and returns {conclusion, failedJobs, logExcerpt, runIds}. Only
+// GitHub Actions check runs count; SonarCloud's check is the Gatekeeper's.
+// After a restart, pass the runIds saved in the checkpoint: it then re-polls
+// those runs' jobs instead of waiting for new ones.
+
+import { stripVTControlCharacters } from 'node:util';
+
+import { createGitHub, GitHubError } from '../github.mjs';
+import { log } from '../log.mjs';
+
+const PASSING = new Set(['success', 'neutral', 'skipped']);
+const MINUTE_MS = 60_000;
+const DEFAULT_TIMEOUT_MIN = 40;
+const DEFAULT_NO_CI_MIN = 5;
+const DEFAULT_POLL_SEC = 30;
+const EXCERPT_LINES = 80;
+export const EXCERPT_MAX_BYTES = 8 * 1024;
+const ERROR_MARK = '##[error]';
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
+const RUN_IN_URL = /\/actions\/runs\/(\d+)/;
+
+const short = (sha) => String(sha).slice(0, 7);
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const byteLength = (text) => Buffer.byteLength(text, 'utf8');
+
+function capBytes(lines) {
+  let start = 0;
+  while (start < lines.length - 1 && byteLength(lines.slice(start).join('\n')) > EXCERPT_MAX_BYTES) start++;
+  const text = lines.slice(start).join('\n');
+  if (byteLength(text) <= EXCERPT_MAX_BYTES) return text;
+  // One huge line: keep its end, dropping a multi-byte character cut in half.
+  return Buffer.from(text, 'utf8').subarray(-EXCERPT_MAX_BYTES).toString('utf8').replace(/^\uFFFD+/, '');
+}
+
+/**
+ * Turn a raw job log into an excerpt: ANSI codes and timestamp prefixes
+ * stripped, the 80 lines before the first "##[error]" plus that line (or the
+ * last 80 lines when there is none), at most 8 KB (oldest lines dropped first).
+ */
+export function excerptFromLog(text) {
+  const lines = stripVTControlCharacters(String(text ?? '').replace(/^\uFEFF/, ''))
+    .split(/\r?\n/)
+    .map((line) => line.replace(TIMESTAMP, ''));
+  while (lines.length > 0 && lines.at(-1).trim() === '') lines.pop();
+  const at = lines.findIndex((line) => line.includes(ERROR_MARK));
+  const kept = at === -1 ? lines.slice(-EXCERPT_LINES) : lines.slice(Math.max(0, at - EXCERPT_LINES), at + 1);
+  return capBytes(kept);
+}
+
+/** Excerpt of one job's log, or '' when GitHub no longer has the log. */
+export async function logExcerpt(fork, jobId, { gh = createGitHub(), logger = log } = {}) {
+  try {
+    return excerptFromLog(await gh.getText(`/repos/${fork}/actions/jobs/${jobId}/logs`));
+  } catch (err) {
+    if (!(err instanceof GitHubError)) throw err;
+    logger('ci', `${fork}: could not read the log of job ${jobId} (${err.status})`);
+    return '';
+  }
+}
+
+/** Re-run the failed jobs of each workflow run, once. */
+export async function rerunFailedJobs(fork, runIds, { gh = createGitHub(), logger = log } = {}) {
+  for (const runId of runIds) {
+    await gh.post(`/repos/${fork}/actions/runs/${runId}/rerun-failed-jobs`);
+    logger('ci', `${fork}: re-running the failed jobs of run ${runId}`);
+  }
+}
+
+const isActions = (run) => !run.app?.slug || run.app.slug === 'github-actions';
+
+function fromCheckRun(run) {
+  const runId = Number(RUN_IN_URL.exec(run.details_url ?? '')?.[1]) || null;
+  return { name: run.name, jobId: run.id, url: run.html_url, status: run.status, conclusion: run.conclusion, runId };
+}
+
+function fromJob(job) {
+  return { name: job.name, jobId: job.id, url: job.html_url, status: job.status, conclusion: job.conclusion, runId: job.run_id };
+}
+
+async function actionsCheckRuns(gh, fork, sha) {
+  const runs = await gh.getAll(`/repos/${fork}/commits/${sha}/check-runs?per_page=100`, { key: 'check_runs' });
+  return runs.filter(isActions).map(fromCheckRun);
+}
+
+async function jobsOfRuns(gh, fork, runIds) {
+  const jobs = [];
+  for (const runId of runIds) {
+    const list = await gh.getAll(`/repos/${fork}/actions/runs/${runId}/jobs?filter=latest&per_page=100`, { key: 'jobs' });
+    jobs.push(...list.map(fromJob));
+  }
+  return jobs;
+}
+
+function addRunIds(known, checks) {
+  const before = known.size;
+  for (const check of checks) if (check.runId) known.add(check.runId);
+  return known.size > before;
+}
+
+async function finish({ gh, fork, label, checks, runIds, logger }) {
+  const failed = checks.filter((check) => !PASSING.has(check.conclusion));
+  const failedJobs = failed.map(({ name, jobId, url, runId }) => ({ name, jobId, url, runId }));
+  if (failed.length === 0) {
+    logger('ci', `${label}: all ${checks.length} jobs passed`);
+    return { conclusion: 'success', failedJobs, logExcerpt: '', runIds };
+  }
+  const names = failed.map((check) => check.name).join(', ');
+  logger('ci', `${label}: ${failed.length} of ${checks.length} jobs failed (${names})`);
+  const excerpt = await logExcerpt(fork, failed[0].jobId, { gh, logger });
+  return { conclusion: 'failure', failedJobs, logExcerpt: excerpt, runIds };
+}
+
+/**
+ * Wait for CI on `sha` in `fork`. Resolves
+ * {conclusion: 'success'|'failure'|'timeout'|'no-ci', failedJobs, logExcerpt, runIds}.
+ * onRunIds(runIds) is called whenever new workflow runs appear, so the caller
+ * can checkpoint them before the wait ends.
+ */
+export async function waitForCi(fork, sha, options = {}) {
+  const {
+    gh = createGitHub(),
+    runIds = [],
+    timeoutMin = DEFAULT_TIMEOUT_MIN,
+    noCiMin = DEFAULT_NO_CI_MIN,
+    pollSec = DEFAULT_POLL_SEC,
+    onRunIds = undefined,
+    sleep = defaultSleep,
+    now = Date.now,
+    logger = log,
+  } = options;
+  const label = `${fork}@${short(sha)}`;
+  const saved = runIds.length > 0;
+  const known = new Set(runIds);
+  if (saved) logger('ci', `${label}: re-polling saved runs ${runIds.join(', ')}`);
+  const started = now();
+
+  for (;;) {
+    const checks = saved ? await jobsOfRuns(gh, fork, runIds) : await actionsCheckRuns(gh, fork, sha);
+    if (addRunIds(known, checks)) {
+      logger('ci', `${label}: watching runs ${[...known].join(', ')}`);
+      if (onRunIds) await onRunIds([...known]);
+    }
+    if (checks.length > 0 && checks.every((check) => check.status === 'completed')) {
+      return finish({ gh, fork, label, checks, runIds: [...known], logger });
+    }
+    const waited = now() - started;
+    if (checks.length === 0 && waited >= noCiMin * MINUTE_MS) {
+      logger('ci', `${label}: no CI ran: enable Actions on the fork`);
+      return { conclusion: 'no-ci', failedJobs: [], logExcerpt: '', runIds: [] };
+    }
+    if (waited >= timeoutMin * MINUTE_MS) {
+      logger('ci', `${label}: CI still running after ${timeoutMin} min, stopped waiting`);
+      return { conclusion: 'timeout', failedJobs: [], logExcerpt: '', runIds: [...known] };
+    }
+    await sleep(pollSec * 1000);
+  }
+}
