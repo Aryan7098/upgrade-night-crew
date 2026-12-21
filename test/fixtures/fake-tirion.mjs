@@ -9,6 +9,8 @@
 //   no-json     edits src/index.js, reply has no json block, exit 0
 //   bad-json    no edit, reply ends with a broken json block, exit 0
 //   cli-error   "error: cli: ..." on stderr, exit 2 (like an unsupported flag)
+//   permission  asks to use the shell; fail-on-ask ends the run, exit 1
+//   cost-line   like fix, but no cost in result-json: only on the stderr summary line
 //   exit-<n>    prints a result-json saying it could not finish, exits n
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,7 +36,7 @@ const FENCE = '```';
 // test/fixer.test.mjs expects this exact text (it cannot import this script).
 const NO_JSON_PROSE = `Switched chai to a dynamic import. ${'y'.repeat(400)}`;
 
-function result({ changed, summary, prose = summary, block = 'valid' }) {
+function result({ changed, summary, prose = summary, block = 'valid', usage = { session: { cost_usd: 0.42 } } }) {
   const reply = JSON.stringify({ changed, summary, confidence: 'medium' });
   let finalText = prose;
   if (block === 'valid') finalText = `${prose}\n\n${FENCE}json\n${reply}\n${FENCE}\n`;
@@ -42,7 +44,7 @@ function result({ changed, summary, prose = summary, block = 'valid' }) {
   return {
     outcome: { status: changed ? 'success' : 'incomplete' },
     final_text: finalText,
-    usage: { session: { cost_usd: 0.42 } },
+    usage,
   };
 }
 
@@ -66,6 +68,15 @@ if (mode === 'fix') {
   print(result({ changed: true, summary: '', prose: NO_JSON_PROSE, block: 'none' }));
 } else if (mode === 'bad-json') {
   print(result({ changed: false, summary: '', prose: 'Nothing to change.', block: 'broken' }));
+} else if (mode === 'permission') {
+  print(result({ changed: false, summary: '', prose: 'I need to check git status first.', block: 'none' }));
+  process.stderr.write('permission: shell, denied under fail-on-ask: Using Git needs your approval\n');
+  process.stderr.write('error: non-interactive prompt requested permission\n');
+  process.exitCode = 1;
+} else if (mode === 'cost-line') {
+  edit('src/index.js', (text) => `${text}// cost-line edit\n`);
+  print(result({ changed: true, summary: 'Small fix.', usage: { session: { turns: 3 } } }));
+  process.stderr.write('tirion: done · 3 turns · 41k tokens · $0.19, session $0.19\n');
 } else if (mode === 'cli-error') {
   process.stderr.write('error: cli: --output-schema is not supported for provider `claude_code` model `claude-opus-5-5`\n');
   process.exitCode = 2;

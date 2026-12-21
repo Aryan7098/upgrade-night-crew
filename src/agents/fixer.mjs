@@ -66,6 +66,11 @@ const FALLBACK_SUMMARY_CHARS = 300;
 const JSON_BLOCK = /```json[^\S\n]*\r?\n([\s\S]*?)```/gi;
 const CONFIDENCE = new Set(['low', 'medium', 'high']);
 const CLI_ERROR_LINE = /^error: cli:.*$/m;
+// fail-on-ask ended the run because Tirion asked for a permission: our setup, not Tirion giving up.
+const PERMISSION_LINE = /^.*(?:permission: \S+?,? denied under fail-on-ask|non-interactive prompt requested permission).*$/im;
+// "tirion: ... $0.19, session ...": the summary line, when result-json has no cost.
+const COST_LINE = /^tirion:.*?\$(\d+(?:\.\d+)?),\s*session/m;
+export const NO_SHELL_RULE = 'You have no shell. Do not try to run git, npm or tests; only read and edit files. CI will test your change.';
 const NOT_FOUND = /\bENOENT\b|command not found|is not recognized as an internal or external command|cannot find the file/i;
 
 const short = (sha) => String(sha).slice(0, 7);
@@ -131,7 +136,7 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
       '',
       ...lessonsSection(lessons),
       ...previousAttemptSection(ci, attempt),
-      'You cannot run commands: CI will test your change.',
+      NO_SHELL_RULE,
       '',
       REPLY_INSTRUCTION,
     ].join('\n');
@@ -154,7 +159,7 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
     '- Never add @ts-ignore, @ts-expect-error, eslint-disable or any-casts to hide errors.',
     '- Keep every Node version the package supports (the CI matrix and package.json "engines"). Drop one only if the log shows that is the only way, and say so in your summary.',
     '- Change as little as possible.',
-    '- You cannot run commands: CI will test your change.',
+    `- ${NO_SHELL_RULE}`,
     '',
     REPLY_INSTRUCTION,
   ].join('\n');
@@ -310,14 +315,29 @@ async function ensureWorktree({ git, logger }, cloneDir, wt, branch, attempt, la
 // ---------------------------------------------------------------------------
 // Tirion as an Omega subagent
 
-/** Cost in USD from result-json's usage.session, or null. */
-export function costFrom(result) {
-  const session = result?.usage?.session;
-  if (typeof session === 'number') return session;
-  for (const key of ['cost_usd', 'costUsd', 'total_cost_usd', 'totalCostUsd', 'cost']) {
-    const value = session?.[key];
-    if (typeof value === 'number') return value;
-    if (typeof value?.usd === 'number') return value.usd;
+const COST_KEYS = ['cost_usd', 'costUsd', 'total_cost_usd', 'totalCostUsd', 'cost'];
+
+function costIn(value) {
+  if (typeof value === 'number') return value;
+  if (!value || typeof value !== 'object') return null;
+  for (const key of COST_KEYS) {
+    const found = value[key];
+    if (typeof found === 'number') return found;
+    if (typeof found?.usd === 'number') return found.usd;
+  }
+  return null;
+}
+
+/**
+ * Cost in USD: result-json's usage (usage.session, then usage itself), else the
+ * "$N.NN" on Tirion's "tirion: ... $0.19, session" summary line, else null.
+ */
+export function costFrom(result, ...texts) {
+  const fromJson = costIn(result?.usage?.session) ?? costIn(result?.usage);
+  if (fromJson !== null) return fromJson;
+  for (const text of texts) {
+    const match = COST_LINE.exec(String(text ?? ''));
+    if (match) return Number(match[1]);
   }
   return null;
 }
@@ -369,12 +389,19 @@ export function replyProse(finalText) {
   return (text.slice(0, last.index) + text.slice(last.index + last[0].length)).trim();
 }
 
-/** Why a run is a configuration problem (bad CLI usage, no tirion binary), or null. */
+/**
+ * Why a run is a configuration problem (bad CLI usage, no tirion binary, a
+ * permission ask that fail-on-ask refused), or null.
+ */
 function configError({ exitCode, result, finalText, stderr }) {
   if (exitCode === 0) return null;
   for (const text of [String(stderr ?? ''), finalText]) {
     const line = CLI_ERROR_LINE.exec(text.trim())?.[0];
     if (line) return line.trim();
+  }
+  for (const text of [String(stderr ?? ''), finalText]) {
+    const line = PERMISSION_LINE.exec(text)?.[0];
+    if (line) return `Tirion asked for a permission the Fixer does not grant: ${line.trim().slice(0, 300)}`;
   }
   if (!result && NOT_FOUND.test(String(stderr ?? ''))) return `tirion could not start: ${trimReason(stderr).slice(0, 300)}`;
   return null;
@@ -389,7 +416,7 @@ export function interpretRun({ exitCode, timedOut = false, stdout, stderr }) {
   const result = parseResultJson(stdout);
   const finalText = String(result?.final_text ?? '');
   const base = {
-    costUsd: costFrom(result),
+    costUsd: costFrom(result, stderr, stdout),
     reply: parseReply(finalText),
     prose: replyProse(finalText),
     outcome: result?.outcome?.status ?? null,
@@ -436,6 +463,10 @@ export async function runTirion({ worktree, task, promptFile, tirion = {}, timeo
       '--prompt-permission-mode',
       'fail-on-ask',
       '--allow-network=deny',
+      // The `shell` tool runs git and every other command (permissions Bash and
+      // NetCommand). Tirion only reads and edits files; the Fixer does all git.
+      '--deny-tool',
+      'shell',
     ],
     timeoutMs,
     description: 'Edits one upgrade branch in a throwaway worktree; CI tests the result.',

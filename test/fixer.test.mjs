@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -13,7 +13,9 @@ import {
   enginesMinMajor,
   fix,
   FixerConfigError,
+  costFrom,
   interpretRun,
+  NO_SHELL_RULE,
   nodeVersionsInWorkflow,
   parseReply,
   REPLY_INSTRUCTION,
@@ -123,6 +125,7 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     };
   }
 
+  const prompt0 = () => readFileSync(path.join(workRoot, 'fixer', 'passport-saml-994-attempt-1.md'), 'utf8');
   const seen = (attempt) => path.join(workRoot, 'fixer', `passport-saml-994-attempt-${attempt}.md.seen.json`);
   const originLog = (format) => gitSync(['log', '-1', `--format=${format}`, BRANCH], origin);
 
@@ -148,6 +151,8 @@ describe('fix (stub tirion, real git on a local origin)', () => {
       assert.ok(record.args.includes(flag), flag);
     }
     assert.ok(!record.args.includes('--output-schema'), 'the Claude plan provider has no --output-schema');
+    assert.equal(record.args[record.args.indexOf('--deny-tool') + 1], 'shell', 'Tirion gets no shell');
+    assert.match(prompt0(), new RegExp(NO_SHELL_RULE.replaceAll('.', '\\.')));
     assert.ok(!existsSync(path.join(workRoot, 'fixer', 'output-schema.json')));
     assert.equal(record.args[record.args.indexOf('-C') + 1], wt);
     assert.equal(await fs.realpath(record.cwd), await fs.realpath(wt));
@@ -258,6 +263,35 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.equal(originLog('%H'), head, 'nothing was pushed');
   });
 
+  it('a permission ask ended by fail-on-ask is config-error naming the permission', async () => {
+    const head = originLog('%H');
+    const { opts } = options('permission');
+    const result = await fix(job, ci, 14, [], opts);
+    assert.equal(result.status, 'config-error');
+    assert.match(result.reason, /permission: shell, denied under fail-on-ask: Using Git needs your approval/);
+    assert.ok(logs.some((line) => line.includes('CONFIG ERROR') && line.includes('permission: shell')), logs.join('\n'));
+    assert.equal(originLog('%H'), head, 'nothing was pushed');
+  });
+
+  it('reads the cost from the summary line when result-json has none', async () => {
+    const { opts } = options('cost-line');
+    const result = await fix(job, ci, 15, [], opts);
+    assert.equal(result.status, 'pushed');
+    assert.equal(result.costUsd, 0.19);
+    assert.ok(logs.some((line) => line.endsWith('$0.19')), logs.join('\n'));
+  });
+
+  it('runAttempt: a permission ask throws, is not counted and writes nothing to state', async () => {
+    const statePath = upgradeStatePath('passport-saml', 994);
+    // Attempt 21: earlier tests already committed lower attempt numbers on the branch.
+    const state = { ci, fixAttempts: 20 };
+    await writeJsonAtomic(queuePath(), [job]);
+    await writeJsonAtomic(statePath, state);
+    const { opts } = options('permission');
+    await assert.rejects(runAttempt(target, '994', opts), (err) => err instanceof FixerConfigError && /permission: shell/.test(err.message));
+    assert.deepEqual(await readJson(statePath), state);
+  });
+
   it('runAttempt: a config error throws, is not counted and writes nothing to state', async () => {
     const statePath = upgradeStatePath('passport-saml', 994);
     const state = { ci, fixAttempts: 4, lastFix: { attempt: 4, status: 'gave-up' } };
@@ -297,6 +331,14 @@ describe('fixer pieces', () => {
     assert.equal(interpretRun({ exitCode: 1, stdout: json({ final_text: cli }) }).status, 'config-error');
     assert.equal(interpretRun({ exitCode: 1, stdout: '', stderr: 'spawn tirion ENOENT' }).status, 'config-error');
     assert.equal(interpretRun({ exitCode: 1, stdout: json({ final_text: 'ENOENT in the test log' }) }).status, 'gave-up');
+  });
+
+  it('costFrom: usage first, then the "tirion: ... $N.NN, session" line', () => {
+    assert.equal(costFrom({ usage: { session: { cost_usd: 1.25 } } }, 'tirion: x $0.19, session'), 1.25);
+    assert.equal(costFrom({ usage: { cost_usd: 0.5 } }), 0.5);
+    assert.equal(costFrom({ usage: {} }, 'noise\ntirion: done · 3 turns · $0.19, session $0.19\n'), 0.19);
+    assert.equal(costFrom(null, '', 'tirion: done · $2, session'), 2);
+    assert.equal(costFrom(null, 'paid $5, session but not a tirion line'), null);
   });
 
   it('parseReply reads the last json block and rejects bad ones', () => {
@@ -339,7 +381,7 @@ describe('fixer pieces', () => {
     assert.match(task, /\[trimmed\]/);
     assert.match(task, /never revert or pin back the bump/);
     assert.match(task, /Never add @ts-ignore, @ts-expect-error, eslint-disable or any-casts/);
-    assert.match(task, /You cannot run commands: CI will test your change\./);
+    assert.ok(task.includes(NO_SHELL_RULE));
     assert.doesNotMatch(task, /previous attempt/);
 
     const second = buildTask({ job, ci: { logExcerpt: 'TypeError: new failure' }, attempt: 2, originalCi: ci });
@@ -351,6 +393,7 @@ describe('fixer pieces', () => {
     assert.match(base, /^This repo's CI fails before any upgrade\. Fix the CI so it runs on supported runners: here's the log:/);
     assert.match(base, /Prefer updating \.github\/workflows/);
     assert.ok(base.endsWith(REPLY_INSTRUCTION) && task.endsWith(REPLY_INSTRUCTION));
+    assert.ok(base.includes(NO_SHELL_RULE));
     assert.equal(trimBytes('abc', 10), 'abc');
   });
 });
