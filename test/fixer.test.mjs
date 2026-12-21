@@ -212,7 +212,7 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     const wt = path.join(workRoot, 'wt', 'passport-saml-994');
     await fs.writeFile(path.join(wt, 'src', 'extra.js'), 'export {};\n');
     gitSync(['add', '-A'], wt);
-    gitSync(['commit', '--quiet', '-m', 'fix: make chai 6.3.0 work (night-shift attempt 2)'], wt);
+    gitSync(['commit', '--quiet', '-m', 'fix: make chai 6.3.0 work (night-shift attempt 2)', '-m', 'Night-Shift-Job: passport-saml#994'], wt);
     const local = gitSync(['rev-parse', 'HEAD'], wt);
     const { opts } = options('exit-2');
     const result = await fix(job, ci, 2, [], opts);
@@ -398,6 +398,52 @@ describe('fix (stub tirion, real git on a local origin)', () => {
       ],
     );
     assert.ok(state.attempts.slice(1).every((a) => !Number.isNaN(Date.parse(a.at))));
+  });
+
+  // An upgrade branch on a fixed base inherits the base's "(night-shift attempt N)" commits.
+  async function upgradeOnFixedBase() {
+    const side = path.join(tmp, 'side');
+    gitSync(['clone', '--quiet', origin, side], tmp);
+    gitSync(['checkout', '--quiet', '-b', 'night-shift/base-2', 'origin/master'], side);
+    gitSync(['commit', '--quiet', '--allow-empty', '-m', 'ci: fix workflow (night-shift attempt 1)', '-m', 'Update setup-node.', '-m', 'Night-Shift-Job: passport-saml#base'], side);
+    gitSync(['commit', '--quiet', '--allow-empty', '-m', 'ci: fix workflow (night-shift attempt 2)', '-m', 'Old commit without a trailer.'], side);
+    const baseTip = gitSync(['rev-parse', 'HEAD'], side);
+    gitSync(['checkout', '--quiet', '-b', 'night-shift/pr-995'], side);
+    gitSync(['commit', '--quiet', '--allow-empty', '-m', 'Bump mocha from 11.8.0 to 12.0.3'], side);
+    gitSync(['push', '--quiet', 'origin', 'night-shift/base-2', 'night-shift/pr-995'], side);
+    await writeJsonAtomic(upgradeStatePath('passport-saml', 995), { baseRef: 'night-shift/base-2' });
+    return { baseTip, job995: { ...job, id: 'passport-saml#995@abcdef0', upstreamPr: 995, title: 'Bump mocha', packages: [{ name: 'mocha', to: '12.0.3' }] } };
+  }
+  const noPr = { [prsOf('night-shift/pr-995')]: { body: [] } };
+  const head995 = (format) => gitSync(['log', '-1', `--format=${format}`, 'night-shift/pr-995'], origin);
+
+  it('regression: inherited base attempt commits do not count; attempt 1 of the upgrade still runs Tirion', async () => {
+    const { baseTip, job995 } = await upgradeOnFixedBase();
+    const { opts } = options('fix', noPr);
+    const result = await fix(job995, ci, 1, [], opts);
+    assert.equal(result.status, 'pushed', result.reason);
+    assert.ok(existsSync(path.join(workRoot, 'fixer', 'passport-saml-995-attempt-1.md.seen.json')), 'Tirion ran');
+    assert.ok(!logs.some((l) => l.includes('already committed')), logs.join('\n'));
+    assert.notEqual(result.sha, baseTip);
+    assert.equal(head995('%H'), result.sha, 'origin is at the pushed sha');
+    assert.equal(head995('%s'), 'fix: make mocha 12.0.3 work (night-shift attempt 1)');
+    assert.match(head995('%B'), /^Night-Shift-Job: passport-saml#995$/m);
+
+    // A rerun of attempt 1 now finds this job's own commit.
+    const again = options('exit-2', noPr);
+    const rerun = await fix(job995, ci, 1, [], again.opts);
+    assert.equal(rerun.sha, result.sha);
+    assert.equal(rerun.summary, 'Load chai with a dynamic import: chai 6 is ESM-only.', 'the trailer is not part of the summary');
+  });
+
+  it('"pushed <sha>" with the remote branch elsewhere is an error for the job', async () => {
+    const { opts } = options('cost-line', noPr);
+    const real = opts.git;
+    opts.git = async (args, o) => (args[0] === 'ls-remote' ? { code: 0, stdout: `${'e'.repeat(40)}\trefs/heads/night-shift/pr-995\n`, stderr: '' } : real(args, o));
+    const result = await fix({ ...job, id: 'passport-saml#995@abcdef0', upstreamPr: 995, packages: [{ name: 'mocha', to: '12.0.3' }] }, ci, 2, [], opts);
+    assert.equal(result.status, 'error');
+    assert.match(result.reason, /^pushed [0-9a-f]{7}, but origin night-shift\/pr-995 is at eeeeeee$/);
+    assert.ok(logs.some((l) => l.includes('error: pushed')));
   });
 
   it('runAttempt: a config error throws, is not counted and writes nothing to state', async () => {

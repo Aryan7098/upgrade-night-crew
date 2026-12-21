@@ -143,6 +143,16 @@ export function commitMessage(job, attempt) {
 
 const attemptMarker = (attempt) => `(night-shift attempt ${attempt})`;
 
+/**
+ * The trailer on every Fixer commit, e.g. "Night-Shift-Job: barrelsby#729". An
+ * upgrade branch built on night-shift/base inherits the base's "(night-shift
+ * attempt N)" commits; the trailer says whose attempt a commit is.
+ */
+export const TRAILER_KEY = 'Night-Shift-Job';
+export const jobTrailer = (job) => `${TRAILER_KEY}: ${jobLabel(job)}`;
+const TRAILER_LINE = new RegExp(`^${TRAILER_KEY}:.*$`, 'gm');
+const withoutTrailer = (text) => String(text ?? '').replace(TRAILER_LINE, '').trim();
+
 function lessonsSection(lessons) {
   const list = (Array.isArray(lessons) ? lessons : [lessons]).map((l) => String(l ?? '').trim()).filter(Boolean);
   if (list.length === 0) return [];
@@ -327,7 +337,7 @@ export async function fixCommits(git, dir, baseRev, headRev) {
     .split('\x1e')
     .map((entry) => entry.replace(/^\s+/, '').split('\x1f'))
     .filter(([sha, subject]) => sha && subject?.includes('(night-shift attempt '))
-    .map(([sha, subject, body = '']) => ({ sha, summary: shortSummary(body.trim() || subject) }));
+    .map(([sha, subject, body = '']) => ({ sha, summary: shortSummary(withoutTrailer(body) || subject) }));
 }
 
 const SUMMARY_MAX_CHARS = 200;
@@ -352,25 +362,34 @@ async function changedFiles(git, dir, sha) {
   return stdout.split('\n').map((f) => f.trim()).filter(Boolean);
 }
 
-/** The commit on HEAD carrying this attempt's marker, or null. */
-async function attemptCommit(git, wt, attempt) {
-  const { stdout } = await git(['log', '-n', '200', '--format=%H%x09%s'], { cwd: wt });
+/**
+ * This job's commit for this attempt, or null: only commits in startRef..HEAD
+ * (startRef = what Prep built the branch from, so inherited base commits are
+ * out) whose subject has the attempt marker and whose trailer names this job.
+ */
+async function attemptCommit(git, wt, { attempt, tag, startRef }) {
+  const { stdout } = await git(['log', '--format=%H%x1f%B%x1e', `${startRef}..HEAD`], { cwd: wt });
   const marker = attemptMarker(attempt);
-  const line = stdout.split('\n').find((l) => l.includes(marker));
-  return line ? line.split('\t')[0] : null;
+  for (const entry of stdout.split('\x1e')) {
+    const [sha, message = ''] = entry.replace(/^\s+/, '').split('\x1f');
+    if (!sha?.trim()) continue;
+    const lines = message.split('\n').map((l) => l.trim());
+    if (lines[0].includes(marker) && lines.includes(tag)) return sha.trim();
+  }
+  return null;
 }
 
 async function commitBody(git, wt, sha) {
-  return (await git(['log', '-1', '--format=%b', sha], { cwd: wt })).stdout.trim();
+  return withoutTrailer((await git(['log', '-1', '--format=%b', sha], { cwd: wt })).stdout);
 }
 
 /**
  * Create or reuse work/wt/<name>-<n> on `branch`. A reused worktree is reset to
  * the pushed branch unless it holds this attempt's commit (killed before push).
  */
-async function ensureWorktree({ git, logger }, cloneDir, wt, branch, attempt, label) {
+async function ensureWorktree({ git, logger }, cloneDir, wt, branch, find, label) {
   if (existsSync(path.join(wt, '.git'))) {
-    const done = await attemptCommit(git, wt, attempt);
+    const done = await find();
     if (done) return { done };
     await git(['reset', '--hard', '--quiet', `origin/${branch}`], { cwd: wt });
     await git(['clean', '-fdq'], { cwd: wt });
@@ -384,7 +403,7 @@ async function ensureWorktree({ git, logger }, cloneDir, wt, branch, attempt, la
   mkdirSync(path.dirname(wt), { recursive: true });
   await git(['worktree', 'add', '--quiet', '-B', branch, wt, `origin/${branch}`], { cwd: cloneDir });
   logger('fixer', `${label}: worktree ${path.basename(wt)} on ${branch}`);
-  return { done: await attemptCommit(git, wt, attempt) };
+  return { done: await find() };
 }
 
 // ---------------------------------------------------------------------------
@@ -705,7 +724,10 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
 
   const cloneDir = await cloneFor(target, ctx, options);
   const wt = path.join(ctx.workRoot, 'wt', slug);
-  const { done } = await ensureWorktree(ctx, cloneDir, wt, branch, attempt, label);
+  const tag = jobTrailer(job);
+  const startRef = compareRef(target, job, await readJson(statePath, {}));
+  const find = () => attemptCommit(ctx.git, wt, { attempt, tag, startRef });
+  const { done } = await ensureWorktree(ctx, cloneDir, wt, branch, find, label);
 
   let sha = done;
   let summary = '';
@@ -751,11 +773,18 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
     summary = trimReason(reply.summary) || trimReason(outcome.prose) || 'Tirion fix';
     ctx.logger('fixer', `${label}: Tirion finished (${outcome.outcome ?? 'no outcome'}, confidence ${reply.confidence}), ${money(costUsd)}`);
     await ctx.git(['add', '-A'], { cwd: wt });
-    await ctx.git(['commit', '--quiet', '-m', commitMessage(job, attempt), '-m', summary], { cwd: wt });
+    await ctx.git(['commit', '--quiet', '-m', commitMessage(job, attempt), '-m', summary, '-m', tag], { cwd: wt });
     sha = (await ctx.git(['rev-parse', 'HEAD'], { cwd: wt })).stdout.trim();
   }
 
   await ctx.git(['push', '--quiet', 'origin', branch], { cwd: wt });
+  // "Pushed <sha>" must mean the branch is at <sha>, or CI would be awaited on some other commit.
+  const remote = (await ctx.git(['ls-remote', 'origin', `refs/heads/${branch}`], { cwd: wt })).stdout.trim().split(/\s+/)[0] || null;
+  if (remote !== sha) {
+    const reason = `pushed ${short(sha)}, but origin ${branch} is at ${remote ? short(remote) : 'nothing'}`;
+    ctx.logger('fixer', `${label}: error: ${reason}`);
+    return { status: 'error', reason, sha, costUsd };
+  }
   const filesChanged = await changedFiles(ctx.git, wt, sha);
   ctx.logger('fixer', `${label}: pushed ${short(sha)} (${filesChanged.length} files), ${money(costUsd)}`);
   const result = { status: 'pushed', sha, summary, filesChanged, costUsd };
