@@ -152,8 +152,9 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     for (const flag of ['--format', 'result-json', '--allow-network=deny']) {
       assert.ok(record.args.includes(flag), flag);
     }
-    assert.equal(record.args[record.args.indexOf('--prompt-permission-mode') + 1], 'allow-and-record');
-    assert.ok(!record.args.includes('fail-on-ask') && !record.args.includes('--deny-tool'));
+    assert.equal(record.args[record.args.indexOf('--access') + 1], 'workspace');
+    assert.equal(record.args[record.args.indexOf('--prompt-permission-mode') + 1], 'fail-on-ask');
+    assert.ok(!record.args.includes('allow-and-record') && !record.args.includes('--deny-tool'));
     const allowed = record.args.flatMap((arg, i) => (arg === '--allow-tool' ? [record.args[i + 1]] : []));
     assert.deepEqual(allowed, [...TIRION_ALLOWED_TOOLS]);
     assert.ok(allowed.includes('apply_patch') && !allowed.includes('shell'));
@@ -356,6 +357,8 @@ describe('fixer pieces', () => {
     const denied = interpretRun({ exitCode: 1, stdout: '', stderr: 'permission: webfetch, denied: network is off\n' });
     assert.equal(denied.status, 'config-error');
     assert.match(denied.reason, /permission: webfetch, denied/);
+    const person = interpretRun({ exitCode: 1, stdout: '', stderr: 'apply_patch ../../../.env: This permission needs a person to choose\n' });
+    assert.equal(person.status, 'config-error');
     const allowed = interpretRun({ exitCode: 1, stdout: JSON.stringify({ final_text: 'gave up' }), stderr: 'permission: apply_patch, allowed and recorded: x\n' });
     assert.equal(allowed.status, 'gave-up', 'an allowed permission is not a config error');
   });

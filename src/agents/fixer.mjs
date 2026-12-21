@@ -67,15 +67,17 @@ const JSON_BLOCK = /```json[^\S\n]*\r?\n([\s\S]*?)```/gi;
 const CONFIDENCE = new Set(['low', 'medium', 'high']);
 const CLI_ERROR_LINE = /^error: cli:.*$/m;
 // A permission Tirion was refused (any mode) ended the run: our setup, not Tirion giving up.
-const PERMISSION_LINE = /^.*(?:permission: \S+?,? denied\b|non-interactive prompt requested permission).*$/im;
+const PERMISSION_LINE =
+  /^.*(?:permission: \S+?,? denied\b|non-interactive prompt requested permission|This permission needs a person to choose).*$/im;
 // Every "permission: ..." line Tirion prints goes into the night log.
 const PERMISSION_RECORD = /^\s*permission:.*$/gm;
 
 /**
  * The only tools Tirion may use in the Fixer (repeated --allow-tool): read,
  * search, edit and code-graph tools. No shell, no network, no delegation; the
- * Fixer does all git. With --prompt-permission-mode allow-and-record, each
- * allowed use is printed as a "permission:" line, which the Fixer logs.
+ * Fixer does all git. --access workspace allows edits inside the -C worktree;
+ * anything else asks, and fail-on-ask turns that into a loud config-error.
+ * Every "permission:" line Tirion prints is copied into the night log.
  */
 export const TIRION_ALLOWED_TOOLS = Object.freeze([
   'list_dir',
@@ -499,8 +501,12 @@ export async function runTirion({ worktree, task, promptFile, tirion = {}, timeo
       worktree,
       '--format',
       'result-json',
+      // Edits inside the worktree are allowed; an edit outside it asks, and
+      // fail-on-ask ends the run (config-error) instead of a silent refusal.
+      '--access',
+      'workspace',
       '--prompt-permission-mode',
-      'allow-and-record',
+      'fail-on-ask',
       '--allow-network=deny',
       // An allowlist: no `shell` (git and every other command), no delegation.
       ...TIRION_ALLOWED_TOOLS.flatMap((tool) => ['--allow-tool', tool]),
