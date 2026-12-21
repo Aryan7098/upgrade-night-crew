@@ -4,192 +4,193 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
-import {
-  extractBlocks,
-  importsPackage,
-  isPartial,
-  isSkippedPath,
-  scout,
-  snippetId,
-} from '../src/agents/scout.mjs';
-import { queuePath, readJson } from '../src/state.mjs';
+import { jobId, parseTitle, scout, skipReason, versionsFromBody } from '../src/agents/scout.mjs';
+import { createGitHub } from '../src/github.mjs';
+import { localDate } from '../src/log.mjs';
+import { queuePath, readJson, writeJsonAtomic } from '../src/state.mjs';
+import { stubFetch } from './fixtures/stub-fetch.mjs';
 
-const fixture = new URL('./fixtures/scout/README.md', import.meta.url);
+const root = fileURLToPath(new URL('..', import.meta.url));
+const fixture = JSON.parse(
+  await fs.readFile(new URL('./fixtures/github/passport-saml.json', import.meta.url), 'utf8'),
+);
+const target = {
+  name: 'passport-saml',
+  upstream: 'node-saml/passport-saml',
+  fork: 'Aryan7098/passport-saml',
+  defaultBranch: 'master',
+  sonarProjectKey: 'Aryan7098_passport-saml',
+};
 
-describe('extractBlocks', () => {
-  it('finds every fenced block with its language and first code line', async () => {
-    const text = await fs.readFile(fixture, 'utf8');
-    const blocks = extractBlocks(text);
-    assert.deepEqual(
-      blocks.map((b) => b.lang),
-      ['js', 'ts', 'sh', 'python', 'js', 'javascript', 'mjs'],
-    );
-    const lines = text.split('\n');
-    for (const block of blocks) {
-      assert.equal(lines[block.line - 1].trim(), block.code.split('\n')[0].trim());
-    }
-  });
-
-  it('dedents a block inside a nested list', async () => {
-    const blocks = extractBlocks(await fs.readFile(fixture, 'utf8'));
-    const nested = blocks.find((b) => b.lang === 'javascript');
-    assert.equal(nested.code, "const YAML = require('yaml')\nYAML.parse('b: 2')");
-  });
-
-  it('handles CRLF and an unclosed fence', () => {
-    const blocks = extractBlocks('```js\r\nfoo()\r\n```\r\n\r\n```ts\r\nbar()\r\n');
-    assert.deepEqual(blocks, [
-      { lang: 'js', line: 2, code: 'foo()' },
-      { lang: 'ts', line: 6, code: 'bar()\n' },
+describe('parseTitle', () => {
+  it('"Bump X from A to B"', () => {
+    assert.deepEqual(parseTitle('Bump chai from 4.5.0 to 6.3.0'), {
+      kind: 'single',
+      packages: [{ name: 'chai', from: '4.5.0', to: '6.3.0' }],
+      directory: null,
+    });
+    assert.deepEqual(parseTitle('build(deps-dev): bump @types/node from 22.1.0 to 26.0.0').packages, [
+      { name: '@types/node', from: '22.1.0', to: '26.0.0' },
     ]);
   });
-});
 
-describe('snippet checks', () => {
-  it('importsPackage matches import, subpath, require and dynamic import only for the package', () => {
-    assert.ok(importsPackage("import { parse } from 'yaml'", 'yaml'));
-    assert.ok(importsPackage('import Ajv2019 from "ajv/dist/2019"', 'ajv'));
-    assert.ok(importsPackage("const YAML = require('yaml')", 'yaml'));
-    assert.ok(importsPackage("const m = await import('yaml')", 'yaml'));
-    assert.ok(!importsPackage("import x from 'yaml-lint'", 'yaml'));
-    assert.ok(!importsPackage('// see the yaml docs', 'yaml'));
+  it('"Bump X from A to B in /dir"', () => {
+    const parsed = parseTitle('Bump lodash from 4.17.20 to 4.17.21 in /docs/site');
+    assert.equal(parsed.kind, 'single');
+    assert.equal(parsed.directory, '/docs/site');
+    assert.deepEqual(parsed.packages, [{ name: 'lodash', from: '4.17.20', to: '4.17.21' }]);
+    assert.equal(parseTitle('Bump yargs from 17.7.2 to 18.0.0 in /').directory, null, '"in /" is the root');
   });
 
-  it('isPartial flags placeholders and code with no import and no call', () => {
-    assert.ok(isPartial("import { a } from 'x'\na(...)"));
-    assert.ok(isPartial("import { a } from 'x'\n// ...\na()"));
-    assert.ok(isPartial('const x = { a: 1 }'));
-    assert.ok(!isPartial("import { a } from 'x'\na({ ...opts }, [...list])"));
-    assert.ok(!isPartial("import { a } from 'x'\na('Loading...')"));
-    assert.ok(isPartial("import { a } from 'x'\n/* ... */\na()"));
-    // "..." in a comment describing a signature is not a placeholder (yaml docs/06_custom_tags.md)
-    assert.ok(!isPartial("import {\n  debug, // (logLevel, ...messages) => void\n  str, // (node, ctx, ...) => string\n} from 'yaml/util'"));
-    assert.ok(!isPartial("import { a } from 'x'\na('https://example.com/a')"));
-    assert.ok(!isPartial('doSomething(1)'));
-  });
-
-  it('isSkippedPath skips changelogs, migrations, blog, old docs, translations and skipPaths', () => {
-    for (const p of [
-      'CHANGELOG.md',
-      'packages/core/CHANGELOG.md',
-      '.changeset/brave-cats.md',
-      'docs/migration-guide.md',
-      'docs/migrating/v5.md',
-      'blog/post.md',
-      'docs/v4/intro.md',
-      'docs-v5/intro.md',
-      'i18n/ja/README.md',
-      'README_zh-CN.md',
-      'README.ja.md',
-      'docs/guide/typescript.md',
-    ]) {
-      assert.ok(isSkippedPath(p, ['docs/guide/typescript.md']), p);
-    }
-    for (const p of ['README.md', 'docs/validation.md', 'docs/guide/api.md', 'docs/version.md']) {
-      assert.ok(!isSkippedPath(p, ['docs/guide/typescript.md']), p);
-    }
-  });
-});
-
-describe('scout(target)', () => {
-  let tmp;
-  let source;
-  const git = (cwd, ...args) =>
-    execFileSync(
-      'git',
-      ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args],
-      { cwd, stdio: 'pipe' },
+  it('"Bump A and B" (several packages, versions from the body)', () => {
+    assert.deepEqual(parseTitle('Bump serialize-javascript and mocha'), {
+      kind: 'multi',
+      packages: [
+        { name: 'serialize-javascript', from: null, to: null },
+        { name: 'mocha', from: null, to: null },
+      ],
+      directory: null,
+    });
+    assert.deepEqual(
+      parseTitle('Bump a, b and c').packages.map((p) => p.name),
+      ['a', 'b', 'c'],
     );
-  const write = async (rel, text) => {
-    await fs.mkdir(path.dirname(path.join(source, rel)), { recursive: true });
-    await fs.writeFile(path.join(source, rel), text);
-  };
-  const example = "```js\nimport { parse } from 'yaml'\nparse('x: 1')\n```\n";
+    const versions = versionsFromBody('Updates `mocha` from 10.2.0 to 11.7.1\nUpdates `x` from 1.0.0 to 2.0.0.');
+    assert.deepEqual(Object.fromEntries(versions), {
+      mocha: { from: '10.2.0', to: '11.7.1' },
+      x: { from: '1.0.0', to: '2.0.0' },
+    });
+  });
+
+  it('"bump the <group> group ..." (grouped)', () => {
+    const parsed = parseTitle('bump the npm_and_yarn group across 1 directory with 2 updates');
+    assert.equal(parsed.kind, 'grouped');
+    assert.equal(parsed.group, 'npm_and_yarn');
+    assert.equal(parseTitle('Bump the dev group in /web with 3 updates').kind, 'grouped');
+  });
+
+  it('returns null for titles that are not bumps', () => {
+    assert.equal(parseTitle('Update dependency chai to v6'), null);
+    assert.equal(parseTitle('Fix login redirect'), null);
+    assert.equal(parseTitle('Bump the version'), null);
+    assert.equal(parseTitle(undefined), null);
+  });
+});
+
+describe('skip rules', () => {
+  it('skips grouped, subdirectory and unrecognised titles', () => {
+    assert.equal(skipReason(parseTitle('Bump the dev group with 3 updates')), 'grouped');
+    assert.equal(skipReason(parseTitle('Bump a from 1.0.0 to 2.0.0 in /packages/core')), 'subdirectory');
+    assert.equal(skipReason(parseTitle('Bump a and b in /web')), 'subdirectory');
+    assert.equal(skipReason(null), 'unrecognised title');
+    assert.equal(skipReason(parseTitle('Bump a from 1.0.0 to 2.0.0')), null);
+    assert.equal(skipReason(parseTitle('Bump a and b')), null);
+  });
+
+  it('job ids use the first 7 characters of the head sha', () => {
+    assert.equal(jobId('passport-saml', 994, 'a1b2c3d4e5f6'), 'passport-saml#994@a1b2c3d');
+  });
+});
+
+describe('scout', () => {
+  let tmp;
+  let calls;
+  let jobs;
+  let logLines;
 
   before(async () => {
-    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'night-shift-scout-'));
+    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'night-crew-scout-'));
     process.env.NIGHT_SHIFT_STATE_DIR = path.join(tmp, 'state');
     process.env.NIGHT_SHIFT_RUNS_DIR = path.join(tmp, 'runs');
     process.env.NIGHT_SHIFT_QUIET = '1';
-    source = path.join(tmp, 'source');
-    await fs.mkdir(source);
-    git(source, 'init', '-b', 'main');
-    await fs.copyFile(fixture, path.join(source, 'README.md'));
-    await write('docs/guide.md', example);
-    for (const skipped of [
-      'CHANGELOG.md',
-      '.changeset/x.md',
-      'docs/migration.md',
-      'blog/post.md',
-      'docs/v1/old.md',
-      'README_zh-CN.md',
-      'docs/skip-me.md',
-      'node_modules/yaml/README.md',
-    ]) {
-      await write(skipped, example);
-    }
-    git(source, 'add', '-A');
-    git(source, 'commit', '-m', 'docs');
+    await writeJsonAtomic(queuePath(), [
+      { id: 'leasot#343@1234567', repo: 'leasot' },
+      { id: 'passport-saml#1@stale00', repo: 'passport-saml' },
+    ]);
+    const stub = stubFetch(fixture);
+    calls = stub.calls;
+    const gh = createGitHub({ token: 'test-token', fetch: stub.fetch, logger: () => {} });
+    jobs = await scout(target, { gh });
+    const logFile = path.join(tmp, 'runs', localDate(), 'night.log');
+    logLines = (await fs.readFile(logFile, 'utf8')).trim().split('\n');
   });
 
   after(async () => {
-    for (const key of ['NIGHT_SHIFT_STATE_DIR', 'NIGHT_SHIFT_RUNS_DIR', 'NIGHT_SHIFT_QUIET']) delete process.env[key];
+    delete process.env.NIGHT_SHIFT_STATE_DIR;
+    delete process.env.NIGHT_SHIFT_RUNS_DIR;
+    delete process.env.NIGHT_SHIFT_QUIET;
     await fs.rm(tmp, { recursive: true, force: true });
   });
 
-  const target = () => ({
-    name: 'fixture',
-    package: 'yaml',
-    fork: pathToFileURL(source).href,
-    skipPaths: ['docs/skip-me.md'],
-  });
-
-  it('clones, extracts the package snippets and writes the queue', async () => {
-    const dir = path.join(tmp, 'work', 'fixture');
-    const snippets = await scout(target(), { dir });
-
+  it('keeps only bot PRs with a failed check run or failed combined status, across pages', () => {
     assert.deepEqual(
-      snippets.map((s) => [s.file, s.lang, s.skipped ?? 'ok']),
-      [
-        ['docs/guide.md', 'js', 'ok'],
-        ['README.md', 'js', 'ok'],
-        ['README.md', 'ts', 'partial'],
-        ['README.md', 'javascript', 'ok'],
-        ['README.md', 'mjs', 'ok'],
-      ],
+      jobs.map((job) => job.id),
+      ['passport-saml#994@a1b2c3d', 'passport-saml#975@c3c3c3c', 'passport-saml#970@d4d4d4d', 'passport-saml#960@f6f6f6f'],
     );
-    for (const s of snippets) {
-      assert.equal(s.repo, 'fixture');
-      assert.equal(s.id, snippetId('fixture', s.file, s.code));
-      assert.match(s.id, /^[0-9a-f]{12}$/);
-    }
-
-    const queue = await readJson(queuePath());
-    assert.deepEqual(queue.snippets, snippets);
-    assert.equal(queue.repos.fixture.snippets, 5);
-    assert.equal(queue.repos.fixture.partial, 1);
-
-    const logText = await fs.readFile(path.join(tmp, 'runs', (await fs.readdir(path.join(tmp, 'runs')))[0], 'night.log'), 'utf8');
-    assert.match(logText, /scout {6}README\.md: 4 snippets, 1 partial/);
+    assert.ok(!jobs.some((job) => job.upstreamPr === 965), 'cancelled/in-progress runs and a green status are not red');
+    assert.ok(!jobs.some((job) => job.upstreamPr === 980), 'human PRs are ignored');
   });
 
-  it('updates an existing clone and replaces only that repo in the queue', async () => {
-    await write('docs/new.md', "```ts\nimport YAML from 'yaml'\nYAML.parse('n: 1')\n```\n");
-    git(source, 'add', '-A');
-    git(source, 'commit', '-m', 'more docs');
-    const queueBefore = await readJson(queuePath());
-    await fs.writeFile(
-      queuePath(),
-      JSON.stringify({ ...queueBefore, snippets: [...queueBefore.snippets, { id: 'other', repo: 'other' }] }),
-    );
+  it('builds complete jobs, with multi-package versions from the body', () => {
+    const [chai, multi, eslint] = jobs;
+    assert.deepEqual(chai, {
+      id: 'passport-saml#994@a1b2c3d',
+      repo: 'passport-saml',
+      upstreamPr: 994,
+      title: 'Bump chai from 4.5.0 to 6.3.0',
+      packages: [{ name: 'chai', from: '4.5.0', to: '6.3.0' }],
+      headSha: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+      body: 'Bumps [chai](https://github.com/chaijs/chai) from 4.5.0 to 6.3.0.',
+      createdAt: '2026-09-27T08:15:00Z',
+    });
+    assert.deepEqual(multi.packages, [
+      { name: 'serialize-javascript', from: '6.0.0', to: '6.0.2' },
+      { name: 'mocha', from: '10.2.0', to: '11.7.1' },
+    ]);
+    assert.equal(eslint.body, '');
+  });
 
-    const snippets = await scout(target(), { dir: path.join(tmp, 'work', 'fixture') });
-    assert.ok(snippets.some((s) => s.file === 'docs/new.md'));
+  it('follows check-run pages and only asks for the combined status when no check run failed', () => {
+    const keys = calls.map((call) => call.key);
+    assert.ok(keys.some((k) => k.endsWith('/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4/check-runs?per_page=100&page=2')));
+    assert.ok(!keys.some((k) => k.includes('a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/status')));
+    assert.ok(!keys.some((k) => /b[012]b[012]b[012]/.test(k)), 'skipped and human PRs cost no API calls');
+  });
 
+  it('logs skips and one line per red PR', () => {
+    const messages = logLines.map((line) => line.replace(/^\d\d:\d\d {2}scout {6}/, ''));
+    assert.deepEqual(messages, [
+      'passport-saml#994 chai 4.5.0 → 6.3.0, red since 2026-09-27',
+      'passport-saml#990 skipped (grouped)',
+      'passport-saml#985 skipped (subdirectory)',
+      'passport-saml#975 serialize-javascript 6.0.0 → 6.0.2, mocha 10.2.0 → 11.7.1, red since 2026-09-10',
+      'passport-saml#970 eslint-plugin-mocha 10.5.0 → 12.0.0, red since 2026-09-05',
+      'passport-saml#960 chai-as-promised 7.1.1 → 8.0.1, red since 2026-08-30',
+      'passport-saml: 4 red bot PRs queued',
+    ]);
+  });
+
+  it("replaces only this repo's jobs in state/queue.json", async () => {
     const queue = await readJson(queuePath());
-    assert.equal(queue.snippets.filter((s) => s.repo === 'fixture').length, 6);
-    assert.equal(queue.snippets.filter((s) => s.repo === 'other').length, 1);
+    assert.deepEqual(
+      queue.map((job) => job.id),
+      ['leasot#343@1234567', ...jobs.map((job) => job.id)],
+    );
+  });
+});
+
+describe('scout CLI', () => {
+  it('rejects an unknown target before calling GitHub', () => {
+    assert.throws(
+      () =>
+        execFileSync(process.execPath, ['src/agents/scout.mjs', 'nope'], {
+          cwd: root,
+          stdio: 'pipe',
+          env: { ...process.env, GITHUB_TOKEN: '', NIGHT_SHIFT_QUIET: '1' },
+        }),
+      (err) => err.status === 1 && /unknown target "nope" \(known: barrelsby, passport-saml, leasot\)/.test(String(err.stderr)),
+    );
   });
 });

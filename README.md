@@ -1,6 +1,6 @@
-# Docs Drift Fixer (Night Shift)
+# Upgrade Night Crew (Night Shift)
 
-Overnight, a crew of Omega agents finds README and docs code examples that no longer work against the real code. Tirion fixes the docs, and a PR only opens once the snippet runs and SonarQube's quality gate passes. You wake up to a morning report.
+Every team has a pile of red Dependabot PRs nobody touches, because a major version broke the code. Overnight, a crew of Omega agents picks them up: it finds out *why* each one is red, hands the real code breaks to Tirion, proves each fix on the project's own CI, and only marks it ready once SonarQube's quality gate passes. You wake up to green PRs and a morning report.
 
 Built for the WeMakeDevs Night Shift hackathon. The design is in [planning/SPEC.md](planning/SPEC.md).
 

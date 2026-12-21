@@ -1,7 +1,7 @@
 {
-  "name": "night-shift-docs-drift",
+  "name": "upgrade-night-crew",
   "version": "0.1.0",
-  "description": "Docs Drift Fixer: an overnight Omega agent crew that finds broken docs code examples, has Tirion fix them, and opens PRs only after the snippet runs and the SonarQube quality gate passes.",
+  "description": "Every team has a pile of red Dependabot PRs nobody touches, because a major version broke the code. Overnight, a crew of Omega agents picks them up: it finds out why each one is red, hands the real code breaks to Tirion, proves each fix on the project's own CI, and only marks it ready once SonarQube's quality gate passes. You wake up to green PRs and a morning report.",
   "private": true,
   "type": "module",
   "engines": {

@@ -1,5 +1,5 @@
 [
-  {"name":"yaml","package":"yaml","fork":"https://github.com/Aryan7098/yaml.git","upstream":"eemeli/yaml","sonarProjectKey":"Aryan7098_yaml"},
-  {"name":"ajv","package":"ajv","fork":"https://github.com/Aryan7098/ajv.git","upstream":"ajv-validator/ajv","sonarProjectKey":"Aryan7098_ajv","skipPaths":["docs/guide/typescript.md"]},
-  {"name":"xstate","package":"xstate","fork":"https://github.com/Aryan7098/xstate.git","upstream":"statelyai/xstate","sonarProjectKey":"Aryan7098_xstate","packageDir":"packages/core"}
+  {"name":"barrelsby","upstream":"bencoveney/barrelsby","fork":"Aryan7098/barrelsby","defaultBranch":"master","sonarProjectKey":"Aryan7098_barrelsby"},
+  {"name":"passport-saml","upstream":"node-saml/passport-saml","fork":"Aryan7098/passport-saml","defaultBranch":"master","sonarProjectKey":"Aryan7098_passport-saml"},
+  {"name":"leasot","upstream":"pgilad/leasot","fork":"Aryan7098/leasot","defaultBranch":"main","sonarProjectKey":"Aryan7098_leasot"}
 ]

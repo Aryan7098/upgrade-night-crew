@@ -1,271 +1,169 @@
-// Scout: finds the JS/TS code examples in a target's docs that import the
-// target package. No LLM. Output goes to state/queue.json.
+// Scout: finds the red Dependabot/Renovate PRs on a target's upstream repo.
 //
-//   node src/agents/scout.mjs <name>     scout one target from targets.json
+// A PR is "red" when its head commit has a failed check run (conclusion
+// failure or timed_out) or a failed combined status. Each red PR becomes a job
+// in state/queue.json. v1 skips grouped PRs and PRs for a subdirectory.
+//
+//   node src/agents/scout.mjs <target name>
 
-import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 
+import { loadEnv } from '../env.mjs';
+import { createGitHub } from '../github.mjs';
 import { log } from '../log.mjs';
 import { queuePath, readJson, writeJsonAtomic } from '../state.mjs';
 
-const execFileP = promisify(execFile);
+export const BOT_AUTHORS = new Set(['dependabot[bot]', 'renovate[bot]']);
+const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out']);
+const SHORT_SHA = 7;
 
-export const LANGS = new Set(['js', 'javascript', 'mjs', 'ts', 'typescript']);
-const SKIP_DIRS = new Set(['node_modules', '.git']);
-const DOC_FILE = /\.mdx?$/i;
-const FENCE_OPEN = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
-const FENCE_CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
-const TRANSLATED_README = /^readme[._-][a-z]{2}(?:[-_][a-z]{2,4})?\.mdx?$/i;
-// "..." used as a placeholder, not as spread/rest syntax ("...args", "[...a]")
-// and not inside a word or string ("Loading...", '...').
-const PLACEHOLDER = /(?<![.\w$])\.{3}(?![\w$[{(.'"`])|\u2026/;
-const NOT_CALLS = new Set(['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'typeof']);
+// "build(deps-dev): " and similar commit-message prefixes Dependabot can add.
+const CONVENTIONAL_PREFIX = /^[a-z]+(?:\([^)]*\))?!?:\s*/i;
+const GROUPED = /^the\s+(\S+)\s+group\b/i;
+const SINGLE = /^(\S+)\s+from\s+(\S+)\s+to\s+(\S+)$/i;
+const NAME = /^\S+$/;
+const BODY_UPDATE = /Updates `([^`]+)` from (\S+) to (\S+)/g;
 
-/** Folder holding the target clones. Overridable for tests. */
-export function workDir() {
-  return path.resolve(process.env.NIGHT_SHIFT_WORK_DIR || 'work');
-}
+const trimDot = (version) => version.replace(/\.$/, '');
 
-/** id = sha1(repo + file + code), first 12 hex chars. */
-export function snippetId(repo, file, code) {
-  return createHash('sha1').update(repo + file + code).digest('hex').slice(0, 12);
+function splitDirectory(rest) {
+  const at = rest.lastIndexOf(' in /');
+  if (at === -1) return { rest, directory: null };
+  const directory = rest.slice(at + 4).trim();
+  return { rest: rest.slice(0, at).trim(), directory: directory === '/' ? null : directory };
 }
 
 /**
- * True for doc paths the Runner must not check: changelogs, .changeset,
- * migration guides, blog posts, old-version docs, translations, and the
- * target's own skipPaths. `rel` is a repo-relative path with "/" separators.
+ * Parse a Dependabot title. Returns null when it is not a bump title, else
+ * {kind: 'single'|'multi'|'grouped', packages: [{name, from, to}], directory, group}.
+ * "multi" titles carry no versions; fill them from the body with versionsFromBody.
  */
-export function isSkippedPath(rel, skipPaths = []) {
-  const segments = rel.split('/');
-  const base = segments.at(-1);
-  if (/^changelog/i.test(base) || TRANSLATED_README.test(base) || /_zh-CN/i.test(rel)) return true;
-  if (/(?:^|\/)docs\/v\d/i.test(rel)) return true;
-  const skippedSegment = segments.some((segment) => {
-    const s = segment.toLowerCase();
-    return s === '.changeset' || s === 'blog' || s === 'i18n' || s.startsWith('migrat') || /^docs-v\d/.test(s);
-  });
-  if (skippedSegment) return true;
-  return skipPaths.some((skip) => {
-    const norm = skip.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
-    return rel === norm || rel.startsWith(`${norm}/`);
-  });
-}
+export function parseTitle(title) {
+  const text = String(title ?? '').trim().replace(CONVENTIONAL_PREFIX, '');
+  if (!/^bump\s/i.test(text)) return null;
+  const { rest, directory } = splitDirectory(text.slice(5).trim());
 
-/** Every *.md / *.mdx file under `root`, sorted, as "/"-separated relative paths. */
-export async function findDocFiles(root, skipPaths = []) {
-  const found = [];
-  async function walk(dirRel) {
-    const entries = await fs.readdir(path.join(root, dirRel), { withFileTypes: true });
-    for (const entry of entries) {
-      const rel = dirRel ? `${dirRel}/${entry.name}` : entry.name;
-      if (isSkippedPath(rel, skipPaths)) continue;
-      if (entry.isDirectory() && !SKIP_DIRS.has(entry.name)) await walk(rel);
-      else if (entry.isFile() && DOC_FILE.test(entry.name)) found.push(rel);
-    }
+  const grouped = GROUPED.exec(rest);
+  if (grouped) return { kind: 'grouped', group: grouped[1], packages: [], directory };
+
+  const single = SINGLE.exec(rest);
+  if (single) {
+    const [, name, from, to] = single;
+    return { kind: 'single', packages: [{ name, from, to: trimDot(to) }], directory };
   }
-  await walk('');
-  return found.sort((a, b) => a.localeCompare(b));
+
+  const names = rest.split(/,\s*|\s+and\s+/).map((name) => name.trim());
+  if (names.length < 2 || !names.every((name) => NAME.test(name))) return null;
+  return { kind: 'multi', packages: names.map((name) => ({ name, from: null, to: null })), directory };
 }
 
-function infoLang(info) {
-  return info.trim().split(/[\s{,]/)[0].toLowerCase();
+/** Versions from a Dependabot body's "Updates `x` from A to B" lines. */
+export function versionsFromBody(body) {
+  const versions = new Map();
+  for (const [, name, from, to] of String(body ?? '').matchAll(BODY_UPDATE)) {
+    versions.set(name, { from: trimDot(from), to: trimDot(to) });
+  }
+  return versions;
 }
 
-// Remove up to `n` leading spaces/tabs: the fence's own indentation, so a
-// block inside a (nested) list comes out flush left.
-function stripIndent(line, n) {
-  let k = 0;
-  while (k < n && (line[k] === ' ' || line[k] === '\t')) k++;
-  return line.slice(k);
+function withBodyVersions(packages, body) {
+  const versions = versionsFromBody(body);
+  return packages.map((pkg) => ({ ...pkg, ...(pkg.from === null ? versions.get(pkg.name) : undefined) }));
+}
+
+/** Why a parsed title is skipped in v1, or null when it is handled. */
+export function skipReason(parsed) {
+  if (!parsed) return 'unrecognised title';
+  if (parsed.kind === 'grouped') return 'grouped';
+  if (parsed.directory) return 'subdirectory';
+  return null;
+}
+
+/** True when the commit has a failed check run or a failed combined status. */
+export async function isRed(gh, upstream, sha) {
+  const runs = await gh.getAll(`/repos/${upstream}/commits/${sha}/check-runs?per_page=100`, {
+    key: 'check_runs',
+  });
+  if (runs.some((run) => FAILED_CONCLUSIONS.has(run.conclusion))) return true;
+  const status = await gh.get(`/repos/${upstream}/commits/${sha}/status`);
+  return status?.state === 'failure';
+}
+
+export const jobId = (name, pr, sha) => `${name}#${pr}@${String(sha).slice(0, SHORT_SHA)}`;
+
+function describePackage({ name, from, to }) {
+  return from && to ? `${name} ${from} → ${to}` : name;
+}
+
+async function saveJobs(repo, jobs) {
+  const file = queuePath();
+  const queue = await readJson(file, []);
+  const others = queue.filter((job) => job.repo !== repo);
+  await writeJsonAtomic(file, [...others, ...jobs]);
 }
 
 /**
- * Fenced code blocks in a markdown text: [{lang, line, code}], where `line`
- * is the 1-based line of the first code line (the one after the fence).
- * An unclosed fence runs to the end of the document, as in CommonMark.
+ * Scout one target: list its red bot PRs, write them to state/queue.json
+ * (replacing only this repo's jobs) and return them.
  */
-export function extractBlocks(text) {
-  const lines = text.split(/\r?\n/);
-  const blocks = [];
-  let open = null;
-  const finish = () => blocks.push({ lang: open.lang, line: open.line, code: open.body.join('\n') });
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!open) {
-      const m = FENCE_OPEN.exec(line);
-      if (m && !(m[2][0] === '`' && m[3].includes('`'))) {
-        open = { indent: m[1].length, fence: m[2], lang: infoLang(m[3]), line: i + 2, body: [] };
-      }
+export async function scout(target, { gh = createGitHub() } = {}) {
+  const pulls = await gh.getAll(`/repos/${target.upstream}/pulls?state=open&per_page=100`);
+  const jobs = [];
+  for (const pr of pulls.filter((p) => BOT_AUTHORS.has(p.user?.login))) {
+    const label = `${target.name}#${pr.number}`;
+    const parsed = parseTitle(pr.title);
+    const reason = skipReason(parsed);
+    if (reason) {
+      log('scout', `${label} skipped (${reason})`, { title: pr.title });
       continue;
     }
-    const close = FENCE_CLOSE.exec(line);
-    if (close && close[1][0] === open.fence[0] && close[1].length >= open.fence.length) {
-      finish();
-      open = null;
-    } else {
-      open.body.push(stripIndent(line, open.indent));
-    }
+    if (!(await isRed(gh, target.upstream, pr.head.sha))) continue;
+
+    const job = {
+      id: jobId(target.name, pr.number, pr.head.sha),
+      repo: target.name,
+      upstreamPr: pr.number,
+      title: pr.title,
+      packages: withBodyVersions(parsed.packages, pr.body),
+      headSha: pr.head.sha,
+      body: pr.body ?? '',
+      createdAt: pr.created_at,
+    };
+    jobs.push(job);
+    const since = String(pr.created_at ?? '').slice(0, 10) || 'unknown';
+    log('scout', `${label} ${job.packages.map(describePackage).join(', ')}, red since ${since}`, { id: job.id });
   }
-  if (open) finish();
-  return blocks;
+  await saveJobs(target.name, jobs);
+  log('scout', `${target.name}: ${jobs.length} red bot PRs queued`);
+  return jobs;
 }
 
-const escapeRegExp = (s) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-
-/** True when `code` imports or requires `pkg` (or a subpath such as pkg/util). */
-export function importsPackage(code, pkg) {
-  const spec = String.raw`(['"])${escapeRegExp(pkg)}(?:/[^'"]*)?\1`;
-  return new RegExp(String.raw`(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)${spec}`).test(code);
-}
-
-function hasCall(code) {
-  for (const m of code.matchAll(/(\bfunction\s*\*?\s*)?([A-Za-z_$][\w$]*)\s*\(/g)) {
-    if (!m[1] && !NOT_CALLS.has(m[2])) return true;
-  }
-  return false;
-}
-
-// A comment that is nothing but "..." (`// ...`, `/* ... */`) is a placeholder;
-// "..." elsewhere in a comment (`// (level, ...messages) => void`) is prose.
-const ONLY_DOTS = /^\s*(?:\.{3,}|\u2026)\s*$/;
-function hasPlaceholder(code) {
-  let placeholderComment = false;
-  const keep = (body) => {
-    if (ONLY_DOTS.test(body)) placeholderComment = true;
-    return ' ';
-  };
-  const stripped = code
-    .replaceAll(/\/\*([\s\S]*?)\*\//g, (_, body) => keep(body))
-    .replaceAll(/(^|[^:\\])\/\/(.*)$/gm, (_, before, body) => before + keep(body));
-  return placeholderComment || PLACEHOLDER.test(stripped);
-}
-
-/** Clearly not runnable alone: a "..." placeholder, or no import/require and no call. */
-export function isPartial(code) {
-  if (hasPlaceholder(code)) return true;
-  const hasImport = /\bimport\b|\brequire\s*\(/.test(code);
-  return !hasImport && !hasCall(code);
-}
-
-/**
- * Scan an already checked-out repo.
- * @returns {Promise<{snippets: object[], files: {file: string, snippets: number, partial: number}[]}>}
- */
-export async function scanRepo(root, target) {
-  const snippets = [];
-  const files = [];
-  const seen = new Set();
-  for (const file of await findDocFiles(root, target.skipPaths)) {
-    const text = await fs.readFile(path.join(root, file), 'utf8');
-    let count = 0;
-    let partial = 0;
-    for (const block of extractBlocks(text)) {
-      if (!LANGS.has(block.lang) || !importsPackage(block.code, target.package)) continue;
-      const id = snippetId(target.name, file, block.code);
-      if (seen.has(id)) continue; // same example twice in one file: handle it once
-      seen.add(id);
-      const snippet = { id, repo: target.name, file, line: block.line, lang: block.lang, code: block.code };
-      if (isPartial(block.code)) {
-        snippet.skipped = 'partial';
-        partial++;
-      }
-      snippets.push(snippet);
-      count++;
-    }
-    if (count > 0) files.push({ file, snippets: count, partial });
-  }
-  return { snippets, files };
-}
-
-async function git(args, cwd) {
-  const { stdout } = await execFileP('git', args, {
-    cwd,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true,
-  });
-  return stdout.trim();
-}
-
-async function exists(p) {
-  try {
-    await fs.access(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Shallow-clone the fork into `dir`, or fetch and reset it to the fork's latest default branch. */
-export async function syncRepo(target, dir) {
-  if (await exists(path.join(dir, '.git'))) {
-    await git(['fetch', '--depth', '1', 'origin', 'HEAD'], dir);
-    await git(['reset', '--hard', 'FETCH_HEAD'], dir);
-    return { action: 'updated', commit: await git(['rev-parse', 'HEAD'], dir) };
-  }
-  if (await exists(dir)) throw new Error(`${dir} exists but is not a git clone`);
-  await fs.mkdir(path.dirname(dir), { recursive: true });
-  await git(['clone', '--depth', '1', '--single-branch', '--config', 'core.autocrlf=false', target.fork, dir]);
-  return { action: 'cloned', commit: await git(['rev-parse', 'HEAD'], dir) };
-}
-
-// Replace this repo's entries in state/queue.json, keeping the other repos'.
-async function writeQueue(target, snippets, info) {
-  const queue = (await readJson(queuePath(), null)) ?? { repos: {}, snippets: [] };
-  queue.updatedAt = new Date().toISOString();
-  queue.repos = { ...queue.repos, [target.name]: info };
-  queue.snippets = [...queue.snippets.filter((s) => s.repo !== target.name), ...snippets];
-  await writeJsonAtomic(queuePath(), queue);
-}
-
-/**
- * Clone or update the target fork, extract its doc snippets, write them to
- * state/queue.json and log a summary. Returns the snippets.
- */
-export async function scout(target, { dir = path.join(workDir(), target.name) } = {}) {
-  const { action, commit } = await syncRepo(target, dir);
-  log('scout', `${target.name}: ${action} ${target.fork} at ${commit.slice(0, 7)}`);
-  const { snippets, files } = await scanRepo(dir, target);
-  for (const f of files) {
-    log('scout', `${f.file}: ${f.snippets} snippets, ${f.partial} partial`, { repo: target.name, ...f });
-  }
-  const partial = snippets.filter((s) => s.skipped).length;
-  const info = { commit, scoutedAt: new Date().toISOString(), files: files.length, snippets: snippets.length, partial };
-  await writeQueue(target, snippets, info);
-  log('scout', `${target.name}: ${snippets.length} snippets in ${files.length} files, ${partial} partial`, {
-    repo: target.name,
-    ...info,
-  });
-  return snippets;
-}
-
-/** Load targets.json from the project root. */
-export async function loadTargets(file = fileURLToPath(new URL('../../targets.json', import.meta.url))) {
-  return JSON.parse(await fs.readFile(file, 'utf8'));
-}
-
-async function main([name]) {
-  const targets = await loadTargets();
+/** Find a target by name in targets.json. */
+export function findTarget(name, file = 'targets.json') {
+  const targets = JSON.parse(readFileSync(path.resolve(file), 'utf8'));
   const target = targets.find((t) => t.name === name);
   if (!target) {
-    const names = targets.map((t) => t.name).join(', ');
-    throw new Error(`usage: node src/agents/scout.mjs <name>  (one of: ${names})`);
+    const known = targets.map((t) => t.name).join(', ');
+    throw new Error(`unknown target "${name}" (known: ${known})`);
   }
-  await scout(target);
+  return target;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  try {
-    await main(process.argv.slice(2));
-  } catch (err) {
-    console.error(`scout failed: ${err.message}`);
+async function main(argv) {
+  const name = argv[0];
+  if (!name) throw new Error('usage: node src/agents/scout.mjs <target name>');
+  const target = findTarget(name);
+  loadEnv();
+  if (!process.env.GITHUB_TOKEN) log('scout', 'GITHUB_TOKEN missing: using unauthenticated requests (60/hour)');
+  const jobs = await scout(target);
+  console.log(JSON.stringify(jobs, null, 2));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch((err) => {
+    console.error(`scout: ${err.message}`);
     process.exitCode = 1;
-  }
+  });
 }

@@ -1,254 +1,239 @@
 # Night Shift: the whole run, start to end
 
+**Project: Upgrade Night Crew.** It fixes the red Dependabot PRs nobody touches, overnight. (Switched from "Docs Drift Fixer" on Dec 20 night; see the note at the top of SPEC.md.)
+
 Every command and every Tirion prompt, in order. Copy them from here.
 Deadline: **Wed, Dec 23, 11:59 PM IST**. Design details are in `SPEC.md` (Tirion reads it; you don't have to).
 
-Commands are PowerShell. Prompts go into Tirion's chat box. Do one prompt at a time, check its **Done when**, then move on.
+Commands are PowerShell. Prompts go into Tirion's chat box. Do one prompt at a time, check its **Done when**, then move on. **Screen-record every Tirion session**: the rules say the video "should show Tirion building your project". Use Sonnet in Tirion for building; save Opus for a hard bug.
 
 ---
 
-## PHASE 0: Setup (Sun, Dec 20, ~40 min)
+## PHASE 0: Setup
 
-**Already done**
-- [x] Node 24.19, git, GitHub CLI signed in as Aryan7098
-- [x] Repo github.com/Aryan7098/night-shift-docs-drift (public, empty)
-- [x] Forks: Aryan7098/yaml, Aryan7098/ajv, Aryan7098/xstate
-- [x] Starred future-agi/omega
+**Done**
+- [x] Node 24.19, git, GitHub CLI signed in as Aryan7098, registered for Night Shift, starred future-agi/omega
+- [x] Tirion installed (Claude plan sign-in), `omega setup` done (github-copilot / gpt-4o)
+- [x] SonarQube Cloud org `aryan7098` (`SONAR_ORG`), project `Aryan7098_night-shift-docs-drift` for our repo
+- [x] `.env` has `GITHUB_TOKEN`, `SONAR_TOKEN`, `SONAR_ORG`
+- [x] Prompts 1–2 of the old plan built: state, log, env, CI, docs Scout (the Scout gets replaced in prompt 2)
+- [x] Forks for the new targets: Aryan7098/barrelsby, Aryan7098/passport-saml, Aryan7098/leasot
 
-**0.1 Register**: in the browser, go to wemakedevs.org/hackathons/nightshift and click **Register now**.
+**0.6 New setup for the switch (~15 min)**
 
-**0.2 Install Tirion**: PowerShell, opened normally (not as administrator):
+1. Rename our repo so the name matches the project (GitHub redirects the old URL; the SonarQube key stays the same):
 ```powershell
-$installer = (iwr -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/tirioncode/tirion/main/install.ps1').Content; & ([scriptblock]::Create([string] $installer))
-```
-Close that window, open a new one, and check:
-```powershell
-tirion doctor
-```
-Open the Tirion app and pick a model (API key, ChatGPT or Copilot sign-in). When it asks about traces, choose "don't send".
-
-**0.3 Install Omega**:
-```powershell
-npm i -g @future-agi/omega
+cd "C:\Users\azure\Documents\Projects\Night Shift"
 ```
 ```powershell
-omega setup
+gh repo rename upgrade-night-crew --repo Aryan7098/night-shift-docs-drift --yes; git remote set-url origin https://github.com/Aryan7098/upgrade-night-crew.git
 ```
-Pick a cheap model. It only writes the morning report.
+2. Turn on Actions in each fork: open each link, click **"I understand my workflows, go ahead and enable them"**:
+   - github.com/Aryan7098/barrelsby/actions
+   - github.com/Aryan7098/passport-saml/actions
+   - github.com/Aryan7098/leasot/actions
+3. ✅ Nothing to do: GitHub already keeps scheduled workflows (stale bots, Snyk, CodeQL) off on forks (`disabled_fork`).
+4. SonarQube Cloud → **+** → Analyze new project → pick `barrelsby`, `passport-saml`, `leasot` → Set up, Automatic Analysis on. Check the project keys are `Aryan7098_barrelsby`, `Aryan7098_passport-saml`, `Aryan7098_leasot` (each project → Information). If they differ, fix them in prompt 2's targets.json.
+5. Edit your GitHub token (github.com/settings/personal-access-tokens → your token → Edit):
+   - Repository access: **only** `barrelsby`, `passport-saml`, `leasot` (remove yaml/ajv/xstate)
+   - Permissions: **Contents** read/write, **Pull requests** read/write, **Workflows** read/write (the base fix edits CI files), **Actions** read (CI logs), **Commit statuses** read
+   - The token value doesn't change, so `.env` stays as it is.
 
-**0.4 SonarQube Cloud**: in the browser:
-1. sonarcloud.io → Log in with GitHub
-2. Create an organization → import from your GitHub account (Aryan7098), free plan
-3. Analyze new project → select `night-shift-docs-drift`, `yaml`, `ajv`, `xstate` → Set up
-4. Leave **Automatic Analysis** on
-5. ✅ Done Dec 20. Organization key `aryan7098` (this is `SONAR_ORG`). Project keys: `Aryan7098_night-shift-docs-drift`, `Aryan7098_yaml`, `Aryan7098_ajv`, `Aryan7098_xstate` (these match prompt 1's targets.json)
-
-**0.5 Tokens**: keep them out of Tirion's chat:
-- GitHub: github.com/settings/personal-access-tokens/new → Fine-grained → Only select repositories: `yaml`, `ajv`, `xstate` → Permissions: **Contents** read/write, **Pull requests** read/write → Generate. Save it as `GITHUB_TOKEN`.
-- SonarQube: sonarcloud.io → avatar → My Account → Access tokens → Personal Tokens → name `night-shift`, expires 30 days → Generate Token. Save it as `SONAR_TOKEN`.
+**Done when:** each fork's Actions tab shows its workflows, and SonarQube lists the 3 new projects.
 
 ---
 
-## PHASE 1: Build the base (Sun, Dec 20)
+## PHASE 1: Switch the build (Sun, Dec 20 night / Mon, Dec 21 morning)
 
-**Start your screen recording now.** Do it before every prompt, because the video must show Tirion building the project.
-
-Open Tirion in the project folder:
+Open Tirion in the project folder (start the screen recording first):
 ```powershell
 cd "C:\Users\azure\Documents\Projects\Night Shift"
 ```
 ```powershell
 tirion
 ```
-(or open the folder in Tirion Desktop)
 
-### Prompt 1: skeleton, state, log
+### Prompt 2: switch to Upgrade Night Crew + Scout
 ```
-Read planning/SPEC.md first; it is the spec for this project. Plan first, then build.
+Read planning/SPEC.md again from the top: the project changed direction (see the note at the top). We are now building "Upgrade Night Crew".
 
-Create a Node.js (ESM, Node >= 22.18) project for an Omega agent team called "Docs Drift Fixer". Install @future-agi/omega-core, @future-agi/omega-sdk and @future-agi/omega-memory from npm. Never install anything from the @omega scope; the Omega cookbook imports "@omega/core", and in our code that is always "@future-agi/omega-core". Use github.com/future-agi/omega as the reference, especially examples/cookbook/39-crash-safe-workflow and 52-supervise-cli-subagents.
+1. Clean up: delete src/agents/scout.mjs, test/scout.test.mjs and test/fixtures/scout (the docs Scout). Keep src/state.mjs, src/log.mjs, src/env.mjs and their tests. Delete runs/ (trial logs). In package.json set name "upgrade-night-crew" and the description from SPEC.md "One line". Update README.md's title and one-liner. Our repo is now github.com/Aryan7098/upgrade-night-crew; update the git remote if it isn't already.
 
-In this prompt build only the foundation:
-- src/state.mjs: atomic JSON write (temp file + rename), read/append for state/ledger.jsonl, save/load/clear for state/checkpoint.json.
-- src/log.mjs: log(agent, message, data) writes a JSON line to runs/<YYYY-MM-DD>/night.log.jsonl and a readable line "HH:MM  agent      message" to runs/<YYYY-MM-DD>/night.log. Use the local time zone.
-- targets.json with exactly these three targets:
-  [
-    {"name":"yaml","package":"yaml","fork":"https://github.com/Aryan7098/yaml.git","upstream":"eemeli/yaml","sonarProjectKey":"Aryan7098_yaml"},
-    {"name":"ajv","package":"ajv","fork":"https://github.com/Aryan7098/ajv.git","upstream":"ajv-validator/ajv","sonarProjectKey":"Aryan7098_ajv","skipPaths":["docs/guide/typescript.md"]},
-    {"name":"xstate","package":"xstate","fork":"https://github.com/Aryan7098/xstate.git","upstream":"statelyai/xstate","sonarProjectKey":"Aryan7098_xstate","packageDir":"packages/core"}
-  ]
-- .env.example (model API key, GITHUB_TOKEN, SONAR_TOKEN, SONAR_ORG, SHIFT_END=06:30, MAX_FIXES=25) and a small loader that reads .env without printing secrets.
-- .gitignore: node_modules, state/, .env, work/.
-- node:test tests for state.mjs (a kill mid-write leaves the previous file intact; ledger round-trip). npm test runs them.
-- README.md with the one-line description from the spec, setup steps, and a "Tools used" section: Tirion (built the project), Omega, SonarQube Cloud, Claude Code (planning notes in planning/).
-- A GitHub Actions workflow that runs npm test on push to main and on PRs. Don't add a SonarQube scan step: SonarQube Cloud's Automatic Analysis is on for this repo.
+2. Replace targets.json with exactly:
+[
+  {"name":"barrelsby","upstream":"bencoveney/barrelsby","fork":"Aryan7098/barrelsby","defaultBranch":"master","sonarProjectKey":"Aryan7098_barrelsby"},
+  {"name":"passport-saml","upstream":"node-saml/passport-saml","fork":"Aryan7098/passport-saml","defaultBranch":"master","sonarProjectKey":"Aryan7098_passport-saml"},
+  {"name":"leasot","upstream":"pgilad/leasot","fork":"Aryan7098/leasot","defaultBranch":"main","sonarProjectKey":"Aryan7098_leasot"}
+]
 
-Keep SonarQube checks passing. git init on branch main, commit, add remote origin https://github.com/Aryan7098/night-shift-docs-drift.git and push.
+3. src/github.mjs: a small GitHub REST helper on fetch with GITHUB_TOKEN: get/post/patch, Link-header paging, and backoff on 403/429 rate limits (respect retry-after / x-ratelimit-reset). Never log the token or a URL containing it.
+
+4. src/agents/scout.mjs: scout(target) lists open PRs on target.upstream authored by dependabot[bot] or renovate[bot] whose head commit has at least one failed check run (GET /repos/{upstream}/commits/{sha}/check-runs, conclusion failure/timed_out) or a failed combined status. Parse the title: "Bump X from A to B", "Bump X from A to B in /dir", "Bump A and B" (several packages), "bump the <group> group ..." (grouped). For v1 skip grouped PRs and PRs "in /<subdir>", logging "skipped (grouped)" / "skipped (subdirectory)". Each job: {id, repo, upstreamPr, title, packages:[{name, from, to}], headSha, body, createdAt}, with id = "<name>#<pr>@<first 7 of headSha>". Write the jobs to state/queue.json (replace only this repo's jobs) and log one line per PR ("scout  passport-saml#994 chai 4.5.0→6.3.0, red since 2026-09-27").
+
+"node src/agents/scout.mjs <name>" scouts one target and prints the jobs.
+
+Tests (node:test, stubbed fetch with fixture JSON): title parsing for all four title shapes, the failing-check filter, paging, and the skip rules. Keep SonarQube checks passing. Commit and push.
 ```
-**After prompt 1:**
+**Check:**
 ```powershell
 npm test
 ```
 ```powershell
-Copy-Item .env.example .env; notepad .env
+node src/agents/scout.mjs barrelsby
 ```
-Fill in the tokens, SONAR_ORG and the model key, then save. Check that `.env` is not tracked by git (this should print nothing):
-```powershell
-git status --short .env
-```
-If your SonarQube project keys aren't `Aryan7098_yaml` / `_ajv` / `_xstate`, fix them in `targets.json`.
-
-**Done when:** tests pass, the repo on GitHub has the commit, and SonarQube Cloud shows an analysis of `main`.
-
-### Prompt 2: Scout
-```
-Following planning/SPEC.md, build src/agents/scout.mjs.
-
-scout(target) clones or updates the target fork into work/<repo-name> (git, shallow), finds every *.md and *.mdx file outside node_modules, skipping the paths listed in SPEC.md "What the scan taught us about the Runner" (changelogs, .changeset, migration guides, blog, old-version docs, translations) plus any per-target "skipPaths" from targets.json. It extracts fenced code blocks tagged js, javascript, mjs, ts or typescript that import the target package. For each block return {id, repo, file, line, lang, code}, where id = sha1(repo + file + code) truncated to 12 chars. Mark a block {skipped: "partial"} when it is clearly not runnable on its own: it contains "..." as a placeholder, or it has no import/require and no function call. Write the result to state/queue.json and log a summary line per repo ("scout  README.md: 23 snippets, 6 partial").
-
-Running "node src/agents/scout.mjs <name>" scouts one target from targets.json and prints the summary.
-
-Add node:test tests with a small fixture markdown file covering: a runnable block, a partial block, a non-JS block, and a block inside a nested list. Commit and push.
-```
-**Check:**
-```powershell
-node src/agents/scout.mjs yaml
-```
-**Done when:** you see a few dozen snippets for yaml and `npm test` passes.
+**Done when:** barrelsby lists about 8 red PRs (yargs, prettier, @types/node, js-yaml, browserslist, brace-expansion, snyk, @types/signale), passport-saml about 5, leasot 1, and the tests pass.
 
 ---
 
 ## PHASE 2: The crew (Mon, Dec 21, daytime)
 
-### Prompt 3: Runner
+### Prompt 3: Prep, CI Watcher, Triage (the fork's CI is our sandbox)
 ```
-Following planning/SPEC.md, build src/agents/runner.mjs.
+Following planning/SPEC.md ("The crew", "Pull-the-plug design"), build three tool modules. No target code ever runs on this machine: installs and tests run on the fork's GitHub Actions.
 
-Prepare once per repo per night, and record in state/ that you did: apply the "Version rule" in SPEC.md. If the repo's package.json version is newer than npm latest, run npm ci + npm run build in the repo and install it into work/sbx/<repo> with npm install <repo path>. Otherwise npm install <pkg>@<repo version> into work/sbx/<repo>. targets.json can set "packageDir" for monorepos (xstate: packages/core).
+src/agents/prep.mjs
+- syncFork(target): POST /repos/{fork}/merge-upstream {branch: defaultBranch}, so the fork's default branch matches upstream. Log the result.
+- clone(target): a blob-less clone (git clone --filter=blob:none) of the fork into work/<name>, with an "upstream" remote; reuse and fetch if it exists. Push over https with the token in an http.extraheader, never in the remote URL or the log.
+- checkBase(target): branch night-shift/base = default branch + one empty commit "chore: night-shift CI health check" (git commit --allow-empty), pushed, plus a draft PR on the fork titled "[night-shift] CI health check" (label night-shift). Returns the PR and head sha. Reuse the branch and PR if they exist.
+- prepUpgrade(job, baseRef): git fetch upstream pull/<upstreamPr>/head, create night-shift/pr-<upstreamPr> from baseRef (the fork default branch, or night-shift/base when the base needed a fix: state/base-<name>.json says which), merge FETCH_HEAD with --no-edit. On a merge conflict: abort and return {status:"needs-human", reason:"merge conflict"}. Push, then open a draft PR on the fork into the default branch: title "[night-shift] <upstream title>", body linking the upstream PR, label night-shift. Idempotent: reuse an existing branch and PR.
 
-runSnippet(snippet) writes the snippet to work/sbx/<repo>/<id>.mjs (.cjs if it uses require, .mts/.cts for TypeScript, which Node runs with type stripping) and runs it with node from that folder. Execute through Omega's LocalSandbox with inheritEnv false (no tokens reach the snippet) and a 60 second timeout, the way cookbook 52 builds its sandbox. Return {ok, exitCode, stdout, stderr, durationMs, class}, with stdout/stderr trimmed to 4 KB.
+src/agents/ciwatch.mjs
+- waitForCi(fork, sha, {timeoutMin: 40}): poll GET /repos/{fork}/commits/{sha}/check-runs every 30 s until all are completed. If no check runs appear within 5 minutes, return {conclusion:"no-ci"} and log "no CI ran: enable Actions on the fork". Success, neutral and skipped count as pass. Return {conclusion: "success"|"failure"|"timeout"|"no-ci", failedJobs:[{name, jobId, url}], logExcerpt, runIds}.
+- logExcerpt: for the first failed job, GET /repos/{fork}/actions/jobs/{job_id}/logs, strip ANSI codes and the timestamp prefix, and keep the 80 lines before the first "##[error]" (or the last 80 lines). Cap at 8 KB.
+- The caller saves runIds in the checkpoint; waitForCi(…, {runIds}) re-polls those runs instead of waiting for new ones (restart safety).
 
-Classify every failure with the table in SPEC.md "What the scan taught us about the Runner": drift, needs-deps, needs-fixtures, expected-throw, context, ts-type-import, plus needs-external for network/API-key errors (ENOTFOUND, ECONNREFUSED, 401, "API key"). Only class "drift" may go to the Fixer. Log one line per snippet with its class.
+src/agents/triage.mjs: triage(ciResult, baseResult) → class, plain code, no LLM:
+- "passing": conclusion success.
+- "flaky-infra": the excerpt matches network/runner errors (Cache service responded, ETIMEDOUT, ECONNRESET, EAI_AGAIN, 502/503, rate limit, "The operation was canceled" without a test failure). The caller re-runs failed jobs once (POST /repos/{fork}/actions/runs/{id}/rerun-failed-jobs).
+- "base-broken": the base check failed, and this failure's first error line matches the base's.
+- "code-break": anything else.
+- "no-ci" / "timeout": passed through.
+Return {class, keyLine} where keyLine is the most telling error line (for the log and the report).
 
-Running "node src/agents/runner.mjs <name>" scouts and runs one target and prints a count per class plus each drift snippet with file:line and error.
+"node src/agents/prep.mjs <name> base" runs syncFork + checkBase + waitForCi + triage and prints the class. "node src/agents/prep.mjs <name> <upstreamPr>" preps one upgrade and does the same.
 
-Tests: fixture snippets for a pass and for each class. Use these real cases: `import { Lexer } from 'yaml'` against yaml built from main is drift; `import Ajv2019 from "ajv/dist/2019"` against ajv 8.20.0 is drift; `import isEmail from 'is-email'` is needs-deps; `fs.readFileSync('./file.yml')` is needs-fixtures. Commit and push.
+Tests with stubbed GitHub and git: idempotent re-prep, the no-ci timeout, re-polling saved runIds, and triage on real excerpts: barrelsby's "##[error]Cache service responded with 400" is flaky-infra the first time and base-broken when the base fails the same way; passport-saml's "Error [ERR_REQUIRE_ESM]: require() of ES Module .../mocha/lib/cli/parse-args.js" is code-break. Commit and push.
 ```
-**Check:**
+**Check** (each takes a few minutes while CI runs):
 ```powershell
-node src/agents/runner.mjs yaml
+node src/agents/prep.mjs barrelsby base
 ```
 ```powershell
-node src/agents/runner.mjs ajv
+node src/agents/prep.mjs passport-saml 994
 ```
-```powershell
-node src/agents/runner.mjs xstate
-```
-**Done when:** yaml shows about 3–5 drift, ajv about 11, and xstate **0**. If xstate shows drift, tell Tirion: "xstate should show 0 drift; its docs match its source. Find out why the runner flags these" and paste the output.
+**Done when:** barrelsby's base check comes back **base-broken** (its CI is rotten), passport-saml#994 comes back **code-break** with the chai/ts error as keyLine, and you can see both draft PRs on your forks.
 
-### Prompt 4: Fixer (Omega hands the change to Tirion)
+### Prompt 4: Fixer (Omega hands the code change to Tirion)
 ```
-Following planning/SPEC.md, build src/agents/fixer.mjs. This is the hand-off from Omega to Tirion, so build it the way cookbook 52 runs a CLI as a subagent (CommandSubagentRunner + createShellSubagentProfile).
+Following planning/SPEC.md, build src/agents/fixer.mjs. This is the hand-off from Omega to Tirion: build it the way cookbook 52 runs a CLI as a subagent (CommandSubagentRunner + createShellSubagentProfile, LocalSandbox with inheritEnv:false so no token reaches Tirion).
 
-fixSnippet(snippet, runResult, lessons):
-1. Create a git worktree of the target at work/wt/<id> on a new branch docs-drift/<id> from the default branch. If the branch already exists with a commit, skip to step 4 (idempotent after a restart).
+fix(job, ci, attempt, lessons):
+1. In work/<name>, create or reuse a git worktree of branch night-shift/pr-<n> (or night-shift/base for a base fix) at work/wt/<name>-<n>. If the branch already has a commit with "night-shift attempt <attempt>" in its message, skip to step 4 (idempotent after a restart).
 2. Run Tirion headless in that worktree:
    tirion --prompt <task> -C <worktree> --format result-json --prompt-permission-mode fail-on-ask --allow-network=deny --output-schema <schema>
-   The task says: this code example in <file> at line <line> no longer works against the code in this repo; here is the error; fix the example in the markdown file only, so it works with the current API; keep its intent; do not edit any other file. Include the lessons (strings) as "Past reviewer feedback to follow". The schema asks for {changed: boolean, summary: string, new_code: string}.
-3. Parse result-json: outcome.status, structured_output, usage.session cost. Exit code 75 or 143: log it and return {status:"retry-later"}. Exit 1 or changed:false: return {status:"gave-up", reason}.
-4. Commit the change in the worktree with message "docs: fix drifted example in <file> (night-shift <id>)".
-Return {status:"fixed", branch, summary, newCode, costUsd}. Log each step.
+   Task for an upgrade: "This repo's CI fails after upgrading <packages from → to>. Make the code work with the new version. Here is the failing CI log: <excerpt>. Here are the upgrade's release notes from the Dependabot PR: <body, trimmed to 6 KB>. <lessons as 'Past fixes and reviewer feedback to follow'>. <on attempt 2+: 'Your previous attempt still failed with: <new excerpt>' or 'SonarQube rejected it: <issues>'>. Rules: keep the new version (never revert or pin back the bump); never delete, skip or weaken tests; never add @ts-ignore, @ts-expect-error, eslint-disable or any-casts to hide errors; change as little as possible; you cannot run commands, CI will test your change."
+   Task for a base fix: "This repo's CI fails before any upgrade. Fix the CI so it runs on supported runners: here's the log: <excerpt>. Prefer updating .github/workflows (current actions/checkout and actions/setup-node major versions, Node versions that the package's engines field and its dependencies support). Don't change source code unless the log requires it."
+   Schema: {changed: boolean, summary: string, filesChanged: string[], confidence: "low"|"medium"|"high"}.
+3. Parse result-json: outcome.status, structured_output, usage.session cost. Exit 75 or 130/143: return {status:"retry-later"}. Exit 1 or changed:false: return {status:"gave-up", reason: final_text trimmed}.
+4. Commit everything with message "fix: make <package> <to> work (night-shift attempt <attempt>)" (or "ci: fix workflow (night-shift attempt <attempt>)"), push, and return {status:"pushed", sha, summary, filesChanged, costUsd}.
+Log each step with the cost.
 
-Running "node src/agents/fixer.mjs <name> <snippetId>" fixes one drift snippet from the queue.
-
-Add a test that stubs the tirion command with a small script (like cookbook 52's reviewer-cli.mjs). Commit and push.
-```
-**Check** (use a drift id that the Runner printed):
-```powershell
-node src/agents/fixer.mjs yaml <snippetId>
-```
-```powershell
-git -C work/wt/<snippetId> show --stat
-```
-**Done when:** the commit changes only a `.md` file and the new example looks right to you.
-
-### Prompt 5: Gatekeeper (nothing lands until SonarQube passes it)
-```
-Following planning/SPEC.md, build src/agents/gatekeeper.mjs.
-
-gate(snippet, fix):
-1. git diff --name-only <default>...<branch> in the worktree: any file that is not *.md → reject ("touched non-doc file").
-2. Re-extract the snippet from the changed markdown at the same location and run it with the Runner. Not ok → reject with the error.
-3. Push the branch to the fork and open a PR against the fork's default branch, with the GitHub REST API using GITHUB_TOKEN, label "night-shift". Before creating, look for an existing PR from that branch and reuse it (idempotent).
-4. Poll SonarQube Cloud: GET https://sonarcloud.io/api/qualitygates/project_status?projectKey=<target.sonarProjectKey>&pullRequest=<number> with SONAR_TOKEN, every 2 minutes, for up to 30 minutes. OK → status "passed". ERROR → comment the failing conditions on the PR and status "gate-failed". Timeout → status "waiting".
-Return the status, PR url and gate result. Log each step.
-
-Running "node src/agents/gatekeeper.mjs <name> <snippetId>" gates one fixed snippet.
-
-Tests: the diff check, and gate polling against a stubbed fetch. Commit and push.
+"node src/agents/fixer.mjs <name> <upstreamPr|base>" runs one attempt for a prepped job, using its last CI excerpt from state.
+Test: stub the tirion command with a small script (like cookbook 52's reviewer-cli.mjs) that edits a file and prints result-json; check the commit message, idempotent skip, and the exit-code mapping. Commit and push.
 ```
 **Check:**
 ```powershell
-node src/agents/gatekeeper.mjs yaml <snippetId>
+node src/agents/fixer.mjs barrelsby base
 ```
 ```powershell
-gh pr list --repo Aryan7098/yaml --label night-shift
+git -C work/wt/barrelsby-base show --stat
 ```
-**Done when:** there's a PR on your yaml fork and the SonarQube gate on it says passed.
+Then watch CI on the base PR (Actions tab of your barrelsby fork).
+
+**Done when:** Tirion's commit touches only the workflow file (or what the log needed), and the base PR's CI goes **green**. That alone should turn most of barrelsby's red PRs green.
+
+### Prompt 5: Gatekeeper (nothing is ready until CI and SonarQube pass it)
+```
+Following planning/SPEC.md ("Diff policy", "SonarQube"), build src/agents/gatekeeper.mjs.
+
+gate(job, ci):
+1. Diff policy on git diff <default>...<branch> in the worktree, excluding Dependabot's own commit (compare against the merge of the upstream PR head): reject a reverted or pinned-back bump; deleted test files; added .skip/.only/xit/xdescribe; fewer it(/test( calls than before; lowered coverage thresholds; newly added @ts-ignore/@ts-expect-error/eslint-disable/"as any"; files outside src, lib, test(s), spec, config files and .github/workflows; more than MAX_DIFF_LINES (default 400) changed lines. Each rejection has a reason string.
+2. ci.conclusion must be "success" for all checks on the branch head.
+3. Poll SonarQube Cloud: GET https://sonarcloud.io/api/qualitygates/project_status?projectKey=<target.sonarProjectKey>&pullRequest=<fork PR number> with SONAR_TOKEN, every 2 minutes, up to 30 minutes. OK → pass. ERROR → fetch GET /api/issues/search?componentKeys=<key>&pullRequest=<n>&resolved=false and return {status:"gate-failed", issues} so the next Fixer attempt gets them. Timeout → "waiting".
+4. Pass: mark the fork PR ready for review (GraphQL markPullRequestReadyForReview), add label night-shift:ready, and comment a summary: the key error before, what Tirion changed, CI and Sonar results, Tirion cost. Fail: comment the reasons on the PR.
+Return {status: "passed"|"policy-rejected"|"ci-failed"|"gate-failed"|"waiting", reasons, issues, prUrl}.
+
+"node src/agents/gatekeeper.mjs <name> <upstreamPr|base>" gates one job.
+Tests: each diff-policy rule with a small fixture diff, and gate polling against a stubbed fetch. Commit and push.
+```
+**Check:**
+```powershell
+node src/agents/gatekeeper.mjs barrelsby base
+```
+**Done when:** the barrelsby base PR is marked ready for review with the summary comment, and the Sonar gate says passed.
 
 ### Prompt 6: the night loop, checkpoints, pull-the-plug
 ```
-Following planning/SPEC.md ("Pull-the-plug design" and "Making it a real 6+ hour run"), build src/workflow.mjs and src/night.mjs, following cookbook 39 closely.
+Following planning/SPEC.md ("Pull-the-plug design", "Why the night really takes 6+ hours"), build src/workflow.mjs and src/night.mjs, following cookbook 39 closely.
 
-workflow.mjs: defineWorkflow for ONE snippet: inputStep, then toolSteps run_snippet → fix_snippet → gate_fix (register the agents as Omega tools), with "branch" edges (conditions on the step output, see cookbook 36-support-ticket-router and docs/public-docs/orchestration/workflows.md "Edges and conditions") so the workflow ends early when the snippet runs fine or the fixer gives up, then one outputStep that joins the branches. Tirion and network calls get retry with backoff.
+workflow.mjs: defineWorkflow for ONE upgrade: inputStep, then toolSteps prep → wait_ci → triage → fix → wait_ci → gate (register the agents as Omega tools). Use "branch" edges (cookbook 36, docs/public-docs/orchestration/workflows.md "Edges and conditions"): "passing" goes straight to gate; "flaky-infra" re-runs once then back to wait_ci; "needs-human", "no-ci" and "timeout" end early; a failed gate or failed CI goes back to fix while attempt < MAX_ATTEMPTS (default 3). If edges can't loop, unroll three attempt stages with branch edges that skip ahead when done. One outputStep joins the branches. Tirion and network calls get retry with backoff.
 
 night.mjs ("npm run night"):
-- On start, log "shift started". If state/checkpoint.json exists: log "picked up again from step <superstep> of <total> (snippet <id>)", and runner.resume(...) it before anything else.
-- Run Scout over targets.json (skip if the queue for tonight exists), then run one workflow per queued snippet not already in state/ledger.jsonl. Save each checkpoint atomically in onEvent on "workflow.checkpointed", append to the ledger when a workflow ends, then clear the checkpoint.
+- On start, log "shift started". If state/checkpoint.json exists: log "picked up again from step <superstep> of <total> (<job id>)" and runner.resume(...) it first.
+- Per target: syncFork, then the base check workflow (a base job, same workflow); if base-broken, fix the base first and record state/base-<name>.json so upgrade branches build on it.
+- Scout every target (skip if tonight's queue exists), then one workflow per job not already in state/ledger.jsonl. Save each checkpoint atomically in onEvent on "workflow.checkpointed", save CI run ids in it, append to the ledger when a workflow ends, then clear the checkpoint.
 - Stop calling Tirion after MAX_FIXES.
-- When the queue is empty, until SHIFT_END: every 10 minutes re-check open night-shift PRs whose gate is "waiting", and log a heartbeat.
+- When the queue is empty, until SHIFT_END: every 30 minutes re-scout for new red Dependabot PRs and re-check gates that are "waiting"; log a heartbeat every 10 minutes.
 - At SHIFT_END, call the Reporter (stub it for now) and exit 0.
 - SIGINT/SIGTERM: log "process stopped" and exit without clearing state.
-
-Add a test that does what cookbook 39 does: start night.mjs in a child process with a stubbed fixer that hangs, SIGKILL it after the first checkpoint, restart it, and assert that run_snippet did not run again for that snippet and that no duplicate ledger entry exists. Commit and push.
+Add a test that does what cookbook 39 does: start night.mjs in a child process with stubbed GitHub, CI and fixer, SIGKILL it while wait_ci is polling, restart it, and assert prep did not run again, no second push happened, and no duplicate ledger entry exists. Commit and push.
 ```
 **Pull-the-plug test (record this for the demo).** Use two PowerShell windows.
-
-Window 1 (start the shift):
+Window 1:
 ```powershell
 npm run night
 ```
-Window 2 (watch the log):
+Window 2, watch the log:
 ```powershell
 Get-Content "runs\$(Get-Date -Format yyyy-MM-dd)\night.log" -Wait -Tail 20
 ```
-When window 2 shows the Fixer working, **close window 1 with the X** (that's the plug). Open a new window in the project folder:
+When the log says it's waiting on CI, close window 1 (or press Ctrl+C). Open a new window and start it again:
 ```powershell
 npm run night
 ```
-Window 2 should show `picked up again from step …`. Then check there's no duplicate PR:
+Window 2 should show `picked up again from step …`, then the same CI run being polled. Check there's no duplicate PR:
 ```powershell
-gh pr list --repo Aryan7098/yaml --label night-shift
+gh pr list --repo Aryan7098/passport-saml --label night-shift
 ```
-**Done when:** it resumes, no finished work runs again, and no duplicate PR appears.
+**Done when:** it resumes, no finished work runs again, and no duplicate push or PR appears.
 
-**Reset before the rehearsal** (closes the test PRs, wipes local state):
+### Prompt 6b: judge demo mode (judges run pull-the-plug themselves for top finalists)
+```
+Add "npm run demo": the same Omega workflow and night loop, but fully local, with no GitHub or SonarQube accounts. Use a fixture: test/fixtures/demo-repo is a tiny package that depends on test/fixtures/greet-lib-1 (file: dependency); the "Dependabot PR" bumps it to test/fixtures/greet-lib-2, which renamed its export (greet → sayHello) so the fixture's node --test suite fails. In demo mode, "CI" is running that fixture's own node --test in a temp copy (our own fixture code, nothing downloaded), Prep is a local branch, the Fixer still calls the real Tirion, and the Gatekeeper runs the diff policy but logs "SonarQube: skipped in demo mode". Add a pause between steps (DEMO_STEP_DELAY_MS, default 3000) so a person can press Ctrl+C mid-run. State goes to state-demo/. In the README, add "Try the pull-the-plug test in 2 minutes". Add a test that kills the demo mid-run and checks the restart finishes without redoing finished steps. Commit and push.
+```
+**Check:** follow the README section yourself on a fresh clone in another folder.
+
+**Done when:** a stranger with only Node and Tirion can do the pull-the-plug test from the README.
+
+**Reset before the qualifying night** (closes test PRs from prompts 3–6 except good ones you want to keep, wipes local state):
 ```powershell
-gh pr list --repo Aryan7098/yaml --label night-shift --json number --jq '.[].number' | ForEach-Object { gh pr close $_ --repo Aryan7098/yaml --delete-branch }
+foreach ($r in "barrelsby","passport-saml","leasot") { gh pr list --repo Aryan7098/$r --label night-shift --json number --jq '.[].number' | ForEach-Object { gh pr close $_ --repo Aryan7098/$r --delete-branch } }
 ```
 ```powershell
-Remove-Item -Recurse -Force state
+Remove-Item -Recurse -Force state, work
 ```
 
 ---
 
-## PHASE 3: Rehearsal night (Mon, Dec 21, night)
+## PHASE 3: Qualifying night (Mon, Dec 21, night)
+
+**This is the run you submit.** The rules ask for a 6-hour run "during the hackathon", not the last one. Treat tonight as the real thing; Dec 22 night is only a bonus.
 
 Plug in the laptop. Keep it from sleeping while plugged in:
 ```powershell
 powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0; powercfg /change monitor-timeout-ac 10
 ```
-Pause Windows Update: Settings → Windows Update → Pause updates → 1 week.
+Windows Update is already paused ✓.
 
 Set the shift end in `.env` (`SHIFT_END=07:00`), then:
 ```powershell
@@ -263,20 +248,28 @@ Get-Content "runs\$(Get-Date -Format yyyy-MM-dd)\night.log" -Wait -Tail 20
 
 ## PHASE 4: Fix and polish (Tue, Dec 22, daytime)
 
-**4.1 Read the rehearsal log**, then give Tirion each problem:
+**4.0 Keep the qualifying run safe first.** If last night's log covers 6+ hours, commit it now, before you change any code:
+```powershell
+git add runs; git commit -m "Qualifying night run, Dec 21-22: log and morning report"; git push
+```
+If it stopped short of 6 hours, the Dec 22 night (Phase 5) is your qualifying run: fix only what broke today and keep everything else for after.
+
+**4.0b Start the video today**, with last night's footage (Remotion, in a separate folder outside this repo). Rough cut by evening.
+
+**4.1 Read the log**, then give Tirion each problem:
 ```
 Last night's run log is runs/<date>/night.log. Here's what went wrong: <paste the lines>. Find the cause and fix it, with a test. Commit and push.
 ```
 
 ### Prompt 7: Reporter and morning report
 ```
-Following planning/SPEC.md ("Morning report"), build src/agents/reporter.mjs as an Omega agentStep with a real model.
+Following planning/SPEC.md ("Morning report"), build src/agents/reporter.mjs as an Omega agentStep with a real model. There is no model API key: use omega-core's built-in "github-copilot" provider with the sign-in that `omega setup` already saved (~/.omega, backend github-copilot, model gpt-4o); never print or copy that token. If the provider is unavailable, use the plain template below and log why.
 
-Compute every number from state/ledger.jsonl and runs/<date>/night.log.jsonl in code: snippets found / ran fine / partial / needs-external / broken / fixed and proven / gave up / rejected by gatekeeper / PRs passed or waiting, the stop and restart lines, total Tirion cost and the shift duration. Pass only those facts to the agent and ask for a short, honest, slightly funny report with a "Needs you" list (PR links) and a "What went wrong" section. The agent never invents numbers: check that every number in its text appears in the facts, and fall back to a plain template if any doesn't. Write runs/<date>/morning-report.md and a self-contained one-page morning-report.html. Replace the Reporter stub in night.mjs with it.
+Compute every number from state/ledger.jsonl and runs/<date>/night.log.jsonl in code: red PRs found per repo, base fixes and how many PRs went green from them alone, code breaks handed to Tirion, fixed and proven (CI + gate), gave up (with Tirion's reason), rejected by policy, sent back by SonarQube, waiting, the stop and restart lines, total Tirion cost, CI minutes, and the shift duration. Pass only those facts to the agent and ask for a short, honest, slightly funny report with a "Needs you" list (PR links) and a "What went wrong" section. The agent never invents numbers: check that every number in its text appears in the facts, and fall back to a plain template if any doesn't. Write runs/<date>/morning-report.md and a self-contained one-page morning-report.html. Replace the Reporter stub in night.mjs with it.
 
-Running "node src/agents/reporter.mjs <date>" builds the report for that night. Commit and push.
+"node src/agents/reporter.mjs <date>" builds the report for that night. Commit and push.
 ```
-**Check** (use the rehearsal date):
+**Check** (use the qualifying night's date):
 ```powershell
 node src/agents/reporter.mjs 2026-12-22
 ```
@@ -284,13 +277,40 @@ node src/agents/reporter.mjs 2026-12-22
 start "runs\2026-12-22\morning-report.html"
 ```
 
-### Prompt 8 (stretch, only if everything above works)
+### Prompt 8: memory (required: this is what makes Omega more than a wrapper)
 ```
-Following planning/SPEC.md, add "npm run review": it lists tonight's night-shift PRs. For each closed-without-merge PR, read its closing comment and store a lesson with @future-agi/omega-memory (a file-backed store under state/memory, keyed by repo). The Fixer loads the lessons for its repo and passes them to Tirion. The Reporter lists "lessons learned last night". Add a test. Commit and push.
+Following planning/SPEC.md ("Memory"), use @future-agi/omega-memory with a file-backed store under state/memory:
+1. Per package, across repos: when the Gatekeeper passes a fix, store {package, from, to, summary, filesChanged, repo}. The Fixer loads the memories for the packages in its job (any repo) and passes them to Tirion as hints.
+2. Per repo, from reviews: "npm run review" lists night-shift PRs on the forks; for each closed-without-merge PR, read its closing comment and store it as a lesson for that repo. The Fixer passes the repo's lessons to Tirion.
+3. The Reporter lists "learned tonight".
+Add tests. Commit and push.
 ```
+**Check:** close one night-shift PR you genuinely disagree with (not your best one) with a comment like "don't change the Node matrix, only fix the test loader", then:
+```powershell
+npm run review
+```
+**Done when:** the lesson is stored under `state/memory`, and the Fixer's next Tirion prompt for that repo includes it (visible in the log).
+
+### Prompt 9: real-world mode (anyone can use it on their own repo)
+```
+Following planning/SPEC.md ("Real-world mode"), add src/cli.mjs with "bin": {"night-shift": "src/cli.mjs"}:
+1. "night-shift scan <owner/repo>": read-only. Uses Scout + CI log excerpts + Triage on the upstream repo's own failing checks (no fork, no pushes) and prints a table: PR, packages, red since, class (base-broken / flaky-infra / code-break), key error line. If several PRs share one base-broken cause, say so in one line ("6 PRs fail for the same CI reason: <line>"). Exit 0. Works with any GitHub token that can read public repos; without GITHUB_TOKEN, print how to set one.
+2. "night-shift run <owner/repo>": the full crew on a repo the user owns (no fork): branches night-shift/* and draft PRs in that repo, never merges. --no-sonar skips the gate and logs that it did.
+3. Runs anywhere: no Windows-only commands or paths in src/. Make our GitHub Actions test workflow a matrix of ubuntu-latest, macos-latest and windows-latest.
+4. README "Use it on your own repo" with three levels: (1) npm run demo, 2 minutes, no accounts; (2) scan <repo>, read-only; (3) run <repo> on your own repo. Then the full night setup for teams.
+Add tests for the table, the grouping line and the no-token message. Commit and push.
+```
+**Check** on a repo the crew has never seen:
+```powershell
+node src/cli.mjs scan immutable-js/immutable-js
+```
+**Done when:** it prints its red Dependabot PRs (jest 30, next 16, @eslint/js 10, …) with a class and key line each, and CI is green on all three OSes.
+
+### Real-world proof: one upstream comment (you do this by hand)
+Pick the clearest proven fix (for example barrelsby's base fix, which turns most of its red PRs green). Read the diff yourself. Then comment on the upstream Dependabot PR (or open a PR upstream) in your own words: what was wrong, the fix, and a link to the green PR on your fork. Mention it in the README and the video.
 
 ### SonarQube cleanup
-Open your project on sonarcloud.io → Issues, and copy the list. Then:
+Open our project on sonarcloud.io → Issues, and copy the list. Then:
 ```
 Here are the open SonarQube Cloud issues for this project. Fix them one by one, keeping tests green, one commit per fix that explains it. Push when done.
 <paste the issue list>
@@ -299,28 +319,24 @@ Here are the open SonarQube Cloud issues for this project. Fix them one by one, 
 
 ### README pass
 ```
-Update README.md for the judges: what the crew does (Scout → Runner → Fixer/Tirion → Gatekeeper/SonarQube → Reporter) with a diagram, how to set up and run it, how pull-the-plug works (checkpoints + ledger), the safety rules (docs-only diffs, snippets run with no tokens, never merges), a sample of a morning report, and "Tools used": Tirion (built the project and fixes the docs), Omega, SonarQube Cloud, Claude Code (planning). Commit and push.
+Update README.md for the judges: the problem (red Dependabot PRs nobody fixes) in two lines, what the crew does (Scout → Prep → CI → Triage → Fixer/Tirion → Gatekeeper/SonarQube → Reporter) with a diagram, how to set up and run it, how pull-the-plug works (checkpoints + ledger + saved CI run ids), the safety rules (no target code runs locally, diff policy, never merges, token never reaches Tirion), a sample morning report, results from the qualifying night with links, and "Tools used": Tirion (built the project and fixes the code), Omega, SonarQube Cloud, Claude Code (planning). Every claim must match the code. Commit and push.
 ```
 
-**Reset before the final run:**
+**Before the bonus run:** don't close the qualifying night's PRs; they're your proof, and Prep reuses existing branches and PRs. Only move the old state aside into `work/` (gitignored):
 ```powershell
-foreach ($r in "yaml","ajv","xstate") { gh pr list --repo Aryan7098/$r --label night-shift --json number --jq '.[].number' | ForEach-Object { gh pr close $_ --repo Aryan7098/$r --delete-branch } }
-```
-```powershell
-Remove-Item -Recurse -Force state
+New-Item -ItemType Directory -Force work | Out-Null; Move-Item state "work\state-$(Get-Date -Format yyyy-MM-dd)"
 ```
 
 ---
 
-## PHASE 5: Final run (Tue, Dec 22, start by 10 PM IST)
+## PHASE 5: Bonus run (Tue, Dec 22, start by 10 PM IST)
 
-Same power settings as the rehearsal (they're still set). Set `SHIFT_END` in `.env` to at least 6.5 hours after the start (start at 10 PM → `SHIFT_END=06:30`), then:
+Only required if the Dec 21 night didn't reach 6 hours. Otherwise it's a bonus: a second log, new Dependabot PRs, and memory being reused. Don't stay up fixing things for it; video and polish come first today.
+
+Same power settings as the qualifying night. Set `SHIFT_END` to at least 6.5 hours after the start, then:
 ```powershell
 npm run night
 ```
-Optional, for a real resume in the log: around midnight, close the window and run `npm run night` again in a new one.
-
-Watch for 10 minutes, then go to sleep:
 ```powershell
 Get-Content "runs\$(Get-Date -Format yyyy-MM-dd)\night.log" -Wait -Tail 20
 ```
@@ -329,36 +345,41 @@ Get-Content "runs\$(Get-Date -Format yyyy-MM-dd)\night.log" -Wait -Tail 20
 
 ## PHASE 6: Submit (Wed, Dec 23)
 
+**6.0 Claims audit (the lesson from Graph Hacks, where you scored 13/30).** Judges read the code and ask: "if I remove the sponsor's tool, does anything change?" They also check every name and claim in the README against the code. Ask Claude Code: "Audit the README and my submission text against the code: every claim must point to a file and line; list anything that's overstated, mocked in the default path, or done in plain JS instead of Omega/Tirion/SonarQube." Fix or delete each finding. Rules:
+- The default `npm run night` path uses real Tirion, real Omega checkpoints/resume, real fork CI and the real SonarQube API. Stubs live only in tests; demo mode says so in its log.
+- Write the submission text last, copying from the README. Don't describe features that aren't in the code.
+- Show proof, not adjectives: link the 6-hour log, a green PR, its gate result, and the test that kills and resumes the run.
+
 **6.1 Restore the power settings:**
 ```powershell
 powercfg /change standby-timeout-ac 30; powercfg /change hibernate-timeout-ac 60
 ```
 
-**6.2 Check the log covers 6+ hours** (first and last lines):
+**6.2 Check the log you submit covers 6+ hours** (first and last lines; check `ls runs` for the file names):
 ```powershell
-Get-Content runs\2026-12-22\night.log -TotalCount 3; Get-Content runs\2026-12-23\night.log -Tail 3
+Get-Content runs\2026-12-21\night.log -TotalCount 3; Get-Content runs\2026-12-22\night.log -Tail 3
 ```
-(The file names depend on how night.mjs splits by date. Check `ls runs`.)
 
-**6.3 Commit the night's logs and report:**
+**6.3 Commit the logs and reports:**
 ```powershell
-git add runs; git commit -m "Night shift run log and morning report, Dec 22-23"; git push
+git add runs; git commit -m "Night shift run logs and morning reports"; git push
 ```
 
 **6.4 Review the PRs:**
 ```powershell
-foreach ($r in "yaml","ajv","xstate") { gh pr list --repo Aryan7098/$r --label night-shift }
+foreach ($r in "barrelsby","passport-saml","leasot") { gh pr list --repo Aryan7098/$r --label night-shift }
 ```
 Close bad ones with a reason. Keep the good ones open; they're your proof.
 
 **6.5 Check the gate is still green on `main`** on sonarcloud.io.
 
 **6.6 Demo video, 3 minutes or less** (shot list in SPEC.md):
-- [ ] a broken README example (`node src/agents/runner.mjs yaml`)
+- [ ] barrelsby's list of red Dependabot PRs (the problem)
 - [ ] Tirion building the crew (sped-up clips from your recordings)
-- [ ] one snippet going Scout → Runner → Fixer → Gatekeeper → PR, with the SonarQube gate passing
+- [ ] one upgrade going red CI → Triage → Tirion → green CI → Sonar gate → ready
 - [ ] the pull-the-plug clip
-- [ ] the morning report + a real PR
+- [ ] the morning report
+- [ ] `night-shift scan` on a repo it has never seen + the upstream comment
 - [ ] Upload (YouTube unlisted) and open the link in a private window to check it plays
 
 **6.7 Feedback form** on Tirion and Omega (linked from the hackathon page).
@@ -371,4 +392,4 @@ Close bad ones with a reason. Keep the good ones open; they're your proof.
 
 ## If you fall behind
 
-Drop in this order: prompt 8 → HTML report (keep the markdown) → xstate → ajv (keep yaml). Never drop: the 6-hour log, pull-the-plug, a green gate, the video.
+Drop in this order: HTML report (keep the markdown) → Prompt 9 part 2 (`run` on own repo) → Prompt 9 part 3 macOS/Linux CI → leasot. Keep: Prompt 6b demo, Prompt 8 memory, `scan`, and the upstream comment: those are what let judges reproduce and believe it. Never drop: the 6-hour log, pull-the-plug, a green gate on `main`, the video.

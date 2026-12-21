@@ -1,0 +1,126 @@
+{
+  "/repos/node-saml/passport-saml/pulls?state=open&per_page=100": {
+    "headers": {
+      "link": "<https://api.github.com/repos/node-saml/passport-saml/pulls?state=open&per_page=100&page=2>; rel=\"next\", <https://api.github.com/repos/node-saml/passport-saml/pulls?state=open&per_page=100&page=2>; rel=\"last\""
+    },
+    "body": [
+      {
+        "number": 994,
+        "title": "Bump chai from 4.5.0 to 6.3.0",
+        "user": { "login": "dependabot[bot]" },
+        "head": { "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" },
+        "body": "Bumps [chai](https://github.com/chaijs/chai) from 4.5.0 to 6.3.0.",
+        "created_at": "2026-09-27T08:15:00Z"
+      },
+      {
+        "number": 990,
+        "title": "Bump the dev-dependencies group with 3 updates",
+        "user": { "login": "dependabot[bot]" },
+        "head": { "sha": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0" },
+        "body": "",
+        "created_at": "2026-09-20T08:15:00Z"
+      },
+      {
+        "number": 985,
+        "title": "Bump lodash from 4.17.20 to 4.17.21 in /docs",
+        "user": { "login": "dependabot[bot]" },
+        "head": { "sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1" },
+        "body": "",
+        "created_at": "2026-09-18T08:15:00Z"
+      },
+      {
+        "number": 980,
+        "title": "Bump chai from 4.5.0 to 5.0.0 by hand",
+        "user": { "login": "a-maintainer" },
+        "head": { "sha": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2" },
+        "body": "",
+        "created_at": "2026-09-17T08:15:00Z"
+      }
+    ]
+  },
+  "/repos/node-saml/passport-saml/pulls?state=open&per_page=100&page=2": {
+    "body": [
+      {
+        "number": 975,
+        "title": "Bump serialize-javascript and mocha",
+        "user": { "login": "dependabot[bot]" },
+        "head": { "sha": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3" },
+        "body": "Bumps [serialize-javascript](https://github.com/yahoo/serialize-javascript) to 6.0.2 and updates ancestor dependency [mocha](https://github.com/mochajs/mocha). These dependencies need to be updated together.\n\nUpdates `serialize-javascript` from 6.0.0 to 6.0.2\n- [Release notes](https://github.com/yahoo/serialize-javascript/releases)\n\nUpdates `mocha` from 10.2.0 to 11.7.1\n- [Release notes](https://github.com/mochajs/mocha/releases)\n",
+        "created_at": "2026-09-10T08:15:00Z"
+      },
+      {
+        "number": 970,
+        "title": "build(deps-dev): bump eslint-plugin-mocha from 10.5.0 to 12.0.0",
+        "user": { "login": "dependabot[bot]" },
+        "head": { "sha": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4" },
+        "body": null,
+        "created_at": "2026-09-05T08:15:00Z"
+      },
+      {
+        "number": 965,
+        "title": "Bump typescript from 5.8.0 to 5.9.2",
+        "user": { "login": "dependabot[bot]" },
+        "head": { "sha": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5" },
+        "body": "",
+        "created_at": "2026-09-01T08:15:00Z"
+      },
+      {
+        "number": 960,
+        "title": "Bump chai-as-promised from 7.1.1 to 8.0.1",
+        "user": { "login": "renovate[bot]" },
+        "head": { "sha": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6" },
+        "body": "",
+        "created_at": "2026-08-30T08:15:00Z"
+      }
+    ]
+  },
+  "/repos/node-saml/passport-saml/commits/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/check-runs?per_page=100": {
+    "body": {
+      "total_count": 2,
+      "check_runs": [
+        { "name": "lint", "status": "completed", "conclusion": "success" },
+        { "name": "test (20)", "status": "completed", "conclusion": "failure" }
+      ]
+    }
+  },
+  "/repos/node-saml/passport-saml/commits/c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3/check-runs?per_page=100": {
+    "body": { "total_count": 0, "check_runs": [] }
+  },
+  "/repos/node-saml/passport-saml/commits/c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3/status": {
+    "body": { "state": "failure", "statuses": [{ "context": "ci/travis", "state": "error" }] }
+  },
+  "/repos/node-saml/passport-saml/commits/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4/check-runs?per_page=100": {
+    "headers": {
+      "link": "<https://api.github.com/repos/node-saml/passport-saml/commits/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4/check-runs?per_page=100&page=2>; rel=\"next\""
+    },
+    "body": {
+      "total_count": 2,
+      "check_runs": [{ "name": "lint", "status": "completed", "conclusion": "success" }]
+    }
+  },
+  "/repos/node-saml/passport-saml/commits/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4/check-runs?per_page=100&page=2": {
+    "body": {
+      "total_count": 2,
+      "check_runs": [{ "name": "test (22)", "status": "completed", "conclusion": "timed_out" }]
+    }
+  },
+  "/repos/node-saml/passport-saml/commits/e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5/check-runs?per_page=100": {
+    "body": {
+      "total_count": 3,
+      "check_runs": [
+        { "name": "lint", "status": "completed", "conclusion": "success" },
+        { "name": "test (20)", "status": "completed", "conclusion": "cancelled" },
+        { "name": "test (22)", "status": "in_progress", "conclusion": null }
+      ]
+    }
+  },
+  "/repos/node-saml/passport-saml/commits/e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5/status": {
+    "body": { "state": "success", "statuses": [] }
+  },
+  "/repos/node-saml/passport-saml/commits/f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6/check-runs?per_page=100": {
+    "body": {
+      "total_count": 1,
+      "check_runs": [{ "name": "test", "status": "completed", "conclusion": "failure" }]
+    }
+  }
+}
