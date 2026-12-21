@@ -1,0 +1,534 @@
+// Gatekeeper: decides whether a night-shift PR on the fork is ready for review.
+//
+// gate(job, ci):
+//   1. diff policy on what the Fixer changed: the branch head against the
+//      commit Prep made (the merge of the upstream PR head), so the bot's own
+//      bump is not judged
+//   2. CI on the branch head must be "success"
+//   3. SonarQube Cloud quality gate for the fork PR, polled every 2 min for 30 min
+//   4. pass: mark the PR ready, label night-shift:ready, comment a summary
+//      fail: comment the reasons
+//   5. needsHuman (e.g. "drops Node 18"): never ready; comment why
+// Every comment goes through noCrossRefs and carries a hidden marker, so a
+// re-run after a restart does not comment twice.
+//
+//   node src/agents/gatekeeper.mjs <name> <upstreamPr|base>
+
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { loadEnv } from '../env.mjs';
+import { createGit } from '../git.mjs';
+import { createGitHub } from '../github.mjs';
+import { log } from '../log.mjs';
+import { noCrossRefs } from '../refs.mjs';
+import { createSonar, formatCondition, formatIssue, toIssue } from '../sonar.mjs';
+import { readJson, writeJsonAtomic } from '../state.mjs';
+import { waitForCi } from './ciwatch.mjs';
+import { checkBreaking, fixCommits, loadJob } from './fixer.mjs';
+import { BASE_BRANCH, clone, upgradeBranch, workDir } from './prep.mjs';
+import { findTarget } from './scout.mjs';
+import { keyLine } from './triage.mjs';
+
+export const READY_LABEL = 'night-shift:ready';
+export const DEFAULT_MAX_DIFF_LINES = 400;
+const SONAR_POLL_MIN = 2;
+const SONAR_TIMEOUT_MIN = 30;
+const MINUTE_MS = 60_000;
+const ATTEMPT_MARK = '(night-shift attempt ';
+const ISSUES_IN_COMMENT = 20;
+
+const short = (sha) => String(sha).slice(0, 7);
+const isBase = (job) => job.base === true || job.upstreamPr === 'base';
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------------------
+// Diff policy (pure: tested with small fixture diffs)
+
+/** Files of a `git diff --unified=0` as [{path, oldPath, status: A|M|D|R, binary, added, removed}]. */
+export function parseDiff(text) {
+  const files = [];
+  let file = null;
+  let inHunk = false;
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    const head = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+    if (head) {
+      file = { path: head[2], oldPath: head[1], status: 'M', binary: false, added: [], removed: [] };
+      files.push(file);
+      inHunk = false;
+      continue;
+    }
+    if (!file) continue;
+    if (line.startsWith('@@')) {
+      inHunk = true;
+    } else if (!inHunk) {
+      if (line.startsWith('new file mode')) file.status = 'A';
+      else if (line.startsWith('deleted file mode')) file.status = 'D';
+      else if (line.startsWith('rename from ')) {
+        file.status = 'R';
+        file.oldPath = line.slice('rename from '.length);
+      } else if (line.startsWith('rename to ')) file.path = line.slice('rename to '.length);
+      else if (line.startsWith('Binary files ')) file.binary = true;
+    } else if (line.startsWith('+')) {
+      file.added.push(line.slice(1));
+    } else if (line.startsWith('-')) {
+      file.removed.push(line.slice(1));
+    }
+  }
+  return files;
+}
+
+const TEST_FILE = /(?:^|\/)(?:tests?|spec|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const ALLOWED_DIR = /^(?:src|lib|tests?|spec|__tests__|\.github\/workflows)\//;
+const LOCKFILE = /^(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/;
+const CONFIG_FILE =
+  /^(?:package\.json|[jt]sconfig(?:\.[\w-]+)?\.json|\.?[\w-]+\.config\.(?:[cm]?[jt]s|json)|\.(?:eslintrc|prettierrc|babelrc|mocharc|nycrc|c8rc|swcrc|npmrc|nvmrc|node-version|editorconfig|browserslistrc|eslintignore|prettierignore)(?:\.\w+)?|eslint\.config\.[cm]?js|karma\.conf\.[cm]?js)$/;
+const FOCUS_OR_SKIP = /(?<![\w.$])(?:(?:describe|it|test|context|suite|specify)\.(?:skip|only)|x(?:it|describe|test|context)|f(?:it|describe))\s*\(/g;
+const TEST_CALL = /(?<![\w.$])(?:it|test)\s*\(/g;
+const SILENCERS = [
+  ['@ts-ignore', /@ts-ignore/g],
+  ['@ts-expect-error', /@ts-expect-error/g],
+  ['eslint-disable', /eslint-disable/g],
+  ['"as any"', /\bas\s+any\b/g],
+];
+const THRESHOLD = /["']?\b(branches|functions|lines|statements)\b["']?\s*[:=]\s*(-?\d+(?:\.\d+)?)|--(branches|functions|lines|statements)[= ](\d+(?:\.\d+)?)/g;
+const THRESHOLD_BLOCK = /coverageThreshold|check-coverage|checkCoverage/;
+const DEP_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+const PIN_SECTIONS = ['overrides', 'resolutions'];
+
+export const isTestFile = (file) => TEST_FILE.test(file);
+export const isAllowedFile = (file) => ALLOWED_DIR.test(file) || CONFIG_FILE.test(file);
+
+const count = (lines, pattern) => lines.reduce((n, line) => n + (line.match(pattern)?.length ?? 0), 0);
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** [major, minor, patch] of the first version in a range, or null. */
+export function versionOf(spec) {
+  const match = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(spec ?? ''));
+  return match ? [Number(match[1]), Number(match[2] ?? 0), Number(match[3] ?? 0)] : null;
+}
+
+function lower(a, b) {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+
+function specIn(pkg, name, sections) {
+  for (const section of sections) {
+    const spec = pkg?.[section]?.[name];
+    if (typeof spec === 'string') return spec;
+  }
+  return null;
+}
+
+/** Reasons the Fixer reverted or pinned back the bump of one of `packages`. */
+function bumpReasons(packages, beforeText, afterText) {
+  const before = parseJson(beforeText);
+  const after = parseJson(afterText);
+  if (!before || !after) return [];
+  const reasons = [];
+  for (const { name, to } of packages ?? []) {
+    const was = specIn(before, name, DEP_SECTIONS);
+    const now = specIn(after, name, DEP_SECTIONS);
+    if (was !== null && now === null) {
+      reasons.push(`removes ${name} from package.json instead of keeping the bump to ${to ?? was}`);
+    } else if (was !== null && now !== was && versionOf(now) && versionOf(was) && lower(versionOf(now), versionOf(was))) {
+      reasons.push(`pins ${name} back from ${was} to ${now}`);
+    }
+    const pin = specIn(after, name, PIN_SECTIONS);
+    const target = versionOf(to) ?? versionOf(was);
+    if (pin !== null && pin !== specIn(before, name, PIN_SECTIONS) && target && versionOf(pin) && lower(versionOf(pin), target)) {
+      reasons.push(`pins ${name} back to ${pin} with an override`);
+    }
+  }
+  return reasons;
+}
+
+function thresholds(lines) {
+  const found = {};
+  for (const line of lines) {
+    for (const m of line.matchAll(THRESHOLD)) {
+      const metric = m[1] ?? m[3];
+      (found[metric] ??= []).push(Number(m[2] ?? m[4]));
+    }
+  }
+  return found;
+}
+
+function coverageReasons(file) {
+  if (!CONFIG_FILE.test(file.path)) return [];
+  const reasons = [];
+  const was = thresholds(file.removed);
+  const now = thresholds(file.added);
+  for (const [metric, old] of Object.entries(was)) {
+    const next = now[metric] ?? [];
+    old.forEach((value, i) => {
+      if (i >= next.length) reasons.push(`removes the ${metric} coverage threshold (${value}) in ${file.path}`);
+      else if (next[i] < value) reasons.push(`lowers the ${metric} coverage threshold from ${value} to ${next[i]} in ${file.path}`);
+    });
+  }
+  const blockGone = file.removed.some((l) => THRESHOLD_BLOCK.test(l)) && !file.added.some((l) => THRESHOLD_BLOCK.test(l));
+  if (blockGone) reasons.push(`removes the coverage check in ${file.path}`);
+  return reasons;
+}
+
+/**
+ * Check the Fixer's diff. Returns {ok, reasons, changedLines, files}.
+ * diff: `git diff -M --unified=0 <prep tip> <head>`; before/after: package.json
+ * at those commits; packages: the job's bumped packages.
+ */
+export function checkDiffPolicy({ diff, before = '', after = '', packages = [], maxLines = DEFAULT_MAX_DIFF_LINES }) {
+  const files = parseDiff(diff);
+  const reasons = [...bumpReasons(packages, before, after)];
+  const added = files.flatMap((f) => f.added);
+  const removed = files.flatMap((f) => f.removed);
+
+  for (const file of files) {
+    const gone = file.status === 'D' || (file.status === 'R' && !isTestFile(file.path));
+    const testPath = file.status === 'R' ? file.oldPath : file.path;
+    if (gone && isTestFile(testPath)) reasons.push(`deletes test file ${testPath}`);
+  }
+
+  const focus = count(added, FOCUS_OR_SKIP) - count(removed, FOCUS_OR_SKIP);
+  if (focus > 0) reasons.push(`adds ${focus} .skip/.only/xit/xdescribe call${focus > 1 ? 's' : ''}`);
+
+  const testFiles = files.filter((f) => isTestFile(f.path) || isTestFile(f.oldPath));
+  const fewer = count(testFiles.flatMap((f) => f.removed), TEST_CALL) - count(testFiles.flatMap((f) => f.added), TEST_CALL);
+  if (fewer > 0) reasons.push(`leaves ${fewer} fewer it(/test( call${fewer > 1 ? 's' : ''} than before`);
+
+  for (const file of files) reasons.push(...coverageReasons(file));
+
+  for (const [name, pattern] of SILENCERS) {
+    const extra = count(added, pattern) - count(removed, pattern);
+    if (extra > 0) reasons.push(`adds ${extra} ${name} to silence errors instead of fixing them`);
+  }
+
+  const locks = files.filter((f) => LOCKFILE.test(f.path)).map((f) => f.path);
+  if (locks.length > 0) reasons.push(`edits ${locks.join(', ')} by hand: lockfile changes must come from the package manager`);
+  const outside = files.map((f) => f.path).filter((p) => !LOCKFILE.test(p) && !isAllowedFile(p));
+  if (outside.length > 0) reasons.push(`changes files outside src, lib, tests, spec, config and .github/workflows: ${outside.join(', ')}`);
+
+  const changedLines = added.length + removed.length;
+  if (changedLines > maxLines) reasons.push(`changes ${changedLines} lines (max ${maxLines}): a migration a human should own`);
+
+  return { ok: reasons.length === 0, reasons, changedLines, files: files.map((f) => f.path) };
+}
+
+// ---------------------------------------------------------------------------
+// SonarQube Cloud quality gate
+
+const NOT_FOUND = /not found/i;
+
+/**
+ * Poll the quality gate of a fork PR. Resolves
+ * {status: 'OK'|'ERROR', conditions} or {status: 'waiting', reason}.
+ * "Component ... of pull request 'N' not found" means no analysis yet: keep
+ * polling, never a pass.
+ */
+export async function waitForSonarGate({ sonar, projectKey, pullRequest, pollMin = SONAR_POLL_MIN, timeoutMin = SONAR_TIMEOUT_MIN, sleep = defaultSleep, now = Date.now, logger = log, label = '' }) {
+  const url = `/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}&pullRequest=${pullRequest}`;
+  const started = now();
+  let last = 'no answer yet';
+  for (;;) {
+    try {
+      const res = await sonar.get(url);
+      const projectStatus = res.data?.projectStatus;
+      const message = res.data?.errors?.map((e) => e.msg).join('; ') ?? res.text;
+      if (res.status === 200 && (projectStatus?.status === 'OK' || projectStatus?.status === 'ERROR')) {
+        return { status: projectStatus.status, conditions: projectStatus.conditions ?? [] };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return { status: 'waiting', reason: `SonarQube refused the request (${res.status}): check SONAR_TOKEN` };
+      }
+      if (res.status === 404 && NOT_FOUND.test(message)) last = `SonarQube has not analysed PR ${pullRequest}`;
+      else if (res.status === 200) last = `SonarQube gate is ${projectStatus?.status ?? 'unknown'} for PR ${pullRequest}`;
+      else last = `SonarQube answered ${res.status} for PR ${pullRequest}`;
+    } catch (err) {
+      last = `SonarQube could not be reached (${err.message})`;
+    }
+    if (now() - started >= timeoutMin * MINUTE_MS) {
+      logger('gate', `${label}: ${last} after ${timeoutMin} min, still waiting`);
+      return { status: 'waiting', reason: last };
+    }
+    logger('gate', `${label}: ${last}, checking again in ${pollMin} min`);
+    await sleep(pollMin * MINUTE_MS);
+  }
+}
+
+/** Unresolved issues SonarQube found on the PR, as {rule, severity, type, message, file, line}. */
+export async function sonarIssues(sonar, projectKey, pullRequest) {
+  const key = encodeURIComponent(projectKey);
+  const res = await sonar.get(`/api/issues/search?componentKeys=${key}&pullRequest=${pullRequest}&resolved=false&ps=100`);
+  return (res.data?.issues ?? []).map((issue) => toIssue(issue, projectKey));
+}
+
+// ---------------------------------------------------------------------------
+// git: what did the Fixer change?
+
+async function fileAt(git, dir, rev, file) {
+  const res = await git(['show', `${rev}:${file}`], { cwd: dir, allowFail: true });
+  return res.code === 0 ? res.stdout : '';
+}
+
+const revParse = async (git, dir, rev) => (await git(['rev-parse', rev], { cwd: dir })).stdout.trim();
+
+/**
+ * The commit Prep made (the merge of the upstream PR head, or the base's empty
+ * commit): the newest first-parent commit on the branch that is not a Fixer
+ * attempt. The default branch when every commit is the Fixer's.
+ */
+export async function prepTip(git, dir, defaultRef, headRef) {
+  const { stdout } = await git(['log', '--first-parent', '--format=%H%x09%s', `${defaultRef}..${headRef}`], { cwd: dir });
+  for (const line of stdout.split('\n')) {
+    const [sha, subject = ''] = line.split('\t');
+    if (sha?.trim() && !subject.includes(ATTEMPT_MARK)) return sha.trim();
+  }
+  return revParse(git, dir, defaultRef);
+}
+
+// ---------------------------------------------------------------------------
+// The fork PR: find, comment, mark ready
+
+async function findPr(gh, target, branch) {
+  const owner = target.fork.split('/')[0];
+  const open = await gh.get(`/repos/${target.fork}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+  return Array.isArray(open) ? (open[0] ?? null) : null;
+}
+
+const marker = (status, head) => `<!-- night-shift-gate ${status} ${head} -->`;
+
+/** Comment once per (status, head): a re-run after a restart finds the marker and skips. */
+async function commentOnce({ gh, logger }, target, pr, status, head, body, label) {
+  const mark = marker(status, head);
+  const existing = await gh.getAll(`/repos/${target.fork}/issues/${pr.number}/comments?per_page=100`);
+  if (existing.some((comment) => String(comment.body ?? '').includes(mark))) {
+    logger('gate', `${label}: already commented ${status} for ${short(head)}`);
+    return;
+  }
+  await gh.post(`/repos/${target.fork}/issues/${pr.number}/comments`, { body: `${noCrossRefs(body)}\n\n${mark}` });
+}
+
+const READY_MUTATION =
+  'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }';
+
+async function markReady({ gh, logger }, target, pr, label) {
+  if (pr.draft) {
+    const res = await gh.post('/graphql', { query: READY_MUTATION, variables: { id: pr.node_id } });
+    if (res?.errors?.length) throw new Error(`markPullRequestReadyForReview failed: ${res.errors.map((e) => e.message).join('; ')}`);
+    logger('gate', `${label}: PR ${pr.number} marked ready for review`);
+  }
+  if (!(pr.labels ?? []).some((l) => l.name === READY_LABEL)) {
+    await gh.post(`/repos/${target.fork}/issues/${pr.number}/labels`, { labels: [READY_LABEL] });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Comments
+
+const money = (usd) => (typeof usd === 'number' ? `$${usd.toFixed(2)}` : 'unknown');
+const bullets = (lines) => lines.map((line) => `- ${line}`);
+
+function summaryLines({ state, fixes, policy, head, ci, sonar }) {
+  const before = keyLine(state.originalCi?.logExcerpt ?? '') || state.keyLine || 'unknown';
+  const changed =
+    fixes.length > 0
+      ? fixes.map(({ sha, summary }) => `\`${short(sha)}\` ${summary}`)
+      : ['no Tirion commits: the branch passed as prepared'];
+  const runs = (ci?.runIds ?? []).length > 0 ? ` (workflow runs ${ci.runIds.join(', ')})` : '';
+  const conditions = sonar.conditions?.length ? `, ${sonar.conditions.length} conditions met` : '';
+  const cost = state.totalCostUsd ?? state.lastFix?.costUsd;
+  return [
+    `**Before:** ${before}`,
+    '',
+    '**What Tirion changed:**',
+    ...bullets(changed),
+    ...(policy.files.length > 0 ? [`- files: ${policy.files.map((f) => `\`${f}\``).join(', ')} (${policy.changedLines} lines)`] : []),
+    '',
+    `**CI:** all checks passed on \`${short(head)}\`${runs}.`,
+    `**SonarQube Cloud:** quality gate OK${conditions}.`,
+    `**Tirion cost:** ${money(cost)}`,
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// gate()
+
+function context(options = {}) {
+  return {
+    gh: options.gh ?? createGitHub(),
+    git: options.git ?? createGit(),
+    sonar: options.sonar ?? createSonar(),
+    logger: options.logger ?? log,
+    workRoot: options.workRoot ?? workDir(),
+  };
+}
+
+async function cloneFor(target, ctx, options) {
+  if (!options.cloneDir) return clone(target, ctx);
+  await ctx.git(['fetch', '--quiet', '--prune', 'origin'], { cwd: options.cloneDir });
+  return options.cloneDir;
+}
+
+const maxDiffLines = () => Number.parseInt(process.env.MAX_DIFF_LINES || '', 10) || DEFAULT_MAX_DIFF_LINES;
+
+/**
+ * Gate one job. `ci` is the CI result for the branch head ({conclusion,
+ * logExcerpt, runIds, headSha?}). Resolves {status: 'passed'|'needs-human'|
+ * 'policy-rejected'|'ci-failed'|'gate-failed'|'waiting', reasons, issues, prUrl, headSha}.
+ * Options: target, state, gh, git, sonar, logger, workRoot, cloneDir, sleep,
+ * now, sonarPollMin, sonarTimeoutMin, maxDiffLines.
+ */
+export async function gate(job, ci, options = {}) {
+  const ctx = context(options);
+  const target = options.target ?? findTarget(job.repo);
+  const base = isBase(job);
+  const branch = base ? BASE_BRANCH : upgradeBranch(job.upstreamPr);
+  const label = `${target.name}#${base ? 'base' : job.upstreamPr}`;
+  const state = options.state ?? (await loadJob(target, base ? 'base' : String(job.upstreamPr)).then(({ statePath }) => readJson(statePath, {})));
+
+  const dir = await cloneFor(target, ctx, options);
+  const defaultRef = `origin/${target.defaultBranch}`;
+  const head = await revParse(ctx.git, dir, `origin/${branch}`);
+  const result = (status, reasons = [], extra = {}) => ({ status, reasons, issues: [], prUrl: pr?.html_url ?? null, headSha: head, ...extra });
+
+  const pr = await findPr(ctx.gh, target, branch);
+  if (!pr) {
+    ctx.logger('gate', `${label}: no open PR for ${branch}, waiting`);
+    return result('waiting', [`no open PR for ${branch} on ${target.fork}`]);
+  }
+
+  // 1. Diff policy: only what the Fixer changed on top of Prep's commit.
+  const tip = await prepTip(ctx.git, dir, defaultRef, head);
+  const diff = (await ctx.git(['diff', '--no-color', '-M', '--unified=0', tip, head], { cwd: dir })).stdout;
+  const policy = checkDiffPolicy({
+    diff,
+    before: await fileAt(ctx.git, dir, tip, 'package.json'),
+    after: await fileAt(ctx.git, dir, head, 'package.json'),
+    packages: job.packages ?? [],
+    maxLines: options.maxDiffLines ?? maxDiffLines(),
+  });
+
+  // 2. CI on the branch head.
+  const ciReasons = [];
+  if (ci?.headSha && ci.headSha !== head) ciReasons.push(`the CI result is for \`${short(ci.headSha)}\`, but the branch head is \`${short(head)}\``);
+  if (ci?.conclusion !== 'success') {
+    const key = keyLine(ci?.logExcerpt ?? '');
+    ciReasons.push(`CI ${ci?.conclusion ?? 'has no result'} on \`${short(head)}\`${key ? `: ${key}` : ''}`);
+  }
+
+  if (!policy.ok || ciReasons.length > 0) {
+    const status = policy.ok ? 'ci-failed' : 'policy-rejected';
+    const reasons = [...policy.reasons, ...ciReasons];
+    ctx.logger('gate', `${label}: ${status}: ${reasons.join('; ')}`);
+    const title = policy.ok ? 'CI is not green' : 'the change breaks the diff policy';
+    await commentOnce(ctx, target, pr, status, head, [`**Night shift gate: not ready, ${title}** (\`${short(head)}\`)`, '', ...bullets(reasons)].join('\n'), label);
+    return result(status, reasons);
+  }
+
+  // 3. SonarQube Cloud quality gate for the fork PR.
+  const sonar = await waitForSonarGate({
+    sonar: ctx.sonar,
+    projectKey: target.sonarProjectKey,
+    pullRequest: pr.number,
+    pollMin: options.sonarPollMin,
+    timeoutMin: options.sonarTimeoutMin,
+    sleep: options.sleep,
+    now: options.now,
+    logger: ctx.logger,
+    label,
+  });
+  if (sonar.status === 'waiting') return result('waiting', [sonar.reason]);
+  if (sonar.status === 'ERROR') {
+    const issues = await sonarIssues(ctx.sonar, target.sonarProjectKey, pr.number);
+    const failing = sonar.conditions.filter((c) => c.status === 'ERROR').map(formatCondition);
+    const reasons = [...failing, `${issues.length} unresolved SonarQube issue${issues.length === 1 ? '' : 's'}`];
+    ctx.logger('gate', `${label}: SonarQube quality gate failed: ${reasons.join('; ')}`);
+    const shown = issues.slice(0, ISSUES_IN_COMMENT).map(formatIssue);
+    const more = issues.length > shown.length ? [`- ... and ${issues.length - shown.length} more`] : [];
+    const body = [
+      `**Night shift gate: SonarQube Cloud quality gate failed** (\`${short(head)}\`). The next Tirion attempt gets these.`,
+      '',
+      ...bullets(failing),
+      '',
+      '**Issues:**',
+      ...bullets(shown),
+      ...more,
+    ].join('\n');
+    await commentOnce(ctx, target, pr, 'gate-failed', head, body, label);
+    return result('gate-failed', reasons, { issues });
+  }
+
+  // 4/5. Everything passed. needsHuman: recomputed against the default branch, else from state.
+  const breaking = await checkBreaking(ctx.git, dir, defaultRef, head);
+  const needsHuman = breaking?.needsHuman ?? state.needsHuman ?? null;
+  const needsHumanReason = breaking?.reason ?? state.needsHumanReason ?? '';
+  const fixes = await fixCommits(ctx.git, dir, tip, head);
+  const summary = summaryLines({ state, fixes, policy, head, ci, sonar });
+
+  if (needsHuman) {
+    ctx.logger('gate', `${label}: everything passed, but it ${needsHuman}: stays a draft for a human`);
+    const body = [
+      `**Night shift gate: needs a human, this change ${needsHuman}.** ${needsHumanReason}${needsHumanReason ? '. ' : ''}CI and SonarQube pass, but dropping a Node version is the maintainer's call, so this PR stays a draft.`,
+      '',
+      ...summary,
+    ].join('\n');
+    await commentOnce(ctx, target, pr, 'needs-human', head, body, label);
+    return result('needs-human', [`${needsHuman}${needsHumanReason ? `: ${needsHumanReason}` : ''}`]);
+  }
+
+  await markReady(ctx, target, pr, label);
+  await commentOnce(ctx, target, pr, 'passed', head, [`**Night shift gate: ready for review** (\`${short(head)}\`)`, '', ...summary].join('\n'), label);
+  ctx.logger('gate', `${label}: passed, PR ${pr.number} is ready for review`);
+  return result('passed');
+}
+
+// ---------------------------------------------------------------------------
+// CLI
+
+const USAGE = 'usage: node src/agents/gatekeeper.mjs <target name> <upstream PR number|base>';
+
+/**
+ * Wait for CI on the branch head, gate it, and record the result in state. A
+ * gate-failed result puts the Sonar issues on state.ci, where the next Fixer
+ * attempt reads them.
+ */
+export async function runGate(target, what, options = {}) {
+  const { job, statePath } = await loadJob(target, what);
+  const state = await readJson(statePath, {});
+  const ctx = context(options);
+  const dir = await cloneFor(target, ctx, options);
+  const branch = isBase(job) ? BASE_BRANCH : upgradeBranch(job.upstreamPr);
+  const headSha = await revParse(ctx.git, dir, `origin/${branch}`);
+  const ci = { ...(await waitForCi(target.fork, headSha, { gh: ctx.gh, logger: ctx.logger, ...options.wait })), headSha };
+  const result = await gate(job, ci, { ...options, ...ctx, target, state, cloneDir: dir });
+  const latest = await readJson(statePath, {});
+  await writeJsonAtomic(statePath, {
+    ...latest,
+    ci: result.status === 'gate-failed' ? { ...ci, sonarIssues: result.issues } : ci,
+    gate: { ...result, at: new Date().toISOString() },
+  });
+  return result;
+}
+
+async function main([name, what]) {
+  if (!name || !what) throw new Error(USAGE);
+  const target = findTarget(name);
+  loadEnv();
+  if (!process.env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is missing: the Gatekeeper comments on and marks the fork PR');
+  console.log(JSON.stringify(await runGate(target, what), null, 2));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch((err) => {
+    console.error(`gatekeeper: ${err.message}`);
+    process.exitCode = 1;
+  });
+}

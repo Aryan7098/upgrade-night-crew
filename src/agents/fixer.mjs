@@ -26,6 +26,7 @@ import { createGit } from '../git.mjs';
 import { createGitHub } from '../github.mjs';
 import { log } from '../log.mjs';
 import { noCrossRefs } from '../refs.mjs';
+import { formatIssue } from '../sonar.mjs';
 import { queuePath, readJson, writeJsonAtomic } from '../state.mjs';
 import { BASE_BRANCH, baseStatePath, clone, upgradeBranch, upgradeStatePath, workDir } from './prep.mjs';
 import { findTarget } from './scout.mjs';
@@ -149,7 +150,7 @@ function lessonsSection(lessons) {
 }
 
 function sonarText(issues) {
-  if (Array.isArray(issues)) return issues.map((issue) => `- ${typeof issue === 'string' ? issue : JSON.stringify(issue)}`).join('\n');
+  if (Array.isArray(issues)) return issues.map((issue) => `- ${formatIssue(issue)}`).join('\n');
   return String(issues);
 }
 
@@ -711,7 +712,8 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
 
 const USAGE = 'usage: node src/agents/fixer.mjs <target name> <upstream PR number|base>';
 
-async function loadJob(target, what) {
+/** The job and its state file for "<upstream PR number|base>". */
+export async function loadJob(target, what) {
   if (what === 'base') {
     return { job: { id: `${target.name}#base`, repo: target.name, base: true }, statePath: baseStatePath(target.name) };
   }
@@ -748,7 +750,15 @@ export async function runAttempt(target, what, options = {}) {
   if (result.status === 'config-error') throw new FixerConfigError(result.reason);
   const latest = await readJson(statePath, {});
   const counted = result.status === 'retry-later' ? attempt - 1 : attempt;
-  await writeJsonAtomic(statePath, { ...latest, originalCi, fixAttempts: counted, lastFix: { attempt, at: new Date().toISOString(), ...result } });
+  // Running total of Tirion's cost for this job, for the Gatekeeper's summary.
+  const totalCostUsd = typeof result.costUsd === 'number' ? Math.round(((latest.totalCostUsd ?? 0) + result.costUsd) * 100) / 100 : latest.totalCostUsd;
+  await writeJsonAtomic(statePath, {
+    ...latest,
+    originalCi,
+    fixAttempts: counted,
+    ...(totalCostUsd !== undefined ? { totalCostUsd } : {}),
+    lastFix: { attempt, at: new Date().toISOString(), ...result },
+  });
   return result;
 }
 
