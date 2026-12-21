@@ -194,6 +194,12 @@ night.mjs ("npm run night"):
 - At SHIFT_END, call the Reporter (stub it for now) and exit 0.
 - SIGINT/SIGTERM: log "process stopped" and exit without clearing state.
 Add a test that does what cookbook 39 does: start night.mjs in a child process with stubbed GitHub, CI and fixer, SIGKILL it while wait_ci is polling, restart it, and assert prep did not run again, no second push happened, and no duplicate ledger entry exists. Commit and push.
+
+Lessons from today's real runs, build these in too:
+- Gate comment: if a marker comment for the same sha+status exists but its body differs, edit it (PATCH) instead of skipping, so it always shows current history and cost. (Real run: "already commented needs-human for 0f236d6" left "Before: unknown" up.)
+- A base that is needs-human but CI-green (barrelsby today) counts as healthy: build upgrade branches on it and go on.
+- Upgrade jobs on a fixed base: compute the diff policy and the drops-Node check against night-shift/base, not master, so the base's own workflow changes don't flag or reject every upgrade. The PR still targets master; its body says "built on night-shift/base (see the base PR)".
+- config-error from the Fixer stops the whole night with exit code 2 and a clear log line; everything else is per-job.
 ```
 **Pull-the-plug test (record this for the demo).** Use two PowerShell windows.
 Window 1:
