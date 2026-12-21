@@ -3,14 +3,15 @@ import { spawn } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { FixerConfigError } from '../src/agents/fixer.mjs';
 import { baseStatePath } from '../src/agents/prep.mjs';
-import { localDate } from '../src/log.mjs';
-import { runNight, shiftEndAfter } from '../src/night.mjs';
-import { checkpointPath, queuePath, readJson, readLedger, writeJsonAtomic } from '../src/state.mjs';
+import { report } from '../src/agents/reporter.mjs';
+import { localDate, log, shiftDate } from '../src/log.mjs';
+import { nightPath, runNight, shiftEndAfter } from '../src/night.mjs';
+import { checkpointPath, ledgerPath, queuePath, readJson, readLedger, writeJsonAtomic } from '../src/state.mjs';
 import { createUpgradeWorkflow, progressOf } from '../src/workflow.mjs';
 
 const childScript = fileURLToPath(new URL('./fixtures/night-child.mjs', import.meta.url));
@@ -257,6 +258,107 @@ describe('night: routes', () => {
     assert.equal(calls.filter((c) => c === 'scout').length, 3, 'start + every 30 min');
     assert.equal(calls.filter((c) => c.startsWith('prep demo#1')).length, 1, 'a job is run once');
     assert.deepEqual(logs.slice(-2), ['report', 'night shift ended']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The shift date: one runs/<date>/ folder per shift, across midnight and restarts.
+
+describe('night: shift date', () => {
+  const MINUTE = 60_000;
+  const at = (s) => Date.parse(s); // local time
+  const tick = async (ms) => {
+    mock.timers.tick(ms);
+  };
+  const morningReport = (args) => report({ ...args, generate: null, repoNames: ['demo'], learned: { fixes: [], lessons: [] } });
+  let quiet;
+  beforeEach(() => {
+    quiet = process.env.NIGHT_SHIFT_QUIET;
+    process.env.NIGHT_SHIFT_QUIET = '1';
+  });
+  afterEach(() => {
+    mock.timers.reset();
+    if (quiet === undefined) delete process.env.NIGHT_SHIFT_QUIET;
+    else process.env.NIGHT_SHIFT_QUIET = quiet;
+  });
+
+  it('a shift started at 23:50 that logs at 00:10 writes to the start date folder', async () => {
+    mock.timers.enable({ apis: ['Date'], now: at('2026-12-21T23:50:00') });
+    const { ops } = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    const code = await runNight({
+      targets: [TARGET],
+      ops,
+      logger: log,
+      sleep: tick,
+      maxFixes: 25,
+      shiftEnd: { hour: 6, minute: 30 },
+      shiftEndAt: at('2026-12-22T00:20:00'),
+      heartbeatMs: 20 * MINUTE,
+      watchMs: 24 * 60 * MINUTE,
+      retry: { maxAttempts: 1 },
+      reporter: morningReport,
+    });
+    assert.equal(code, 0);
+    assert.equal(shiftDate(), null, 'the pin is released when the night ends');
+
+    const nightLog = await fs.readFile(path.join(dir, 'runs', '2026-12-21', 'night.log'), 'utf8');
+    assert.match(nightLog, /^23:50  night +shift started/m);
+    assert.match(nightLog, /^00:10  night +heartbeat:/m);
+    assert.match(nightLog, /^00:20  night +shift ended$/m);
+    assert.ok(existsSync(path.join(dir, 'runs', '2026-12-21', 'morning-report.md')), 'the Reporter writes to the shift folder');
+    assert.ok(!existsSync(path.join(dir, 'runs', '2026-12-22')), 'nothing splits off at midnight');
+    const ledger = await readLedger();
+    assert.ok(ledger.length > 0);
+    assert.ok(ledger.every((e) => e.night === '2026-12-21'), JSON.stringify(ledger));
+    assert.ok(ledger.some((e) => e.id === 'demo#base@2026-12-21'));
+  });
+
+  it('a restart after midnight resumes into the shift date saved in the checkpoint', async () => {
+    // Before midnight: the upgrade is waiting on CI; keep a copy of the checkpoint at that moment.
+    mock.timers.enable({ apis: ['Date'], now: at('2026-12-21T23:50:00') });
+    let snapshot = null;
+    const { ops } = stubOps({ ci: () => green([777]), fix: () => ({ status: 'gave-up' }) });
+    ops.waitForCi = async (job, sha, { runIds, onRunIds }) => {
+      if (!job.base && runIds.length === 0) {
+        await onRunIds([777]);
+        snapshot = await readJson(checkpointPath());
+      }
+      return green([777]);
+    };
+    const quietLog = () => {};
+    await runNight({ targets: [TARGET], ops, logger: log, sleep: tick, maxFixes: 25, shiftEndAt: at('2026-12-21T23:55:00'), retry: { maxAttempts: 1 }, reporter: quietLog });
+    assert.equal(snapshot?.shiftDate, '2026-12-21', 'the checkpoint carries the shift date');
+    assert.deepEqual(snapshot.checkpoint.nextNodeIds, ['wait_ci']);
+
+    // As if killed there: the checkpoint is back, the job is not ledgered, night.json is gone.
+    await writeJsonAtomic(checkpointPath(), snapshot);
+    await fs.rm(ledgerPath(), { force: true });
+    await fs.rm(nightPath(), { force: true });
+
+    // Restart at 00:10 the next day.
+    mock.timers.setTime(at('2026-12-22T00:10:00'));
+    const code = await runNight({
+      targets: [TARGET],
+      ops,
+      logger: log,
+      sleep: tick,
+      maxFixes: 25,
+      shiftEndAt: at('2026-12-22T00:20:00'),
+      heartbeatMs: 5 * MINUTE,
+      watchMs: 24 * 60 * MINUTE,
+      retry: { maxAttempts: 1 },
+      reporter: morningReport,
+    });
+    assert.equal(code, 0);
+    const nightLog = await fs.readFile(path.join(dir, 'runs', '2026-12-21', 'night.log'), 'utf8');
+    assert.match(nightLog, /^00:10  night +picked up again from step 2 of 6 \(demo#1@ccccccc\): wait_ci$/m);
+    assert.match(nightLog, /^00:15  night +heartbeat:/m);
+    assert.ok(existsSync(path.join(dir, 'runs', '2026-12-21', 'morning-report.md')));
+    assert.ok(!existsSync(path.join(dir, 'runs', '2026-12-22')), 'the restart keeps the shift folder');
+    assert.equal((await readJson(nightPath())).night, '2026-12-21');
+    const entry = (await readLedger()).find((e) => e.id === JOB.id);
+    assert.equal(entry.status, 'passed');
+    assert.equal(entry.night, '2026-12-21');
   });
 });
 

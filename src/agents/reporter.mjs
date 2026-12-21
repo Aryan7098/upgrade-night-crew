@@ -504,7 +504,8 @@ async function readTargets() {
 
 /**
  * Build and write the morning report for a night. Called at SHIFT_END by
- * night.mjs (date = the morning date) and by the CLI. Resolves the facts.
+ * night.mjs (date = the morning date, folder = the shift date) and by the CLI.
+ * The files go to runs/<folder>/ (default: runs/<date>/). Resolves the facts.
  */
 export async function report(options = {}) {
   const logger = options.logger ?? log;
@@ -551,14 +552,15 @@ export async function report(options = {}) {
     logger('reporter', `morning report for ${date}: written by the Omega model`);
   }
 
-  const dir = path.join(options.runsDir ?? runsDir(), date);
+  const folder = options.folder ?? date;
+  const dir = path.join(options.runsDir ?? runsDir(), folder);
   mkdirSync(dir, { recursive: true });
   const mdPath = path.join(dir, 'morning-report.md');
   const htmlPath = path.join(dir, 'morning-report.html');
   const { writeFile } = await import('node:fs/promises');
   await writeFile(mdPath, `${text}\n`, 'utf8');
   await writeFile(htmlPath, renderHtml(text, facts), 'utf8');
-  logger('reporter', `wrote runs/${date}/morning-report.md and morning-report.html (${usedTemplate ? 'template' : 'model'})`);
+  logger('reporter', `wrote runs/${folder}/morning-report.md and morning-report.html (${usedTemplate ? 'template' : 'model'})`);
   return { ...facts, reportText: text, usedTemplate };
 }
 

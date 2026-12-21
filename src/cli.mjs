@@ -76,7 +76,12 @@ export async function main(argv = process.argv.slice(2), options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  main().then((code) => {
-    process.exitCode = code;
-  });
+  main()
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((err) => {
+      console.error(`night-shift: ${err?.message ?? err}`);
+      process.exitCode = 1;
+    });
 }

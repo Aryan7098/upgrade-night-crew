@@ -29,7 +29,7 @@ import { report } from './agents/reporter.mjs';
 import { createGit } from './git.mjs';
 import { localDate, log, runsDir } from './log.mjs';
 import { rememberFix } from './memory.mjs';
-import { handleSignals, runNight } from './night.mjs';
+import { handleSignals, nightPath, runNight } from './night.mjs';
 import { queuePath, readJson, stateDir, writeJsonAtomic } from './state.mjs';
 
 const SHORT_SHA = 7;
@@ -380,7 +380,8 @@ export async function runDemoCli() {
   handleSignals();
   const code = await runDemo();
   if (code === 0) {
-    const reportFile = path.join(runsDir(), localDate(), 'morning-report.md');
+    const shiftDate = (await readJson(nightPath(), null))?.night ?? localDate();
+    const reportFile = path.join(runsDir(), shiftDate, 'morning-report.md');
     console.log(`\nDemo done. Morning report: ${reportFile}`);
     console.log('Start "npm run demo" again to resume after Ctrl+C; delete state-demo/ to run the demo from scratch.');
   }

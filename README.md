@@ -16,7 +16,7 @@ Scout ──► Runner ──► Fixer (Tirion) ──► Gatekeeper (SonarQube)
 | Runner | runs each snippet in a sandbox with no tokens and sorts the failures; only real drift moves on |
 | Fixer | Tirion runs headless in a throwaway git worktree and edits the markdown |
 | Gatekeeper | re-runs the fixed snippet, rejects any non-`.md` change, opens a PR on the fork, waits for the SonarQube Cloud gate |
-| Reporter | writes `runs/<date>/morning-report.md` |
+| Reporter | writes `runs/<shift date>/morning-report.md` |
 
 Status: foundation only so far (crash-safe state, logging, config). The agents come next.
 
@@ -40,7 +40,7 @@ Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncod
 - `src/state.mjs` writes every JSON file to a temp file, fsyncs it, and renames it over the target, so a kill leaves the previous file intact.
 - Finished snippets go into the append-only `state/ledger.jsonl`; a restart skips them.
 - The latest workflow checkpoint lives in `state/checkpoint.json` and is cleared when a snippet's workflow ends.
-- `src/log.mjs` writes `runs/<date>/night.log.jsonl` and a readable `runs/<date>/night.log`.
+- `src/log.mjs` writes `runs/<date>/night.log.jsonl` and a readable `runs/<date>/night.log`, where `<date>` is the date the shift started (kept in `state/checkpoint.json`), so a shift that runs past midnight, or restarts after it, keeps one folder.
 
 ## Tools used
 

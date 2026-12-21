@@ -14,6 +14,11 @@
 // with the CI run ids being polled; a finished workflow goes to the ledger and the
 // checkpoint is cleared. SIGINT/SIGTERM log "process stopped" and leave state as
 // it is. A Fixer config-error stops the night with exit code 2.
+//
+// The shift date is fixed when the night starts: the date in
+// state/checkpoint.json when resuming, else the running shift's date from
+// state/night.json, else today. Every log line, ledger entry and the morning
+// report go to runs/<shiftDate>/, also after midnight and after a restart.
 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,7 +32,7 @@ import { scout } from './agents/scout.mjs';
 import { loadEnv, settings } from './env.mjs';
 import { createGit } from './git.mjs';
 import { createGitHub, GitHubError } from './github.mjs';
-import { localDate, log } from './log.mjs';
+import { localDate, log, setShiftDate } from './log.mjs';
 import {
   appendLedger,
   clearCheckpoint,
@@ -97,6 +102,15 @@ export function realOps(targets) {
  * maxFixes, maxAttempts, retry, reporter.
  */
 export async function runNight(options = {}) {
+  const previousPin = setShiftDate(null);
+  try {
+    return await runShift(options);
+  } finally {
+    setShiftDate(previousPin);
+  }
+}
+
+async function runShift(options) {
   const logger = options.logger ?? log;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
@@ -108,16 +122,23 @@ export async function runNight(options = {}) {
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
 
   // The night's own record: which night it is, when it ends, scouting, Tirion budget.
+  // The shift date is fixed here, before the first log line, and never changes.
+  const saved = await loadCheckpoint();
   let meta = await readJson(nightPath(), null);
-  if (!meta || now() >= meta.shiftEndAt) {
-    const shiftEndAt = options.shiftEndAt ?? shiftEndAfter(now(), options.shiftEnd ?? config.shiftEnd);
-    meta = { night: localDate(new Date(now())), shiftEndAt, scouted: false, fixesUsed: 0 };
-    await writeJsonAtomic(nightPath(), meta);
-  }
+  const freshNight = !meta || now() >= meta.shiftEndAt;
+  const shiftDate = (typeof saved?.shiftDate === 'string' && saved.shiftDate) || (freshNight ? localDate(new Date(now())) : meta.night);
   const saveMeta = async (fields) => {
     meta = { ...meta, ...fields };
     await writeJsonAtomic(nightPath(), meta);
   };
+  if (freshNight) {
+    const shiftEndAt = options.shiftEndAt ?? shiftEndAfter(now(), options.shiftEnd ?? config.shiftEnd);
+    meta = { night: shiftDate, shiftEndAt, scouted: false, fixesUsed: 0 };
+    await writeJsonAtomic(nightPath(), meta);
+  } else if (meta.night !== shiftDate) {
+    await saveMeta({ night: shiftDate });
+  }
+  setShiftDate(shiftDate);
   logger('night', `shift started, ends ${new Date(meta.shiftEndAt).toTimeString().slice(0, 5)}, ${targets.length} repos, Tirion ${meta.fixesUsed}/${maxFixes}`);
 
   // The checkpoint record of the running workflow: written on every
@@ -168,7 +189,7 @@ export async function runNight(options = {}) {
   }
 
   async function runJob(job) {
-    current = { jobId: job.id, job, input: { job }, runIds: {}, checkpoint: null };
+    current = { jobId: job.id, job, input: { job }, runIds: {}, checkpoint: null, shiftDate };
     try {
       return await finish(job, await runner.run(workflow, { input: { job } }));
     } catch (err) {
@@ -177,11 +198,10 @@ export async function runNight(options = {}) {
   }
 
   // 1. A workflow a kill interrupted comes first.
-  const saved = await loadCheckpoint();
   if (saved?.checkpoint && saved.job) {
     const { step, total, node } = progressOf(saved.checkpoint);
     logger('night', `picked up again from step ${step} of ${total} (${saved.jobId}): ${node}`);
-    current = saved;
+    current = { ...saved, shiftDate };
     let run;
     try {
       run = await runner.resume(workflow, { input: saved.input }, { checkpoint: saved.checkpoint });
@@ -286,7 +306,7 @@ export async function runNight(options = {}) {
 
   // 5. Morning.
   const ledger = await readLedger();
-  await (options.reporter ?? report)({ night: meta.night, date: localDate(new Date(now())), ledger, logger, endedAt: now() });
+  await (options.reporter ?? report)({ night: meta.night, date: localDate(new Date(now())), folder: shiftDate, ledger, logger, endedAt: now() });
   logger('night', 'shift ended');
   return 0;
 }
@@ -319,7 +339,11 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main().catch((err) => {
-    log('night', `night failed: ${err.message}`);
     process.exitCode = 1;
+    try {
+      log('night', `night failed: ${err?.message ?? err}`);
+    } catch (logErr) {
+      console.error(`night failed: ${err?.message ?? err} (could not write the night log: ${logErr.message})`);
+    }
   });
 }

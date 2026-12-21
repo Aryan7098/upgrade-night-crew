@@ -2,6 +2,9 @@
 // a readable line "HH:MM  agent      message" in runs/<YYYY-MM-DD>/night.log.
 // Dates and times use the local time zone. Writes are synchronous so the
 // last line before a kill is on disk.
+//
+// While a shift runs, night.mjs pins the folder to the shift date
+// (setShiftDate), so a shift that crosses midnight keeps one folder.
 
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -37,6 +40,28 @@ export function runsDir() {
   return path.resolve(process.env.NIGHT_SHIFT_RUNS_DIR || 'runs');
 }
 
+let pinnedShiftDate = null;
+
+/**
+ * Pin the runs/<date>/ folder to a shift date (YYYY-MM-DD), or unpin with null.
+ * Returns the previous pin, so a caller can restore it.
+ */
+export function setShiftDate(date) {
+  const previous = pinnedShiftDate;
+  pinnedShiftDate = date ?? null;
+  return previous;
+}
+
+/** The pinned shift date, or null. */
+export function shiftDate() {
+  return pinnedShiftDate;
+}
+
+/** runs/<shift date>/ while a shift is pinned, else runs/<local date of d>/. */
+export function runDayDir(d = new Date()) {
+  return path.join(runsDir(), pinnedShiftDate ?? localDate(d));
+}
+
 /** Format the readable line: "HH:MM  agent      message". */
 export function formatLine(agent, message, d = new Date()) {
   return `${localTime(d)}  ${String(agent).padEnd(AGENT_WIDTH)} ${message}`;
@@ -51,7 +76,7 @@ export function formatLine(agent, message, d = new Date()) {
  */
 export function log(agent, message, data = undefined) {
   const now = new Date();
-  const dir = path.join(runsDir(), localDate(now));
+  const dir = runDayDir(now);
   mkdirSync(dir, { recursive: true });
 
   const record = { ts: localIso(now), agent: String(agent), message: String(message) };
