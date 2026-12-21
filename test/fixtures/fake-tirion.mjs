@@ -12,6 +12,7 @@
 //   restore-node  puts Node 18 back in the CI matrix, exit 0
 //   base-fix    bumps actions/setup-node to v5 in the workflow, exit 0
 //   permission  asks to use the shell; fail-on-ask ends the run, exit 1
+//   protected   asks to edit protected content (.npmrc...); fail-on-ask refuses it, exit 1
 //   cost-line   like fix, but no cost in result-json: only on the stderr summary line
 //   demo-fix    updates the demo fixture's src/welcome.js to greet-lib 2's sayHello
 //   exit-<n>    prints a result-json saying it could not finish, exits n
@@ -83,6 +84,12 @@ if (mode === 'fix') {
   print(result({ changed: false, summary: '', prose: 'I need to check git status first.', block: 'none' }));
   process.stderr.write('permission: shell, denied under fail-on-ask: Using Git needs your approval\n');
   process.stderr.write('error: non-interactive prompt requested permission\n');
+  process.exitCode = 1;
+} else if (mode === 'protected') {
+  // The exact lines of barrelsby#729 on 2026-12-22 (runs/2026-12-22/night.log).
+  print(result({ changed: false, summary: '', prose: 'The fix needs a registry setting in .npmrc.', block: 'none' }));
+  process.stderr.write('permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.\n');
+  process.stderr.write('permission: denied once: the selected --prompt-permission-mode denied this request; choose allow-and-record or auto-approve-ask to allow eligible requests; the permission was applied\n');
   process.exitCode = 1;
 } else if (mode === 'cost-line') {
   edit('src/index.js', (text) => `${text}// cost-line edit\n`);

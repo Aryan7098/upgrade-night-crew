@@ -8,7 +8,9 @@
 //      LocalSandbox with inheritEnv:false, so no token reaches Tirion
 //   3. read result-json and the reply's last ```json block (the git diff decides
 //      what changed): exit 75/130/143 -> retry-later, exit 1 or no change -> gave-up,
-//      a CLI usage error or a missing tirion binary -> config-error (not an attempt)
+//      a CLI usage error, a missing tirion binary or a refused permission ->
+//      config-error (not an attempt); a refused edit of protected content
+//      (.npmrc, lockfiles...) is only this job's problem -> gave-up
 //   4. commit "fix: make <package> <to> work (night-shift attempt <n>)", push
 // A fix that drops a Node version (CI matrix or package.json engines) is not a
 // plain fix: it gets needsHuman in state and a line on top of the draft PR.
@@ -73,14 +75,54 @@ function cliErrorLine(text) {
   }
   return null;
 }
-// A permission Tirion was refused (any mode) ended the run: our setup, not Tirion giving up.
-function refusedPermissionLine(text) {
+// Every permission Tirion was refused (any mode), in order.
+function refusedPermissionLines(text) {
+  const lines = [];
   for (const raw of String(text ?? '').split(/\r?\n/)) {
     const line = raw.trim();
-    if (line.startsWith('permission:') && line.includes('denied')) return line;
-    if (line.includes('non-interactive prompt requested permission') || line.includes('This permission needs a person to choose')) return line;
+    if (line.startsWith('permission:') && line.includes('denied')) lines.push(line);
+    else if (line.includes('non-interactive prompt requested permission') || line.includes('This permission needs a person to choose')) lines.push(line);
   }
-  return null;
+  return lines;
+}
+// A refused edit of protected content (.npmrc, lockfiles, keys...) is about one job's fix, not the setup.
+const PROTECTED_REFUSAL = /protected content/i;
+// Follow-up lines that name no tool: "permission: denied once: ...", "error: non-interactive prompt requested permission".
+const GENERIC_REFUSAL = /^permission:\s*denied\b|non-interactive prompt requested permission/i;
+
+/**
+ * The refused permission that is a setup problem (shell, network, outside the
+ * workspace...), or null. Refusals of protected content are not one; the
+ * generic follow-up lines only count when no specific refusal is there.
+ */
+function refusedPermissionLine(texts) {
+  const refused = texts.flatMap(refusedPermissionLines);
+  const specific = refused.filter((line) => !GENERIC_REFUSAL.test(line));
+  const setup = specific.find((line) => !PROTECTED_REFUSAL.test(line));
+  if (setup) return setup;
+  return specific.length === 0 ? (refused[0] ?? null) : null;
+}
+
+// "apply_patch .npmrc, package.json: ...", "Edit .npmrc", or quoted paths on a protected-content line.
+const PROTECTED_TARGETS = /\b(?:apply_patch|write_file|Edit)\s+(?:on\s+)?([^:;]+?)\s*:/g;
+const QUOTED = /["'`“]([^"'`”]+)["'`”]/g;
+const PATH_LIKE = /^[\w.@*~/\\-]+$/;
+
+/** "Tirion wanted to edit protected files (...); refused, a person must decide", or null. */
+function protectedRefusal(texts) {
+  const refused = texts.flatMap(refusedPermissionLines).filter((line) => PROTECTED_REFUSAL.test(line));
+  if (refused.length === 0) return null;
+  const paths = [];
+  const lines = texts.flatMap((text) => String(text ?? '').split(/\r?\n/)).filter((line) => /protected/i.test(line));
+  for (const line of lines) {
+    for (const match of [...line.matchAll(PROTECTED_TARGETS), ...line.matchAll(QUOTED)]) {
+      for (const part of match[1].split(',')) {
+        const file = part.trim();
+        if (file && PATH_LIKE.test(file) && /[./\\]/.test(file) && !paths.includes(file)) paths.push(file);
+      }
+    }
+  }
+  return `Tirion wanted to edit protected files${paths.length > 0 ? ` (${paths.join(', ')})` : ''}; refused, a person must decide`;
 }
 
 /**
@@ -127,6 +169,7 @@ export function permissionLines(stderr, stdout) {
 }
 // "tirion: ... $0.19, session ...": the summary line, when result-json has no cost.
 const COST_LINE = /^tirion:.*?\$(\d+(?:\.\d+)?),\s*session/m;
+export const NO_PROTECTED_RULE = 'Never edit .npmrc, .yarnrc*, CI secrets or other files that make npm run code or grant access; if the fix needs that, stop and say so.';
 export const NO_SHELL_RULE = 'You have no shell. Do not try to run git, npm or tests; only read and edit files. CI will test your change.';
 const NOT_FOUND = /\bENOENT\b|command not found|is not recognized as an internal or external command|cannot find the file/i;
 
@@ -182,6 +225,16 @@ function sonarText(issues) {
   return String(issues);
 }
 
+// Earlier attempts that gave up, with why, so the next one avoids the same dead end.
+function gaveUpSection(earlierAttempts, attempt) {
+  if (attempt < 2 || !Array.isArray(earlierAttempts)) return [];
+  const list = earlierAttempts
+    .filter((a) => a && a.status === 'gave-up' && (a.reason || a.summary))
+    .map((a) => `- attempt ${a.attempt}: ${String(a.reason || a.summary).trim()}`);
+  if (list.length === 0) return [];
+  return ['Earlier attempts gave up (do not repeat what they tried):', ...list, ''];
+}
+
 function previousAttemptSection(ci, attempt) {
   if (attempt < 2) return [];
   if (ci?.sonarIssues && (!Array.isArray(ci.sonarIssues) || ci.sonarIssues.length > 0)) {
@@ -196,9 +249,10 @@ function previousAttemptSection(ci, attempt) {
 /**
  * The task Tirion gets. `ci` is the latest CI result ({logExcerpt}, or
  * {sonarIssues} when the quality gate sent the work back); `originalCi` is the
- * one that sent the job to the Fixer (defaults to `ci`).
+ * one that sent the job to the Fixer (defaults to `ci`); `earlierAttempts` is
+ * the job's attempt history from state (gave-up reasons go into the task).
  */
-export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = undefined }) {
+export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = undefined, earlierAttempts = [] }) {
   const first = originalCi ?? ci;
   if (isBase(job)) {
     return [
@@ -208,6 +262,7 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
       "Prefer updating .github/workflows (current actions/checkout and actions/setup-node major versions, Node versions that the package's engines field and its dependencies support). Don't change source code unless the log requires it.",
       '',
       ...lessonsSection(lessons),
+      ...gaveUpSection(earlierAttempts, attempt),
       ...previousAttemptSection(ci, attempt),
       NO_SHELL_RULE,
       '',
@@ -225,6 +280,7 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
     trimBytes(job.body, BODY_MAX_BYTES).trim() || '(none)',
     '',
     ...lessonsSection(lessons),
+    ...gaveUpSection(earlierAttempts, attempt),
     ...previousAttemptSection(ci, attempt),
     'Rules:',
     '- Keep the new version: never revert or pin back the bump.',
@@ -232,6 +288,7 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
     '- Never add @ts-ignore, @ts-expect-error, eslint-disable or any-casts to hide errors.',
     '- Keep every Node version the package supports (the CI matrix and package.json "engines"). Drop one only if the log shows that is the only way, and say so in your summary.',
     '- Change as little as possible.',
+    `- ${NO_PROTECTED_RULE}`,
     `- ${NO_SHELL_RULE}`,
     '',
     REPLY_INSTRUCTION,
@@ -540,10 +597,8 @@ function configError({ exitCode, result, finalText, stderr }) {
     const line = cliErrorLine(text);
     if (line) return line;
   }
-  for (const text of [String(stderr ?? ''), finalText]) {
-    const line = refusedPermissionLine(text);
-    if (line) return `Tirion asked for a permission the Fixer does not grant: ${line.slice(0, 300)}`;
-  }
+  const line = refusedPermissionLine([String(stderr ?? ''), finalText]);
+  if (line) return `Tirion asked for a permission the Fixer does not grant: ${line.slice(0, 300)}`;
   if (!result && NOT_FOUND.test(String(stderr ?? ''))) return `tirion could not start: ${trimReason(stderr).slice(0, 300)}`;
   return null;
 }
@@ -564,6 +619,8 @@ export function interpretRun({ exitCode, timedOut = false, stdout, stderr }) {
   };
   const config = configError({ exitCode, result, finalText, stderr });
   if (config) return { ...base, status: 'config-error', reason: config };
+  const refusedEdit = exitCode === 0 ? null : protectedRefusal([String(stderr ?? ''), String(stdout ?? ''), finalText]);
+  if (refusedEdit) return { ...base, status: 'gave-up', reason: refusedEdit };
   if (RETRY_LATER_EXITS.has(exitCode)) {
     return { ...base, status: 'retry-later', reason: `tirion exited ${exitCode} (${RETRY_LATER_EXITS.get(exitCode)})` };
   }
@@ -758,7 +815,7 @@ async function cloneFor(target, ctx, options) {
  * {status: 'retry-later', reason, costUsd} or {status: 'config-error', reason}
  * (a CLI usage error or no tirion binary: the night must stop, not move on).
  * Options: target, gh, git, logger, workRoot, cloneDir, tirion {command, args},
- * runner, timeoutMin, originalCi.
+ * runner, timeoutMin, originalCi, earlierAttempts.
  */
 export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
   const ctx = context(options);
@@ -798,7 +855,7 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
         ctx.logger('fixer', `${label}: memory unavailable (${err.message}), going on without hints`);
       }
     }
-    const task = buildTask({ job, ci, attempt, lessons: allLessons, originalCi: options.originalCi });
+    const task = buildTask({ job, ci, attempt, lessons: allLessons, originalCi: options.originalCi, earlierAttempts: options.earlierAttempts });
     const files = writeRunFiles(ctx.workRoot, slug, attempt, task);
     ctx.logger('fixer', `${label}: handing ${base ? 'the base CI' : 'the upgrade'} to Tirion`);
     const run = await runTirion({ worktree: wt, task, ...files, tirion: options.tirion, timeoutMin: options.timeoutMin, runner: options.runner });
@@ -895,7 +952,9 @@ export async function runAttempt(target, what, options = {}) {
   }
   const attempt = (state.fixAttempts ?? 0) + 1;
   const originalCi = state.originalCi ?? state.ci;
-  const result = await fix(job, state.ci, attempt, [], { ...options, target, originalCi });
+  const result = await fix(job, state.ci, attempt, [], { ...options, target, originalCi, earlierAttempts: state.attempts ?? [] });
+  const summary = shortSummary(result.summary || result.reason);
+  const fullReason = result.status === 'gave-up' ? trimReason(result.reason) : '';
   if (result.status === 'config-error') throw new FixerConfigError(result.reason);
   const latest = await readJson(statePath, {});
   const counted = result.status === 'retry-later' ? attempt - 1 : attempt;
@@ -911,7 +970,9 @@ export async function runAttempt(target, what, options = {}) {
       status: result.status,
       sha: result.sha ?? null,
       costUsd: typeof result.costUsd === 'number' ? result.costUsd : null,
-      summary: shortSummary(result.summary || result.reason),
+      summary,
+      // The full reason when the summary cut it, for the next attempt's task.
+      ...(fullReason && fullReason !== summary ? { reason: fullReason } : {}),
     });
   }
   await writeJsonAtomic(statePath, {

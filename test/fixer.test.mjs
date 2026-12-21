@@ -19,6 +19,7 @@ import {
   needsHumanLine,
   permissionLines,
   TIRION_ALLOWED_TOOLS,
+  NO_PROTECTED_RULE,
   NO_SHELL_RULE,
   nodeVersionsInWorkflow,
   parseReply,
@@ -394,6 +395,28 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.deepEqual(await readJson(statePath), state);
   });
 
+  it('runAttempt: a refused protected-file edit is a counted gave-up, and the next attempt is told why', async () => {
+    const statePath = upgradeStatePath('passport-saml', 994);
+    const head = originLog('%H');
+    await writeJsonAtomic(queuePath(), [job]);
+    await writeJsonAtomic(statePath, { ci, fixAttempts: 70 });
+    const refused = await runAttempt(target, '994', options('protected').opts);
+    const reason = 'Tirion wanted to edit protected files; refused, a person must decide';
+    assert.deepEqual([refused.status, refused.reason], ['gave-up', reason]);
+    assert.ok(logs.some((line) => line.startsWith('fixer passport-saml#994 attempt 71: gave-up (Tirion wanted to edit protected files')), logs.join('\n'));
+    assert.ok(!logs.some((line) => line.includes('CONFIG ERROR')), logs.join('\n'));
+    assert.ok(logs.some((line) => line.startsWith('tirion ') && line.includes('protected content')), 'the refusal is logged');
+    assert.equal(originLog('%H'), head, 'nothing was pushed');
+    const state = await readJson(statePath);
+    assert.equal(state.fixAttempts, 71, 'counted as an attempt');
+    assert.equal(state.attempts.at(-1).status, 'gave-up');
+
+    await runAttempt(target, '994', options('no-change').opts);
+    const next = readFileSync(path.join(workRoot, 'fixer', 'passport-saml-994-attempt-72.md'), 'utf8');
+    assert.ok(next.includes(`Earlier attempts gave up (do not repeat what they tried):\n- attempt 71: ${reason}`), next);
+    assert.ok(next.includes(`- ${NO_PROTECTED_RULE}`));
+  });
+
   it('runAttempt appends every counted attempt to state.attempts and keeps history', async () => {
     const statePath = upgradeStatePath('passport-saml', 994);
     const history = [{ at: 't1', sha: 'abc', class: 'code-break', keyLine: 'ERR_REQUIRE_ESM' }];
@@ -519,6 +542,36 @@ describe('fixer pieces', () => {
     assert.equal(allowed.status, 'gave-up', 'an allowed permission is not a config error');
   });
 
+  it('a refused protected-content edit is gave-up for the job; any other refusal stays config-error', () => {
+    const denied = 'permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.';
+    const once = 'permission: denied once: the selected --prompt-permission-mode denied this request; choose allow-and-record or auto-approve-ask to allow eligible requests; the permission was applied';
+    const prose = JSON.stringify({ final_text: 'The fix needs a registry setting in .npmrc.' });
+    const refused = interpretRun({ exitCode: 1, stdout: prose, stderr: `${denied}\n${once}\n` });
+    assert.deepEqual([refused.status, refused.reason], ['gave-up', 'Tirion wanted to edit protected files; refused, a person must decide']);
+
+    const withPaths = interpretRun({
+      exitCode: 1,
+      stdout: '',
+      stderr: 'permission: apply_patch, denied under fail-on-ask: Edit .npmrc, package-lock.json, package.json: Editing this protected content needs approval for this exact edit and its destinations.\n',
+    });
+    assert.deepEqual([withPaths.status, withPaths.reason], ['gave-up', 'Tirion wanted to edit protected files (.npmrc, package-lock.json, package.json); refused, a person must decide']);
+
+    // The shell-denied fixture (fake-tirion "permission" mode) stays a config error.
+    const shell = interpretRun({
+      exitCode: 1,
+      stdout: JSON.stringify({ final_text: 'I need to check git status first.' }),
+      stderr: 'permission: shell, denied under fail-on-ask: Using Git needs your approval\nerror: non-interactive prompt requested permission\n',
+    });
+    assert.equal(shell.status, 'config-error');
+    assert.match(shell.reason, /permission: shell, denied under fail-on-ask/);
+    // A protected refusal does not hide a setup refusal in the same run.
+    const both = interpretRun({ exitCode: 1, stdout: '', stderr: `${denied}\npermission: webfetch, denied: network is off\n` });
+    assert.equal(both.status, 'config-error');
+    assert.match(both.reason, /webfetch/);
+    // Only the generic follow-up line, no tool named: still a config error, as before.
+    assert.equal(interpretRun({ exitCode: 1, stdout: '', stderr: `${once}\n` }).status, 'config-error');
+  });
+
   it('shortSummary: first sentence, else a cut at a word boundary with an ellipsis', () => {
     const body =
       'Updated the GitHub Actions workflows to actions/checkout@v4 and actions/setup-node@v4; the old setup-node@v2 npm cache was what failed with the 400 error. CI Node versions changed from 12/14/16/17 to 18.x/20.x.';
@@ -584,7 +637,8 @@ describe('fixer pieces', () => {
     assert.match(task, /never revert or pin back the bump/);
     assert.match(task, /Never add @ts-ignore, @ts-expect-error, eslint-disable or any-casts/);
     assert.ok(task.includes(NO_SHELL_RULE));
-    assert.doesNotMatch(task, /previous attempt/);
+    assert.ok(task.includes('- Never edit .npmrc, .yarnrc*, CI secrets or other files that make npm run code or grant access; if the fix needs that, stop and say so.'));
+    assert.doesNotMatch(task, /previous attempt|Earlier attempts/);
 
     const second = buildTask({ job, ci: { logExcerpt: 'TypeError: new failure' }, attempt: 2, originalCi: ci });
     assert.match(second, /ERR_REQUIRE_ESM[\s\S]*Your previous attempt still failed with:\n```text\nTypeError: new failure/);
