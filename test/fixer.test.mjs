@@ -24,6 +24,7 @@ import {
   parseReply,
   REPLY_INSTRUCTION,
   runAttempt,
+  shortSummary,
   trimBytes,
 } from '../src/agents/fixer.mjs';
 import { BASE_BRANCH, baseStatePath, upgradeStatePath } from '../src/agents/prep.mjs';
@@ -375,6 +376,30 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.deepEqual(await readJson(statePath), state);
   });
 
+  it('runAttempt appends every counted attempt to state.attempts and keeps history', async () => {
+    const statePath = upgradeStatePath('passport-saml', 994);
+    const history = [{ at: 't1', sha: 'abc', class: 'code-break', keyLine: 'ERR_REQUIRE_ESM' }];
+    const earlier = { attempt: 40, at: 't0', status: 'gave-up', sha: null, costUsd: null, summary: 'old' };
+    await writeJsonAtomic(queuePath(), [job]);
+    await writeJsonAtomic(statePath, { ci, fixAttempts: 40, history, attempts: [earlier] });
+
+    const pushed = await runAttempt(target, '994', options('cost-line').opts);
+    const gaveUp = await runAttempt(target, '994', options('exit-1').opts);
+    await runAttempt(target, '994', options('exit-75').opts);
+    const state = await readJson(statePath);
+    assert.deepEqual(state.history, history);
+    assert.equal(state.fixAttempts, 42, 'retry-later is not counted');
+    assert.deepEqual(
+      state.attempts.map(({ at: _at, ...rest }) => rest),
+      [
+        { attempt: 40, status: 'gave-up', sha: null, costUsd: null, summary: 'old' },
+        { attempt: 41, status: 'pushed', sha: pushed.sha, costUsd: 0.19, summary: 'Small fix.' },
+        { attempt: 42, status: 'gave-up', sha: null, costUsd: 0.42, summary: gaveUp.reason },
+      ],
+    );
+    assert.ok(state.attempts.slice(1).every((a) => !Number.isNaN(Date.parse(a.at))));
+  });
+
   it('runAttempt: a config error throws, is not counted and writes nothing to state', async () => {
     const statePath = upgradeStatePath('passport-saml', 994);
     const state = { ci, fixAttempts: 4, lastFix: { attempt: 4, status: 'gave-up' } };
@@ -428,6 +453,22 @@ describe('fixer pieces', () => {
     assert.equal(person.status, 'config-error');
     const allowed = interpretRun({ exitCode: 1, stdout: JSON.stringify({ final_text: 'gave up' }), stderr: 'permission: apply_patch, allowed and recorded: x\n' });
     assert.equal(allowed.status, 'gave-up', 'an allowed permission is not a config error');
+  });
+
+  it('shortSummary: first sentence, else a cut at a word boundary with an ellipsis', () => {
+    const body =
+      'Updated the GitHub Actions workflows to actions/checkout@v4 and actions/setup-node@v4; the old setup-node@v2 npm cache was what failed with the 400 error. CI Node versions changed from 12/14/16/17 to 18.x/20.x.';
+    assert.equal(
+      shortSummary(body),
+      'Updated the GitHub Actions workflows to actions/checkout@v4 and actions/setup-node@v4; the old setup-node@v2 npm cache was what failed with the 400 error.',
+    );
+    const long = `Pinned the Node.js CI matrix ${'and the publish workflow '.repeat(12)}to 18.x`;
+    const cut = shortSummary(long);
+    assert.ok(cut.length <= 200 && cut.endsWith('…'), cut);
+    assert.ok(long.startsWith(cut.slice(0, -1)) && long[cut.length - 1] === ' ', 'cut at a word boundary');
+    assert.equal(shortSummary('  Short.\nSecond line.'), 'Short.');
+    assert.equal(shortSummary('no full stop'), 'no full stop');
+    assert.equal(shortSummary(undefined), '');
   });
 
   it('costFrom: usage first, then the "tirion: ... $N.NN, session" line', () => {

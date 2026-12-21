@@ -324,10 +324,24 @@ export async function fixCommits(git, dir, baseRev, headRev) {
     .split('\x1e')
     .map((entry) => entry.replace(/^\s+/, '').split('\x1f'))
     .filter(([sha, subject]) => sha && subject?.includes('(night-shift attempt '))
-    .map(([sha, subject, body = '']) => ({
-      sha,
-      summary: (body.split('\n').map((l) => l.trim()).find(Boolean) ?? subject).slice(0, 200),
-    }));
+    .map(([sha, subject, body = '']) => ({ sha, summary: shortSummary(body.trim() || subject) }));
+}
+
+const SUMMARY_MAX_CHARS = 200;
+
+/**
+ * A one-line summary: the first sentence when it fits in `max` characters,
+ * else the text cut at the last word boundary before `max` with "…". Never
+ * cuts mid-word (unless a single word is longer than `max`).
+ */
+export function shortSummary(text, max = SUMMARY_MAX_CHARS) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const sentence = /^.+?[.!?](?=\s|$)/.exec(flat)?.[0];
+  if (sentence && sentence.length <= max) return sentence;
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > 0 ? cut.slice(0, at) : cut.slice(0, max - 1)).replace(/[\s,;:–—-]+$/, '')}…`;
 }
 
 async function changedFiles(git, dir, sha) {
@@ -605,6 +619,21 @@ async function reconcileNeedsHuman({ gh, logger }, { target, job, branch, breaki
   return want.needsHuman ?? null;
 }
 
+/**
+ * Bring state and the draft PR body in line with the branch at `head`:
+ * needsHuman recomputed against the fork's default branch (not the previous
+ * attempt), and for the base PR the list of fix commits. Used by the Fixer
+ * after every push and by the Gatekeeper. Returns the breaking result or null.
+ */
+export async function syncPrBody(ctx, { target, job, dir, head, statePath, label }) {
+  const branch = isBase(job) ? BASE_BRANCH : upgradeBranch(job.upstreamPr);
+  const defaultRef = `origin/${target.defaultBranch}`;
+  const breaking = await checkBreaking(ctx.git, dir, defaultRef, head);
+  const fixes = isBase(job) ? await fixCommits(ctx.git, dir, defaultRef, head) : [];
+  await reconcileNeedsHuman(ctx, { target, job, branch, breaking, statePath, fixes, label });
+  return breaking;
+}
+
 // ---------------------------------------------------------------------------
 // fix()
 
@@ -697,13 +726,8 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
   ctx.logger('fixer', `${label}: pushed ${short(sha)} (${filesChanged.length} files), ${money(costUsd)}`);
   const result = { status: 'pushed', sha, summary, filesChanged, costUsd };
 
-  // Recomputed after every attempt against the fork's default branch, not the
-  // previous attempt, so a later attempt can set, change or clear the flag.
-  const defaultRef = `origin/${target.defaultBranch}`;
-  const breaking = await checkBreaking(ctx.git, wt, defaultRef, sha);
-  const fixes = base ? await fixCommits(ctx.git, wt, defaultRef, sha) : [];
-  const needsHuman = await reconcileNeedsHuman(ctx, { target, job, branch, breaking, statePath, fixes, label });
-  if (needsHuman) result.needsHuman = needsHuman;
+  const breaking = await syncPrBody(ctx, { target, job, dir: wt, head: sha, statePath, label });
+  if (breaking) result.needsHuman = breaking.needsHuman;
   return result;
 }
 
@@ -752,12 +776,26 @@ export async function runAttempt(target, what, options = {}) {
   const counted = result.status === 'retry-later' ? attempt - 1 : attempt;
   // Running total of Tirion's cost for this job, for the Gatekeeper's summary.
   const totalCostUsd = typeof result.costUsd === 'number' ? Math.round(((latest.totalCostUsd ?? 0) + result.costUsd) * 100) / 100 : latest.totalCostUsd;
+  const at = new Date().toISOString();
+  // History of counted attempts (retry-later is not one), kept across Prep re-checks.
+  const attempts = [...(latest.attempts ?? [])];
+  if (result.status !== 'retry-later') {
+    attempts.push({
+      attempt,
+      at,
+      status: result.status,
+      sha: result.sha ?? null,
+      costUsd: typeof result.costUsd === 'number' ? result.costUsd : null,
+      summary: shortSummary(result.summary || result.reason),
+    });
+  }
   await writeJsonAtomic(statePath, {
     ...latest,
     originalCi,
     fixAttempts: counted,
     ...(totalCostUsd !== undefined ? { totalCostUsd } : {}),
-    lastFix: { attempt, at: new Date().toISOString(), ...result },
+    attempts,
+    lastFix: { attempt, at, ...result },
   });
   return result;
 }

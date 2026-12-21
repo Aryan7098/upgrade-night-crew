@@ -6,7 +6,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { BASE_BRANCH, baseRefFor, checkBase, prepUpgrade, syncFork, watchAndTriage } from '../src/agents/prep.mjs';
+import { BASE_BRANCH, baseRefFor, checkBase, prepUpgrade, saveTriage, syncFork, watchAndTriage } from '../src/agents/prep.mjs';
+import { readJson, writeJsonAtomic } from '../src/state.mjs';
 import { createGit, gitEnv } from '../src/git.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { fakeGit } from './fixtures/fake-git.mjs';
@@ -178,6 +179,34 @@ describe('prepUpgrade', () => {
     assert.equal(baseRefFor(target, null), 'master');
     assert.equal(baseRefFor(target, { needsFix: false }), 'master');
     assert.equal(baseRefFor(target, { needsFix: true }), BASE_BRANCH);
+  });
+});
+
+describe('saveTriage', () => {
+  it('a newer result replaces the fields, appends to history and keeps attempts and needsHuman', async () => {
+    const file = path.join(workRoot, 'base-barrelsby.json');
+    const attempts = [{ attempt: 1, at: 't', status: 'pushed', sha: 'b2', costUsd: 0.21, summary: 'Fix CI.' }];
+    await writeJsonAtomic(file, {
+      class: 'base-broken',
+      keyLine: 'Cache service responded with 400',
+      needsHuman: 'drops Node 12',
+      attempts,
+      history: [{ at: 't0', sha: 'a1', class: 'flaky-infra', keyLine: 'Cache service responded with 400' }],
+    });
+    await saveTriage(file, { class: 'passing', keyLine: '' }, 'c3', { class: 'passing', keyLine: '', needsFix: false });
+    const state = await readJson(file);
+    assert.equal(state.class, 'passing');
+    assert.equal(state.needsHuman, 'drops Node 12');
+    assert.deepEqual(state.attempts, attempts);
+    assert.deepEqual(
+      state.history.map(({ sha, class: cls, keyLine }) => [sha, cls, keyLine]),
+      [
+        ['a1', 'flaky-infra', 'Cache service responded with 400'],
+        ['c3', 'passing', ''],
+      ],
+    );
+    await saveTriage(path.join(workRoot, 'new.json'), { class: 'code-break', keyLine: 'x' }, 'd4', {});
+    assert.equal((await readJson(path.join(workRoot, 'new.json'))).history.length, 1, 'a fresh file starts its history');
   });
 });
 

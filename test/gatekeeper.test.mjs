@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { describe, it } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { checkDiffPolicy, gate, parseDiff, READY_LABEL } from '../src/agents/gatekeeper.mjs';
+import { baseFixBody } from '../src/agents/fixer.mjs';
+import { beforeKeyLines, checkDiffPolicy, costLine, gate, parseDiff, READY_LABEL } from '../src/agents/gatekeeper.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { createSonar } from '../src/sonar.mjs';
 import { stubFetch } from './fixtures/stub-fetch.mjs';
@@ -123,7 +127,7 @@ const TIP = 'e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0';
 const GOOD_DIFF = fileDiff('src/index.ts', { removed: ["const chai = require('chai');"], added: ["const chai = await import('chai');"] });
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
 
-function stubGit({ diff = GOOD_DIFF } = {}) {
+function stubGit({ diff = GOOD_DIFF, breaking = false } = {}) {
   const calls = [];
   async function git(args) {
     calls.push(args.join(' '));
@@ -133,8 +137,11 @@ function stubGit({ diff = GOOD_DIFF } = {}) {
       return ok(`${HEAD}\tfix: make chai 6.3.0 work (night-shift attempt 1)\n${TIP}\tMerge commit 'FETCH_HEAD' into night-shift/pr-994\n`);
     }
     if (cmd === 'log') return ok(`${HEAD}\x1ffix: make chai 6.3.0 work (night-shift attempt 1)\x1fLoad chai with a dynamic import.\n\x1e`);
-    if (cmd === 'diff' && args.includes('--name-only')) return ok('');
+    if (cmd === 'diff' && args.includes('--name-only')) return ok(breaking ? '.github/workflows/node.js.yml\n' : '');
     if (cmd === 'diff') return ok(diff);
+    if (cmd === 'show' && args[1].includes('.github/workflows/')) {
+      return ok(args[1].startsWith('origin/') ? 'node-version: [12.x, 14.x, 16.x, 17.x]\n' : 'node-version: [18.x, 20.x]\n');
+    }
     if (cmd === 'show') return ok(pkg({ chai: '^6.3.0' }));
     return ok();
   }
@@ -148,27 +155,42 @@ const notFound = { status: 404, body: { errors: [{ msg: "Component 'Aryan7098_pa
 const gateStatus = (status, conditions = []) => ({ body: { projectStatus: { status, conditions } } });
 const prList = [{ number: 13, node_id: 'PR_kw13', draft: true, html_url: `https://github.com/${target.fork}/pull/13`, labels: [{ name: 'night-shift' }] }];
 const state = {
-  originalCi: { logExcerpt: "Error [ERR_REQUIRE_ESM]: require() of ES Module .../chai/index.js\n##[error]Process completed with exit code 1." },
-  totalCostUsd: 0.61,
+  history: [
+    { at: 't1', sha: 'a1', class: 'flaky-infra', keyLine: 'Cache service responded with 400' },
+    { at: 't2', sha: 'b2', class: 'code-break', keyLine: 'TypeError: _a.forEach is not a function' },
+    { at: 't3', sha: 'b2', class: 'code-break', keyLine: 'flat mode: AssertError: expected buildFlatBarrel to be called twice' },
+    { at: 't4', sha: 'b2', class: 'code-break', keyLine: 'flat mode: AssertError: expected buildFlatBarrel to be called twice' },
+    { at: 't5', sha: HEAD, class: 'passing', keyLine: '' },
+  ],
+  attempts: [
+    { attempt: 1, status: 'gave-up', sha: null, costUsd: 0.24, summary: 'x' },
+    { attempt: 2, status: 'pushed', sha: 'b2', costUsd: 0.21, summary: 'y' },
+    { attempt: 3, status: 'pushed', sha: HEAD, costUsd: 0.32, summary: 'z' },
+  ],
 };
+const stateDir = mkdtempSync(path.join(os.tmpdir(), 'night-crew-gate-'));
+after(() => rmSync(stateDir, { recursive: true, force: true }));
+let stateFiles = 0;
 const greenCi = { conclusion: 'success', failedJobs: [], logExcerpt: '', runIds: [555], headSha: HEAD };
 
-function setup(sonarRoutes, { comments = [], diff } = {}) {
+function setup(sonarRoutes, { comments = [], diff, breaking } = {}) {
   const stub = stubFetch({
     [`${FORK}/pulls?state=open&head=${encodeURIComponent('Aryan7098:night-shift/pr-994')}`]: { body: prList },
+    [`${FORK}/pulls/13`]: { body: {} },
     '/graphql': { body: { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } } },
     [`${FORK}/issues/13/labels`]: { body: [] },
     [`${FORK}/issues/13/comments?per_page=100`]: { body: comments },
     [`${FORK}/issues/13/comments`]: { status: 201, body: { id: 1 } },
     ...sonarRoutes,
   });
-  const fakeGit = stubGit({ diff });
+  const fakeGit = stubGit({ diff, breaking });
   let t = 0;
   const waits = [];
   const logs = [];
   const options = {
     target,
     state,
+    statePath: path.join(stateDir, `state-${++stateFiles}.json`),
     cloneDir: 'clone',
     gh: createGitHub({ token: 'gh-test', fetch: stub.fetch, logger: () => {} }),
     sonar: createSonar({ token: 'sonar-test', fetch: stub.fetch }),
@@ -182,7 +204,8 @@ function setup(sonarRoutes, { comments = [], diff } = {}) {
   };
   const posted = () => stub.calls.filter((c) => c.method === 'POST').map((c) => [c.key, JSON.parse(c.body)]);
   const comments_ = () => posted().filter(([key]) => key.endsWith('/comments')).map(([, body]) => body.body);
-  return { options, calls: stub.calls, posted, comments: comments_, waits, logs, elapsedMin: () => t / 60_000 };
+  const patched = () => stub.calls.filter((c) => c.method === 'PATCH').map((c) => [c.key, JSON.parse(c.body).body]);
+  return { options, calls: stub.calls, posted, patched, comments: comments_, waits, logs, elapsedMin: () => t / 60_000 };
 }
 
 describe('gate', () => {
@@ -199,11 +222,16 @@ describe('gate', () => {
     assert.deepEqual(s.posted()[1][1], { labels: [READY_LABEL] });
     const [comment] = s.comments();
     assert.match(comment, /^\*\*Night shift gate: ready for review\*\*/);
-    assert.match(comment, /\*\*Before:\*\* Error \[ERR_REQUIRE_ESM\]/);
+    assert.ok(
+      comment.includes('**Before:**\n- Cache service responded with 400\n- flat mode: AssertError: expected buildFlatBarrel to be called twice\n'),
+      comment,
+    );
+    assert.doesNotMatch(comment, /_a\.forEach/, 'a re-triage of the same commit replaces the earlier reading');
     assert.match(comment, /`f1f1f1f` Load chai with a dynamic import\./);
     assert.match(comment, /\*\*CI:\*\* all checks passed on `f1f1f1f` \(workflow runs 555\)/);
     assert.match(comment, /quality gate OK, 1 conditions met/);
-    assert.match(comment, /\*\*Tirion cost:\*\* \$0\.61/);
+    assert.match(comment, /\*\*Tirion cost:\*\* \$0\.77 over 3 attempts$/m);
+    assert.deepEqual(s.patched(), [], 'the PR body already matches the branch');
     assert.match(comment, /<!-- night-shift-gate passed f1f1f1f1/);
   });
 
@@ -249,17 +277,44 @@ describe('gate', () => {
   });
 
   it('needsHuman: everything passes, but it stays a draft with the reason', async () => {
-    const s = setup({ [QG]: gateStatus('OK') });
-    const result = await gate(job, greenCi, {
-      ...s.options,
-      state: { ...state, needsHuman: 'drops Node 12, 14, 16, 17', needsHumanReason: 'CI matrix no longer tests Node 12, 14, 16, 17' },
-    });
+    // needsHuman comes from the branch vs the default branch, not from what state said.
+    const s = setup({ [QG]: gateStatus('OK') }, { breaking: true });
+    const result = await gate(job, greenCi, s.options);
     assert.equal(result.status, 'needs-human');
     assert.deepEqual(result.reasons, ['drops Node 12, 14, 16, 17: CI matrix no longer tests Node 12, 14, 16, 17']);
     assert.deepEqual(s.posted().map(([key]) => key), [`${FORK}/issues/13/comments`], 'no ready, no label');
     const [comment] = s.comments();
     assert.match(comment, /^\*\*Night shift gate: needs a human, this change drops Node 12, 14, 16, 17\.\*\* CI matrix no longer tests/);
     assert.match(comment, /\*\*What Tirion changed:\*\*/);
+    const [[key, body]] = s.patched();
+    assert.equal(key, `${FORK}/pulls/13`);
+    assert.match(body, /^\*\*Needs a human: drops Node 12, 14, 16, 17\.\*\*/, 'the PR body gets the line too');
+  });
+
+  it('refreshes the base PR body from the fix commits, even when CI is red', async () => {
+    const baseRoutes = {
+      [`${FORK}/pulls?state=open&head=${encodeURIComponent('Aryan7098:night-shift/base')}`]: {
+        body: [{ ...prList[0], number: 1, body: 'An empty commit on top of `master`, so this fork\'s CI shows whether the base is healthy.' }],
+      },
+      [`${FORK}/pulls/1`]: { body: {} },
+      [`${FORK}/issues/1/comments?per_page=100`]: { body: [] },
+      [`${FORK}/issues/1/comments`]: { status: 201, body: { id: 2 } },
+    };
+    const s = setup(baseRoutes);
+    const baseJob = { id: 'passport-saml#base', repo: 'passport-saml', base: true };
+    const result = await gate(baseJob, { conclusion: 'failure', logExcerpt: '##[error]x', headSha: HEAD }, s.options);
+    assert.equal(result.status, 'ci-failed');
+    assert.deepEqual(s.patched(), [[`${FORK}/pulls/1`, baseFixBody('master', [{ sha: HEAD, summary: 'Load chai with a dynamic import.' }])]]);
+    assert.doesNotMatch(s.patched()[0][1], /An empty commit/);
+  });
+
+  it('beforeKeyLines and costLine', () => {
+    assert.deepEqual(beforeKeyLines(state.history), ['Cache service responded with 400', 'flat mode: AssertError: expected buildFlatBarrel to be called twice']);
+    assert.deepEqual(beforeKeyLines([]), []);
+    assert.equal(costLine(state.attempts), '$0.77 over 3 attempts');
+    assert.equal(costLine([{ costUsd: 0.5 }, { costUsd: null }]), '$0.50 over 2 attempts (partly unknown)');
+    assert.equal(costLine([{ costUsd: null }]), 'unknown over 1 attempt');
+    assert.equal(costLine([]), 'none (no Tirion attempts recorded)');
   });
 
   it('a diff-policy rejection comments the reasons and never asks SonarQube', async () => {

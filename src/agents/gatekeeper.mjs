@@ -25,7 +25,7 @@ import { noCrossRefs } from '../refs.mjs';
 import { createSonar, formatCondition, formatIssue, toIssue } from '../sonar.mjs';
 import { readJson, writeJsonAtomic } from '../state.mjs';
 import { waitForCi } from './ciwatch.mjs';
-import { checkBreaking, fixCommits, loadJob } from './fixer.mjs';
+import { fixCommits, loadJob, syncPrBody } from './fixer.mjs';
 import { BASE_BRANCH, clone, upgradeBranch, workDir } from './prep.mjs';
 import { findTarget } from './scout.mjs';
 import { keyLine } from './triage.mjs';
@@ -333,20 +333,49 @@ async function markReady({ gh, logger }, target, pr, label) {
 // ---------------------------------------------------------------------------
 // Comments
 
-const money = (usd) => (typeof usd === 'number' ? `$${usd.toFixed(2)}` : 'unknown');
 const bullets = (lines) => lines.map((line) => `- ${line}`);
 
+/**
+ * What was wrong before, from the job's triage history: the first non-passing
+ * key line and every later distinct one, in order. A re-triage of the same
+ * commit replaces the earlier reading of it.
+ */
+export function beforeKeyLines(history = []) {
+  const bySha = new Map();
+  history.forEach((entry, i) => bySha.set(entry.sha ?? `#${i}`, entry));
+  const lines = [];
+  for (const entry of bySha.values()) {
+    if (entry.class === 'passing' || !entry.keyLine || lines.includes(entry.keyLine)) continue;
+    lines.push(entry.keyLine);
+  }
+  return lines;
+}
+
+/** "$0.77 over 3 attempts", "(partly unknown)" when some costs are missing. */
+export function costLine(attempts = []) {
+  if (attempts.length === 0) return 'none (no Tirion attempts recorded)';
+  const known = attempts.filter((a) => typeof a.costUsd === 'number');
+  const count = `${attempts.length} attempt${attempts.length === 1 ? '' : 's'}`;
+  if (known.length === 0) return `unknown over ${count}`;
+  const sum = known.reduce((total, a) => total + a.costUsd, 0);
+  return `$${sum.toFixed(2)} over ${count}${known.length < attempts.length ? ' (partly unknown)' : ''}`;
+}
+
+function beforeLines(state) {
+  const lines = beforeKeyLines(state.history);
+  if (lines.length === 0) lines.push(keyLine(state.originalCi?.logExcerpt ?? '') || state.keyLine || 'unknown');
+  return lines.length === 1 ? [`**Before:** ${lines[0]}`] : ['**Before:**', ...bullets(lines)];
+}
+
 function summaryLines({ state, fixes, policy, head, ci, sonar }) {
-  const before = keyLine(state.originalCi?.logExcerpt ?? '') || state.keyLine || 'unknown';
   const changed =
     fixes.length > 0
       ? fixes.map(({ sha, summary }) => `\`${short(sha)}\` ${summary}`)
       : ['no Tirion commits: the branch passed as prepared'];
   const runs = (ci?.runIds ?? []).length > 0 ? ` (workflow runs ${ci.runIds.join(', ')})` : '';
   const conditions = sonar.conditions?.length ? `, ${sonar.conditions.length} conditions met` : '';
-  const cost = state.totalCostUsd ?? state.lastFix?.costUsd;
   return [
-    `**Before:** ${before}`,
+    ...beforeLines(state),
     '',
     '**What Tirion changed:**',
     ...bullets(changed),
@@ -354,7 +383,7 @@ function summaryLines({ state, fixes, policy, head, ci, sonar }) {
     '',
     `**CI:** all checks passed on \`${short(head)}\`${runs}.`,
     `**SonarQube Cloud:** quality gate OK${conditions}.`,
-    `**Tirion cost:** ${money(cost)}`,
+    `**Tirion cost:** ${costLine(state.attempts)}`,
   ];
 }
 
@@ -392,7 +421,8 @@ export async function gate(job, ci, options = {}) {
   const base = isBase(job);
   const branch = base ? BASE_BRANCH : upgradeBranch(job.upstreamPr);
   const label = `${target.name}#${base ? 'base' : job.upstreamPr}`;
-  const state = options.state ?? (await loadJob(target, base ? 'base' : String(job.upstreamPr)).then(({ statePath }) => readJson(statePath, {})));
+  const statePath = options.statePath ?? (await loadJob(target, base ? 'base' : String(job.upstreamPr))).statePath;
+  const state = options.state ?? (await readJson(statePath, {}));
 
   const dir = await cloneFor(target, ctx, options);
   const defaultRef = `origin/${target.defaultBranch}`;
@@ -404,6 +434,9 @@ export async function gate(job, ci, options = {}) {
     ctx.logger('gate', `${label}: no open PR for ${branch}, waiting`);
     return result('waiting', [`no open PR for ${branch} on ${target.fork}`]);
   }
+
+  // The PR body follows the branch (fix commits, needs-human line), whatever the outcome.
+  const breaking = await syncPrBody(ctx, { target, job, dir, head, statePath, label });
 
   // 1. Diff policy: only what the Fixer changed on top of Prep's commit.
   const tip = await prepTip(ctx.git, dir, defaultRef, head);
@@ -466,10 +499,9 @@ export async function gate(job, ci, options = {}) {
     return result('gate-failed', reasons, { issues });
   }
 
-  // 4/5. Everything passed. needsHuman: recomputed against the default branch, else from state.
-  const breaking = await checkBreaking(ctx.git, dir, defaultRef, head);
-  const needsHuman = breaking?.needsHuman ?? state.needsHuman ?? null;
-  const needsHumanReason = breaking?.reason ?? state.needsHumanReason ?? '';
+  // 4/5. Everything passed. needsHuman: recomputed against the default branch (syncPrBody).
+  const needsHuman = breaking?.needsHuman ?? null;
+  const needsHumanReason = breaking?.reason ?? '';
   const fixes = await fixCommits(ctx.git, dir, tip, head);
   const summary = summaryLines({ state, fixes, policy, head, ci, sonar });
 
@@ -508,7 +540,7 @@ export async function runGate(target, what, options = {}) {
   const branch = isBase(job) ? BASE_BRANCH : upgradeBranch(job.upstreamPr);
   const headSha = await revParse(ctx.git, dir, `origin/${branch}`);
   const ci = { ...(await waitForCi(target.fork, headSha, { gh: ctx.gh, logger: ctx.logger, ...options.wait })), headSha };
-  const result = await gate(job, ci, { ...options, ...ctx, target, state, cloneDir: dir });
+  const result = await gate(job, ci, { ...options, ...ctx, target, state, statePath, cloneDir: dir });
   const latest = await readJson(statePath, {});
   await writeJsonAtomic(statePath, {
     ...latest,

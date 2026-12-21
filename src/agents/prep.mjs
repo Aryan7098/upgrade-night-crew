@@ -241,16 +241,24 @@ export async function watchAndTriage(fork, sha, baseCi, options = {}) {
   return { ...result, ci, rerun };
 }
 
+/**
+ * Write a newer triage result into a job's state file: `fields` replace the
+ * current ones, the result is appended to `history`, and everything else the
+ * Fixer or Gatekeeper wrote (attempts, needsHuman, fixAttempts) is kept.
+ */
+export async function saveTriage(file, result, sha, fields) {
+  const prev = await readJson(file, {});
+  const entry = { at: new Date().toISOString(), sha, class: result.class, keyLine: result.keyLine ?? '' };
+  await writeJsonAtomic(file, { ...prev, ...fields, history: [...(prev.history ?? []), entry] });
+}
+
 async function runBase(target, ctx) {
   const base = await checkBase(target, ctx);
   const result = await watchAndTriage(target.fork, base.headSha, null, ctx);
   // Still red after the flaky re-run: the base itself needs a fix.
   const needsFix = result.ci.conclusion === 'failure';
   const cls = needsFix ? 'base-broken' : result.class;
-  // Keep what the Fixer wrote (needsHuman, fixAttempts, originalCi).
-  const file = baseStatePath(target.name);
-  await writeJsonAtomic(file, {
-    ...(await readJson(file, {})),
+  await saveTriage(baseStatePath(target.name), result, base.headSha, {
     name: target.name,
     checkedAt: new Date().toISOString(),
     headSha: base.headSha,
@@ -275,10 +283,8 @@ async function runUpgrade(target, upstreamPr, ctx) {
   const prep = await prepUpgrade(job, baseRefFor(target, baseState), { ...ctx, target });
   if (prep.status !== 'ready') return { class: prep.status, keyLine: prep.reason, branch: prep.branch };
   const result = await watchAndTriage(target.fork, prep.headSha, baseState?.ci ?? null, ctx);
-  // The Fixer reads its CI excerpt from here; keep what it already wrote (needsHuman, attempts).
-  const file = upgradeStatePath(target.name, upstreamPr);
-  await writeJsonAtomic(file, {
-    ...(await readJson(file, {})),
+  // The Fixer reads its CI excerpt from here.
+  await saveTriage(upgradeStatePath(target.name, upstreamPr), result, prep.headSha, {
     name: target.name,
     upstreamPr,
     jobId: job.id,
