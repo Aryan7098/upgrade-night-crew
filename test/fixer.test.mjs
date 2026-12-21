@@ -15,6 +15,8 @@ import {
   FixerConfigError,
   costFrom,
   interpretRun,
+  permissionLines,
+  TIRION_ALLOWED_TOOLS,
   NO_SHELL_RULE,
   nodeVersionsInWorkflow,
   parseReply,
@@ -147,11 +149,23 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.equal(record.hasGithubToken, false);
     assert.equal(record.hasSonarToken, false);
     const wt = path.join(workRoot, 'wt', 'passport-saml-994');
-    for (const flag of ['--format', 'result-json', '--prompt-permission-mode', 'fail-on-ask', '--allow-network=deny']) {
+    for (const flag of ['--format', 'result-json', '--allow-network=deny']) {
       assert.ok(record.args.includes(flag), flag);
     }
+    assert.equal(record.args[record.args.indexOf('--prompt-permission-mode') + 1], 'allow-and-record');
+    assert.ok(!record.args.includes('fail-on-ask') && !record.args.includes('--deny-tool'));
+    const allowed = record.args.flatMap((arg, i) => (arg === '--allow-tool' ? [record.args[i + 1]] : []));
+    assert.deepEqual(allowed, [...TIRION_ALLOWED_TOOLS]);
+    assert.ok(allowed.includes('apply_patch') && !allowed.includes('shell'));
+    assert.deepEqual(
+      logs.filter((line) => line.startsWith('tirion ')),
+      [
+        'tirion passport-saml#994 attempt 1: permission: read_slice, allowed and recorded: src/index.js',
+        'tirion passport-saml#994 attempt 1: permission: apply_patch, allowed and recorded: Edit src/index.js',
+      ],
+      'every permission line reaches the night log',
+    );
     assert.ok(!record.args.includes('--output-schema'), 'the Claude plan provider has no --output-schema');
-    assert.equal(record.args[record.args.indexOf('--deny-tool') + 1], 'shell', 'Tirion gets no shell');
     assert.match(prompt0(), new RegExp(NO_SHELL_RULE.replaceAll('.', '\\.')));
     assert.ok(!existsSync(path.join(workRoot, 'fixer', 'output-schema.json')));
     assert.equal(record.args[record.args.indexOf('-C') + 1], wt);
@@ -270,6 +284,7 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.equal(result.status, 'config-error');
     assert.match(result.reason, /permission: shell, denied under fail-on-ask: Using Git needs your approval/);
     assert.ok(logs.some((line) => line.includes('CONFIG ERROR') && line.includes('permission: shell')), logs.join('\n'));
+    assert.ok(logs.some((line) => line.startsWith('tirion ') && line.includes('permission: shell, denied')), 'a refused permission is logged too');
     assert.equal(originLog('%H'), head, 'nothing was pushed');
   });
 
@@ -331,6 +346,18 @@ describe('fixer pieces', () => {
     assert.equal(interpretRun({ exitCode: 1, stdout: json({ final_text: cli }) }).status, 'config-error');
     assert.equal(interpretRun({ exitCode: 1, stdout: '', stderr: 'spawn tirion ENOENT' }).status, 'config-error');
     assert.equal(interpretRun({ exitCode: 1, stdout: json({ final_text: 'ENOENT in the test log' }) }).status, 'gave-up');
+  });
+
+  it('permissionLines collects every permission line, and a denial under any mode is config-error', () => {
+    assert.deepEqual(permissionLines('x\npermission: apply_patch, allowed and recorded: Edit a\n', '  permission: grep, allowed\n'), [
+      'permission: apply_patch, allowed and recorded: Edit a',
+      'permission: grep, allowed',
+    ]);
+    const denied = interpretRun({ exitCode: 1, stdout: '', stderr: 'permission: webfetch, denied: network is off\n' });
+    assert.equal(denied.status, 'config-error');
+    assert.match(denied.reason, /permission: webfetch, denied/);
+    const allowed = interpretRun({ exitCode: 1, stdout: JSON.stringify({ final_text: 'gave up' }), stderr: 'permission: apply_patch, allowed and recorded: x\n' });
+    assert.equal(allowed.status, 'gave-up', 'an allowed permission is not a config error');
   });
 
   it('costFrom: usage first, then the "tirion: ... $N.NN, session" line', () => {

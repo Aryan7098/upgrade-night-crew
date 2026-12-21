@@ -57,6 +57,8 @@ const print = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 if (mode === 'fix') {
   edit('src/index.js', (text) => text.replace("require('chai')", "await import('chai')"));
+  process.stderr.write('permission: read_slice, allowed and recorded: src/index.js\n');
+  process.stderr.write('permission: apply_patch, allowed and recorded: Edit src/index.js\n');
   print(result({ changed: true, summary: 'Load chai with a dynamic import: chai 6 is ESM-only.' }));
 } else if (mode === 'drop-node') {
   edit('.github/workflows/test.yml', (text) => text.replace('[18, 20, 22]', '[20, 22]'));

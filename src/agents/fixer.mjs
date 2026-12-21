@@ -66,8 +66,47 @@ const FALLBACK_SUMMARY_CHARS = 300;
 const JSON_BLOCK = /```json[^\S\n]*\r?\n([\s\S]*?)```/gi;
 const CONFIDENCE = new Set(['low', 'medium', 'high']);
 const CLI_ERROR_LINE = /^error: cli:.*$/m;
-// fail-on-ask ended the run because Tirion asked for a permission: our setup, not Tirion giving up.
-const PERMISSION_LINE = /^.*(?:permission: \S+?,? denied under fail-on-ask|non-interactive prompt requested permission).*$/im;
+// A permission Tirion was refused (any mode) ended the run: our setup, not Tirion giving up.
+const PERMISSION_LINE = /^.*(?:permission: \S+?,? denied\b|non-interactive prompt requested permission).*$/im;
+// Every "permission: ..." line Tirion prints goes into the night log.
+const PERMISSION_RECORD = /^\s*permission:.*$/gm;
+
+/**
+ * The only tools Tirion may use in the Fixer (repeated --allow-tool): read,
+ * search, edit and code-graph tools. No shell, no network, no delegation; the
+ * Fixer does all git. With --prompt-permission-mode allow-and-record, each
+ * allowed use is printed as a "permission:" line, which the Fixer logs.
+ */
+export const TIRION_ALLOWED_TOOLS = Object.freeze([
+  'list_dir',
+  'tree_view',
+  'read_slice',
+  'diff_context',
+  'json_inspect',
+  'resolve_edit_failure',
+  'grep',
+  'glob',
+  'apply_patch',
+  'write_file',
+  'repo_map',
+  'code_body_search',
+  'decl_search',
+  'definition_search',
+  'reference_search',
+  'symbol_overview',
+  'symbol_outline',
+  'caller_trace',
+  'callee_trace',
+  'symbol_at',
+  'load_tool_schema',
+  'invoke_deferred_tool',
+  'read_tool_output',
+]);
+
+/** Every "permission: ..." line in Tirion's output, stderr first, trimmed. */
+export function permissionLines(stderr, stdout) {
+  return [String(stderr ?? ''), String(stdout ?? '')].flatMap((text) => (text.match(PERMISSION_RECORD) ?? []).map((line) => line.trim()));
+}
 // "tirion: ... $0.19, session ...": the summary line, when result-json has no cost.
 const COST_LINE = /^tirion:.*?\$(\d+(?:\.\d+)?),\s*session/m;
 export const NO_SHELL_RULE = 'You have no shell. Do not try to run git, npm or tests; only read and edit files. CI will test your change.';
@@ -391,7 +430,7 @@ export function replyProse(finalText) {
 
 /**
  * Why a run is a configuration problem (bad CLI usage, no tirion binary, a
- * permission ask that fail-on-ask refused), or null.
+ * permission Tirion was refused), or null.
  */
 function configError({ exitCode, result, finalText, stderr }) {
   if (exitCode === 0) return null;
@@ -461,12 +500,10 @@ export async function runTirion({ worktree, task, promptFile, tirion = {}, timeo
       '--format',
       'result-json',
       '--prompt-permission-mode',
-      'fail-on-ask',
+      'allow-and-record',
       '--allow-network=deny',
-      // The `shell` tool runs git and every other command (permissions Bash and
-      // NetCommand). Tirion only reads and edits files; the Fixer does all git.
-      '--deny-tool',
-      'shell',
+      // An allowlist: no `shell` (git and every other command), no delegation.
+      ...TIRION_ALLOWED_TOOLS.flatMap((tool) => ['--allow-tool', tool]),
     ],
     timeoutMs,
     description: 'Edits one upgrade branch in a throwaway worktree; CI tests the result.',
@@ -556,6 +593,8 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
     const files = writeRunFiles(ctx.workRoot, slug, attempt, task);
     ctx.logger('fixer', `${label}: handing ${base ? 'the base CI' : 'the upgrade'} to Tirion`);
     const run = await runTirion({ worktree: wt, task, ...files, tirion: options.tirion, timeoutMin: options.timeoutMin, runner: options.runner });
+    // On record: every permission Tirion used (or was refused).
+    for (const line of permissionLines(run.stderr, run.stdout)) ctx.logger('tirion', `${label}: ${line}`);
     const outcome = interpretRun(run);
     costUsd = outcome.costUsd;
     if (outcome.status === 'config-error') {
