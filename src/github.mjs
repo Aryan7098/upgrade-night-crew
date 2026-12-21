@@ -34,8 +34,10 @@ export class GitHubError extends Error {
 export function nextLink(header) {
   if (!header) return null;
   for (const part of header.split(',')) {
-    const match = /<([^>]*)>\s*;\s*rel="next"/.exec(part);
-    if (match) return match[1];
+    if (!part.includes('rel="next"')) continue;
+    const start = part.indexOf('<');
+    const end = part.indexOf('>', start + 1);
+    if (start !== -1 && end > start + 1 && part.slice(end + 1).trimStart().startsWith(';')) return part.slice(start + 1, end);
   }
   return null;
 }

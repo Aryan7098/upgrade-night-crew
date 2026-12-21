@@ -54,7 +54,11 @@ export function parseTitle(title) {
     return { kind: 'single', packages: [{ name, from, to: trimDot(to) }], directory };
   }
 
-  const names = rest.split(/,\s*|\s+and\s+/).map((name) => name.trim());
+  const names = rest
+    .split(',')
+    .flatMap((part) => part.trim().split(/\s+and\s+/))
+    .map((name) => name.trim())
+    .filter(Boolean);
   if (names.length < 2 || !names.every((name) => NAME.test(name))) return null;
   return { kind: 'multi', packages: names.map((name) => ({ name, from: null, to: null })), directory };
 }

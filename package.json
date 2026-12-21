@@ -9,7 +9,8 @@
   },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
-    "night": "node src/night.mjs"
+    "night": "node src/night.mjs",
+    "review": "node src/review.mjs"
   },
   "license": "MIT",
   "dependencies": {

@@ -33,12 +33,30 @@ function capBytes(lines) {
   const text = lines.slice(start).join('\n');
   if (byteLength(text) <= EXCERPT_MAX_BYTES) return text;
   // One huge line: keep its end, dropping a multi-byte character cut in half.
-  return Buffer.from(text, 'utf8').subarray(-EXCERPT_MAX_BYTES).toString('utf8').replace(/^\uFFFD+/, '');
+  let cut = Buffer.from(text, 'utf8').subarray(-EXCERPT_MAX_BYTES).toString('utf8');
+  let lead = 0;
+  while (lead < cut.length && cut.charCodeAt(lead) === 0xfffd) lead++;
+  return cut.slice(lead);
 }
 
 // git clone/fetch progress: noise that would crowd the error out of the excerpt.
-const GIT_PROGRESS =
-  /^(?:remote: .*\d+%|(?:remote: )?(?:Receiving objects|Resolving deltas|Counting objects|Compressing objects|Enumerating objects|Unpacking objects|Updating files):)/;
+const GIT_PROGRESS_PREFIXES = [
+  'Receiving objects:',
+  'Resolving deltas:',
+  'Counting objects:',
+  'Compressing objects:',
+  'Enumerating objects:',
+  'Unpacking objects:',
+  'Updating files:',
+];
+function isGitProgress(line) {
+  let text = String(line).trimStart();
+  if (text.startsWith('remote: ')) {
+    text = text.slice('remote: '.length).trimStart();
+    if (text.includes('%')) return true;
+  }
+  return GIT_PROGRESS_PREFIXES.some((prefix) => text.startsWith(prefix));
+}
 
 /** Collapse runs of identical lines into one line marked "[repeated N times]". */
 export function collapseRepeats(lines) {
@@ -66,7 +84,7 @@ export function excerptFromLog(text) {
   const raw = stripVTControlCharacters(String(text ?? '').replace(/^\uFEFF/, ''))
     .split(/\r?\n/)
     .map((line) => line.replace(TIMESTAMP, ''));
-  const lines = collapseRepeats(raw.filter((line) => !GIT_PROGRESS.test(line.trimStart())));
+  const lines = collapseRepeats(raw.filter((line) => !isGitProgress(line)));
   while (lines.length > 0 && lines.at(-1).trim() === '') lines.pop();
   const tests = testExcerpt(lines, EXCERPT_MAX_BYTES);
   if (tests !== null) return capBytes(tests.split('\n'));

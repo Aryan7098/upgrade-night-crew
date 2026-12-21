@@ -30,6 +30,7 @@ import {
 import { BASE_BRANCH, baseStatePath, upgradeStatePath } from '../src/agents/prep.mjs';
 import { createGit, gitEnv } from '../src/git.mjs';
 import { createGitHub } from '../src/github.mjs';
+import { openMemory, rememberFix, rememberLesson } from '../src/memory.mjs';
 import { queuePath, readJson, writeJsonAtomic } from '../src/state.mjs';
 import { stubFetch } from './fixtures/stub-fetch.mjs';
 
@@ -363,6 +364,23 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.equal(result.status, 'pushed');
     assert.equal(result.costUsd, 0.19);
     assert.ok(logs.some((line) => line.endsWith('$0.19')), logs.join('\n'));
+  });
+
+  it('gives Tirion the crew memory: repo lessons first, then package hints from other repos', async () => {
+    const store = openMemory();
+    const quiet = () => {};
+    await rememberLesson({ repo: 'passport-saml', pr: 3, comment: 'Keep CommonJS consumers working: use dynamic import().', commentId: 501, night: '2026-12-21', store, logger: quiet });
+    await rememberFix({ repo: 'barrelsby', packages: [{ name: 'chai', from: '4.5.0', to: '6.3.0' }], summary: 'await import in src/index.js', filesChanged: ['src/index.js'], prUrl: 'https://example.test/pull/9', head: 'abc1234', night: '2026-12-21', store, logger: quiet });
+    const { opts } = options('fix');
+    const result = await fix(job, ci, 16, [], opts);
+    const prompt = await fs.readFile(path.join(workRoot, 'fixer', 'passport-saml-994-attempt-16.md'), 'utf8');
+    assert.match(prompt, /Past fixes and reviewer feedback to follow:/);
+    const lessonAt = prompt.indexOf('Keep CommonJS consumers working');
+    const hintAt = prompt.indexOf('Proven fix in barrelsby for chai 4.5.0 → 6.3.0: await import in src/index.js');
+    assert.ok(lessonAt > 0 && hintAt > lessonAt, 'repo lesson comes before the cross-repo package hint');
+    assert.ok(logs.some((line) => line.includes('memory gave 2 past fixes/lessons for passport-saml')), logs.join('\n'));
+    assert.ok(logs.some((line) => line.includes('memory hint: Keep CommonJS consumers working')));
+    assert.ok(['pushed', 'gave-up'].includes(result.status), result.status);
   });
 
   it('runAttempt: a permission ask throws, is not counted and writes nothing to state', async () => {

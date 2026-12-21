@@ -87,7 +87,7 @@ export function realOps(targets) {
       }
     },
     fix: (job) => runAttempt(targetOf(job), isBase(job) ? 'base' : String(job.upstreamPr), { gh, git }),
-    gate: (job, ci) => gate(job, ci, { target: targetOf(job), gh, git, statePath: jobStatePath(job) }),
+    gate: (job, ci) => gate(job, ci, { target: targetOf(job), gh, git, statePath: jobStatePath(job), memory: true }),
   };
 }
 
@@ -159,7 +159,7 @@ export async function runNight(options = {}) {
       logger('night', `CONFIG ERROR on ${job.id}, stopping the night (exit ${EXIT_CONFIG_ERROR}): ${outcome.reason}`);
       return 'stop';
     }
-    const entry = { id: job.id, status: outcome.status, reason: outcome.reason, ...(outcome.prUrl ? { prUrl: outcome.prUrl } : {}) };
+    const entry = { id: job.id, status: outcome.status, reason: outcome.reason, night: meta.night, ...(outcome.prUrl ? { prUrl: outcome.prUrl } : {}) };
     await appendLedger(entry);
     done.set(job.id, entry);
     await clearCheckpoint();
@@ -284,7 +284,7 @@ export async function runNight(options = {}) {
 
   // 5. Morning.
   const ledger = await readLedger();
-  await (options.reporter ?? report)({ night: meta.night, ledger, logger });
+  await (options.reporter ?? report)({ night: meta.night, date: localDate(new Date(now())), ledger, logger, endedAt: now() });
   logger('night', 'shift ended');
   return 0;
 }

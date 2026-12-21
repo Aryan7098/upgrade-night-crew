@@ -50,7 +50,9 @@ export function gitEnv(token, base = process.env) {
 /** Run the real git binary. Resolves {code, stdout, stderr}. */
 export function execGit(args, { cwd, env }) {
   return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd, env, maxBuffer: MAX_BUFFER, windowsHide: true }, (err, stdout, stderr) => {
+    // git comes from the user's PATH on purpose: the CLI is cross-platform and
+    // should use the git the user already has.
+    execFile('git', args, { cwd, env, maxBuffer: MAX_BUFFER, windowsHide: true }, (err, stdout, stderr) => { // NOSONAR
       if (err && typeof err.code !== 'number') {
         reject(err); // git could not start at all
       } else {

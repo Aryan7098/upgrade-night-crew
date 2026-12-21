@@ -9,7 +9,13 @@ const GITHUB_URL = String.raw`https?:\/\/(?:www\.)?github\.com\/[^\s<>()\x60]+`;
 const ISSUE_REF = String.raw`(?<![\w/.-])(?:[A-Za-z0-9][\w.-]*\/[\w.-]+)?#\d+\b`;
 const GH_REF = String.raw`\bGH-\d+\b`;
 const REFERENCE = new RegExp(`(${CODE_SPAN})|${GITHUB_URL}|${ISSUE_REF}|${GH_REF}`, 'gi');
-const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const TRAILING_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?']);
+
+function trailingPunctuation(text) {
+  let end = text.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(text[end - 1])) end--;
+  return text.slice(end);
+}
 
 /** An upstream PR as code, e.g. `bencoveney/barrelsby#727`. */
 export function upstreamRef(upstream, number) {
@@ -23,7 +29,7 @@ export function upstreamRef(upstream, number) {
 export function noCrossRefs(text) {
   return String(text ?? '').replace(REFERENCE, (match, codeSpan) => {
     if (codeSpan) return codeSpan;
-    const trailing = TRAILING_PUNCTUATION.exec(match)?.[0] ?? '';
+    const trailing = trailingPunctuation(match);
     return `\`${match.slice(0, match.length - trailing.length)}\`${trailing}`;
   });
 }

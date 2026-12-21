@@ -21,6 +21,7 @@ import { loadEnv } from '../env.mjs';
 import { createGit } from '../git.mjs';
 import { createGitHub } from '../github.mjs';
 import { log } from '../log.mjs';
+import { rememberFix } from '../memory.mjs';
 import { noCrossRefs } from '../refs.mjs';
 import { createSonar, formatCondition, formatIssue, toIssue } from '../sonar.mjs';
 import { readJson, writeJsonAtomic } from '../state.mjs';
@@ -79,7 +80,7 @@ export function parseDiff(text) {
   return files;
 }
 
-const TEST_FILE = /(?:^|\/)(?:tests?|spec|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST_FILE = /(?:(?:^|\/)(?:tests?|spec|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$)/;
 const ALLOWED_DIR = /^(?:src|lib|tests?|spec|__tests__|\.github\/workflows)\//;
 const LOCKFILE = /^(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/;
 const CONFIG_FILE =
@@ -532,6 +533,22 @@ export async function gate(job, ci, options = {}) {
   await markReady(ctx, target, pr, label);
   await commentOnce(ctx, target, pr, 'passed', head, [`**Night shift gate: ready for review** (\`${short(head)}\`)`, '', ...summary].join('\n'), label, depends);
   ctx.logger('gate', `${label}: passed, PR ${pr.number} is ready for review`);
+  if (options.memory) {
+    try {
+      await rememberFix({
+        repo: target.name,
+        packages: job.packages ?? [],
+        summary: fixes.map((f) => f.summary).join('; ') || 'no code change needed',
+        filesChanged: policy.files,
+        prUrl: pr.html_url ?? null,
+        head,
+        store: options.memory === true ? undefined : options.memory.store,
+        logger: ctx.logger,
+      });
+    } catch (err) {
+      ctx.logger('memory', `${label}: could not store the fix hint (${err.message}), going on`);
+    }
+  }
   return result('passed');
 }
 
@@ -553,7 +570,7 @@ export async function runGate(target, what, options = {}) {
   const branch = isBase(job) ? BASE_BRANCH : upgradeBranch(job.upstreamPr);
   const headSha = await revParse(ctx.git, dir, `origin/${branch}`);
   const ci = { ...(await waitForCi(target.fork, headSha, { gh: ctx.gh, logger: ctx.logger, ...options.wait })), headSha };
-  const result = await gate(job, ci, { ...options, ...ctx, target, state, statePath, cloneDir: dir });
+  const result = await gate(job, ci, { ...options, ...ctx, target, state, statePath, cloneDir: dir, memory: options.memory ?? true });
   const latest = await readJson(statePath, {});
   await writeJsonAtomic(statePath, {
     ...latest,

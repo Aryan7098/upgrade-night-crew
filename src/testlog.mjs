@@ -14,7 +14,14 @@ const JEST_FAIL = /^\s*FAIL\s+\S/;
 const JEST_PASS = /^\s*PASS\s+\S/;
 const MOCHA_FAILING = /^\s*\d+ failing\b/;
 const MOCHA_HEADER = /^\s+\d+\) (.+)$/;
-const SUMMARY = /^\s*(?:Tests:\s+.*\bfailed\b.*|Test Suites:\s+.*|\d+ (?:failing|passing|pending)\b.*)$/;
+/** True for jest/mocha summary lines: "Tests: 1 failed, ...", "Test Suites: ...", "2 failing". */
+export function isSummary(line) {
+  const text = String(line).trim();
+  if (text.startsWith('Tests:')) return /\bfailed\b/.test(text);
+  if (text.startsWith('Test Suites:')) return true;
+  const count = /^\d+ (failing|passing|pending)\b/.exec(text);
+  return count !== null;
+}
 const ERROR_MARK = '##[error]';
 // A logger badge (a non-ASCII symbol), then a lowercase label padded with spaces:
 // "⬤  debug     ...", "ℹ  info      ...", "✖  error     ...".
@@ -22,7 +29,6 @@ const LOGGER_BADGE = /^\s*[^\p{L}\p{N}\s\x00-\x7F]\uFE0F?\s{1,3}[a-z]+(?:\s{2,}|
 const ERROR_LINE = /\b\w*(?:Error|Exception)\b|\bexpected\b/i;
 
 export const isLoggerNoise = (line) => LOGGER_BADGE.test(line) && !JEST_HEADER.test(line);
-export const isSummary = (line) => SUMMARY.test(line);
 
 /**
  * The failing-test blocks of a log: [{start, end, title, lines}] where
@@ -86,7 +92,7 @@ export function testKeyLine(lines, maxChars = 300) {
   if (blocks.length === 0) return null;
   const { title, error } = describeBlock(lines, blocks[0]);
   const summary =
-    lines.map((l) => l.trim()).find((l) => /^Tests:\s+.*failed/.test(l)) ??
+    lines.map((l) => l.trim()).find((l) => l.startsWith('Tests:') && /\bfailed\b/.test(l)) ??
     lines.map((l) => l.trim()).find((l) => /^\d+ failing\b/.test(l)) ??
     '';
   const tail = `${error ? `: ${error}` : ''}${summary ? ` [${summary.replace(/\s+/g, ' ')}]` : ''}`;

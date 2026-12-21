@@ -25,6 +25,7 @@ import { loadEnv } from '../env.mjs';
 import { createGit } from '../git.mjs';
 import { createGitHub } from '../github.mjs';
 import { log } from '../log.mjs';
+import { loadGuidance } from '../memory.mjs';
 import { noCrossRefs } from '../refs.mjs';
 import { formatIssue } from '../sonar.mjs';
 import { queuePath, readJson, writeJsonAtomic } from '../state.mjs';
@@ -66,12 +67,21 @@ export const REPLY_INSTRUCTION =
 const FALLBACK_SUMMARY_CHARS = 300;
 const JSON_BLOCK = /```json[^\S\n]*\r?\n([\s\S]*?)```/gi;
 const CONFIDENCE = new Set(['low', 'medium', 'high']);
-const CLI_ERROR_LINE = /^error: cli:.*$/m;
+function cliErrorLine(text) {
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    if (raw.trim().startsWith('error: cli:')) return raw.trim();
+  }
+  return null;
+}
 // A permission Tirion was refused (any mode) ended the run: our setup, not Tirion giving up.
-const PERMISSION_LINE =
-  /^.*(?:permission: \S+?,? denied\b|non-interactive prompt requested permission|This permission needs a person to choose).*$/im;
-// Every "permission: ..." line Tirion prints goes into the night log.
-const PERMISSION_RECORD = /^\s*permission:.*$/gm;
+function refusedPermissionLine(text) {
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('permission:') && line.includes('denied')) return line;
+    if (line.includes('non-interactive prompt requested permission') || line.includes('This permission needs a person to choose')) return line;
+  }
+  return null;
+}
 
 /**
  * The only tools Tirion may use in the Fixer (repeated --allow-tool): read,
@@ -108,7 +118,12 @@ export const TIRION_ALLOWED_TOOLS = Object.freeze([
 
 /** Every "permission: ..." line in Tirion's output, stderr first, trimmed. */
 export function permissionLines(stderr, stdout) {
-  return [String(stderr ?? ''), String(stdout ?? '')].flatMap((text) => (text.match(PERMISSION_RECORD) ?? []).map((line) => line.trim()));
+  return [String(stderr ?? ''), String(stdout ?? '')].flatMap((text) =>
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('permission:')),
+  );
 }
 // "tirion: ... $0.19, session ...": the summary line, when result-json has no cost.
 const COST_LINE = /^tirion:.*?\$(\d+(?:\.\d+)?),\s*session/m;
@@ -124,7 +139,10 @@ const money = (usd) => (typeof usd === 'number' ? `$${usd.toFixed(2)}` : 'cost u
 export function trimBytes(text, max) {
   const value = String(text ?? '');
   if (Buffer.byteLength(value, 'utf8') <= max) return value;
-  const cut = Buffer.from(value, 'utf8').subarray(0, max).toString('utf8').replace(/\uFFFD+$/, '');
+  let cut = Buffer.from(value, 'utf8').subarray(0, max).toString('utf8');
+  let end = cut.length;
+  while (end > 0 && cut.charCodeAt(end - 1) === 0xfffd) end--;
+  cut = cut.slice(0, end);
   return `${cut}\n[trimmed]`;
 }
 
@@ -223,12 +241,30 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
 // ---------------------------------------------------------------------------
 // Breaking-change check: did the fix drop a Node version?
 
-const NODE_KEY = /^(\s*)(?:-\s*)?(?:node-version|node_version|node-versions|node)\s*:\s*(.*)$/;
-const LIST_ITEM = /^(\s*)-\s*(.+)$/;
+const NODE_KEYS = new Set(['node-version', 'node_version', 'node-versions', 'node']);
 const VERSION = /(?<![\w.$])v?(\d{1,2})(?:\.(?:\d+|x|\*))*(?![\w])/g;
 
+const indentOf = (line) => line.length - line.trimStart().length;
+const withoutComment = (text) => {
+  const at = text.indexOf('#');
+  return at === -1 ? text : text.slice(0, at);
+};
+const isListItem = (line, minIndent) => indentOf(line) >= minIndent && line.trimStart().startsWith('-');
+
 function addMajors(text, into) {
-  for (const [, major] of String(text).replace(/#.*$/, '').matchAll(VERSION)) into.add(Number(major));
+  for (const [, major] of withoutComment(String(text)).matchAll(VERSION)) into.add(Number(major));
+}
+
+/** Parse "node-version: 20" (optionally under a "- " item): {indent, value} or null. */
+function nodeKeyOf(line) {
+  const indent = indentOf(line);
+  let rest = line.slice(indent).trimStart();
+  if (rest.startsWith('-')) rest = rest.slice(1).trimStart();
+  const colon = rest.indexOf(':');
+  if (colon === -1) return null;
+  const key = rest.slice(0, colon).trim();
+  if (!NODE_KEYS.has(key)) return null;
+  return { indent, value: rest.slice(colon + 1) };
 }
 
 /** Node majors a workflow file tests on: node-version/node keys, inline or as a list. */
@@ -236,17 +272,16 @@ export function nodeVersionsInWorkflow(text) {
   const majors = new Set();
   const lines = String(text ?? '').split(/\r?\n/);
   lines.forEach((line, index) => {
-    const key = NODE_KEY.exec(line);
+    const key = nodeKeyOf(line);
     if (!key) return;
-    const rest = key[2].replace(/#.*$/, '').trim();
+    const rest = withoutComment(key.value).trim();
     if (rest !== '') {
       addMajors(rest, majors);
       return;
     }
     for (let next = index + 1; next < lines.length; next++) {
-      const item = LIST_ITEM.exec(lines[next]);
-      if (!item || item[1].length < key[1].length) break;
-      addMajors(item[2], majors);
+      if (!isListItem(lines[next], key.indent)) break;
+      addMajors(lines[next].slice(indentOf(lines[next]) + 1), majors);
     }
   });
   return majors;
@@ -347,6 +382,18 @@ const SUMMARY_MAX_CHARS = 200;
  * else the text cut at the last word boundary before `max` with "…". Never
  * cuts mid-word (unless a single word is longer than `max`).
  */
+const SUMMARY_TRIM = new Set([',', ';', ':', '–', '—', '-']);
+
+function trimSummaryTail(text) {
+  let end = text.length;
+  while (end > 0) {
+    const ch = text[end - 1];
+    if (ch.trim() !== '' && !SUMMARY_TRIM.has(ch)) break;
+    end--;
+  }
+  return text.slice(0, end);
+}
+
 export function shortSummary(text, max = SUMMARY_MAX_CHARS) {
   const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
   const sentence = /^.+?[.!?](?=\s|$)/.exec(flat)?.[0];
@@ -354,7 +401,7 @@ export function shortSummary(text, max = SUMMARY_MAX_CHARS) {
   if (flat.length <= max) return flat;
   const cut = flat.slice(0, max);
   const at = cut.lastIndexOf(' ');
-  return `${(at > 0 ? cut.slice(0, at) : cut.slice(0, max - 1)).replace(/[\s,;:–—-]+$/, '')}…`;
+  return `${trimSummaryTail(at > 0 ? cut.slice(0, at) : cut.slice(0, max - 1))}…`;
 }
 
 async function changedFiles(git, dir, sha) {
@@ -490,12 +537,12 @@ export function replyProse(finalText) {
 function configError({ exitCode, result, finalText, stderr }) {
   if (exitCode === 0) return null;
   for (const text of [String(stderr ?? ''), finalText]) {
-    const line = CLI_ERROR_LINE.exec(text.trim())?.[0];
-    if (line) return line.trim();
+    const line = cliErrorLine(text);
+    if (line) return line;
   }
   for (const text of [String(stderr ?? ''), finalText]) {
-    const line = PERMISSION_LINE.exec(text)?.[0];
-    if (line) return `Tirion asked for a permission the Fixer does not grant: ${line.trim().slice(0, 300)}`;
+    const line = refusedPermissionLine(text);
+    if (line) return `Tirion asked for a permission the Fixer does not grant: ${line.slice(0, 300)}`;
   }
   if (!result && NOT_FOUND.test(String(stderr ?? ''))) return `tirion could not start: ${trimReason(stderr).slice(0, 300)}`;
   return null;
@@ -736,7 +783,22 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
     ctx.logger('fixer', `${label}: already committed as ${short(done)}, skipping Tirion`);
     summary = await commitBody(ctx.git, wt, done);
   } else {
-    const task = buildTask({ job, ci, attempt, lessons, originalCi: options.originalCi });
+    let allLessons = lessons;
+    if (options.memory !== false) {
+      try {
+        const memory = options.memory && typeof options.memory === 'object' ? options.memory : {};
+        const guidance = memory.guidance ? await memory.guidance(job) : await loadGuidance(job, memory.store ? { store: memory.store } : {});
+        const list = (guidance ?? []).map((item) => String(item ?? '').trim()).filter(Boolean);
+        if (list.length > 0) {
+          allLessons = [...list, ...lessons];
+          ctx.logger('fixer', `${label}: memory gave ${list.length} past fix${list.length === 1 ? '' : 'es'}/lesson${list.length === 1 ? '' : 's'} for ${job.repo}`);
+          for (const item of list) ctx.logger('fixer', `${label}: memory hint: ${shortSummary(item, 160)}`);
+        }
+      } catch (err) {
+        ctx.logger('fixer', `${label}: memory unavailable (${err.message}), going on without hints`);
+      }
+    }
+    const task = buildTask({ job, ci, attempt, lessons: allLessons, originalCi: options.originalCi });
     const files = writeRunFiles(ctx.workRoot, slug, attempt, task);
     ctx.logger('fixer', `${label}: handing ${base ? 'the base CI' : 'the upgrade'} to Tirion`);
     const run = await runTirion({ worktree: wt, task, ...files, tirion: options.tirion, timeoutMin: options.timeoutMin, runner: options.runner });
