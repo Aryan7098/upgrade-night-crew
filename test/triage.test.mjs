@@ -13,6 +13,7 @@ const failed = (name) => ({
 });
 const barrelsby = failed('barrelsby-cache-400.txt');
 const passportSaml = failed('passport-saml-require-esm.txt');
+const barrelsbyJest = failed('barrelsby-jest-failures.txt');
 
 describe('triage on real excerpts', () => {
   it('barrelsby "Cache service responded with 400" is flaky-infra the first time', () => {
@@ -34,6 +35,45 @@ describe('triage on real excerpts', () => {
       /^Error \[ERR_REQUIRE_ESM\]: require\(\) of ES Module .*\/mocha\/lib\/cli\/parse-args\.js/,
     );
     assert.equal(triage(passportSaml, barrelsby).class, 'code-break');
+  });
+});
+
+describe('triage on test-runner failures', () => {
+  it('barrelsby jest run: the key line is the first failing test, its assertion and the summary', () => {
+    assert.deepEqual(triage(barrelsbyJest), {
+      class: 'code-break',
+      keyLine:
+        'builder/builder module has a › buildBarrels function that › uses the structure option and › ' +
+        'should use the flat builder if in flat mode: ' +
+        'AssertError: expected buildFlatBarrel to be called twice but was called once ' +
+        '[Tests: 8 failed, 72 passed, 80 total]',
+    });
+    assert.doesNotMatch(triage(barrelsbyJest).keyLine, /_a\.forEach/, 'not the logger line the tests print');
+  });
+
+  it('mocha: title lines + first error + "N failing"', () => {
+    const log = [
+      '  12 passing (2s)',
+      '  1 failing',
+      '',
+      '  1) SAML',
+      '       validatePostResponse',
+      '         rejects an expired assertion:',
+      '     AssertionError: expected [Function] to throw an error',
+      '      at Context.<anonymous> (test/saml.spec.ts:10:5)',
+      '##[error]Process completed with exit code 1.',
+    ].join('\n');
+    assert.equal(
+      keyLine(log),
+      'SAML › validatePostResponse › rejects an expired assertion: AssertionError: expected [Function] to throw an error [1 failing]',
+    );
+  });
+
+  it('logger lines never become the key line', () => {
+    assert.equal(
+      keyLine('✖  error     TypeError: _a.forEach is not a function\nnpm error code ERESOLVE\n##[error]Process completed with exit code 1.'),
+      'npm error code ERESOLVE',
+    );
   });
 });
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import { EXCERPT_MAX_BYTES, excerptFromLog, rerunFailedJobs, waitForCi } from '../src/agents/ciwatch.mjs';
@@ -180,6 +181,30 @@ describe('excerptFromLog', () => {
       `npm warn deprecated ${'z'.repeat(80)} [repeated 200 times]`,
       '##[error]boom',
     ]);
+  });
+
+  it('real barrelsby jest log: failing-test blocks, FAIL lines and summary, no logger noise', async () => {
+    const raw = await readFile(new URL('./fixtures/logs/barrelsby-jest-failures.txt', import.meta.url), 'utf8');
+    const out = excerptFromLog(raw);
+    assert.ok(Buffer.byteLength(out) <= EXCERPT_MAX_BYTES);
+    assert.ok(out.includes('expected buildFlatBarrel to be called twice'));
+    assert.ok(out.includes('Tests:       8 failed, 72 passed, 80 total'));
+    assert.ok(out.includes('Test Suites: 2 failed, 15 passed, 17 total'));
+    assert.ok(out.includes('FAIL src/builder.test.ts') && out.includes('FAIL src/purge.test.ts'));
+    assert.equal((out.match(/^ {2}● /gm) ?? []).length, 8, 'all 8 failing tests');
+    assert.ok(out.endsWith('##[error]Process completed with exit code 1.'));
+    assert.doesNotMatch(out, /⬤ {2}debug|✖ {2}error|_a\.forEach|PASS src\//);
+  });
+
+  it('a failing-test block keeps its title and first 25 lines; later blocks drop first under the cap', () => {
+    const block = (n) => [`  ● suite › test ${n}`, '', `    Error: boom ${n}`, ...Array.from({ length: 40 }, (_, i) => `      ${n}-${i} ${'q'.repeat(60)}`)];
+    const log = ['FAIL src/a.test.ts', ...Array.from({ length: 12 }, (_, n) => block(n)).flat(), 'Tests:       12 failed, 1 passed, 13 total', '##[error]Process completed with exit code 1.'];
+    const out = excerptFromLog(log.join('\n'));
+    assert.ok(Buffer.byteLength(out) <= EXCERPT_MAX_BYTES);
+    // 25 lines after the title: the blank line, "Error: boom 0", then 0-0 .. 0-22.
+    assert.ok(out.includes('0-22 ') && !out.includes('0-23 '), 'title + 25 lines');
+    assert.ok(out.includes('Error: boom 0') && out.includes('● suite › test 11'), 'later blocks keep at least their title');
+    assert.ok(out.includes('Tests:       12 failed') && out.endsWith('##[error]Process completed with exit code 1.'));
   });
 
   it('keeps the last 80 lines when there is no ##[error]', () => {

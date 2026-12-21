@@ -10,6 +10,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { createGitHub, GitHubError } from '../github.mjs';
 import { log } from '../log.mjs';
+import { testExcerpt } from '../testlog.mjs';
 
 const PASSING = new Set(['success', 'neutral', 'skipped']);
 const MINUTE_MS = 60_000;
@@ -54,8 +55,12 @@ export function collapseRepeats(lines) {
 
 /**
  * Turn a raw job log into an excerpt: ANSI codes, timestamp prefixes and git
- * progress lines stripped, repeated lines collapsed, the 80 lines before the first "##[error]" plus that line (or the
- * last 80 lines when there is none), at most 8 KB (oldest lines dropped first).
+ * progress lines stripped, repeated lines collapsed, then at most 8 KB of:
+ * - with jest/mocha failures: the FAIL lines, each failing-test block (title +
+ *   first 25 lines, app logger lines such as "⬤  debug" dropped), the summary
+ *   and the "##[error]" line (see testlog.mjs);
+ * - otherwise: the 80 lines before the first "##[error]" plus that line (or the
+ *   last 80 lines), oldest lines dropped first.
  */
 export function excerptFromLog(text) {
   const raw = stripVTControlCharacters(String(text ?? '').replace(/^\uFEFF/, ''))
@@ -63,6 +68,8 @@ export function excerptFromLog(text) {
     .map((line) => line.replace(TIMESTAMP, ''));
   const lines = collapseRepeats(raw.filter((line) => !GIT_PROGRESS.test(line.trimStart())));
   while (lines.length > 0 && lines.at(-1).trim() === '') lines.pop();
+  const tests = testExcerpt(lines, EXCERPT_MAX_BYTES);
+  if (tests !== null) return capBytes(tests.split('\n'));
   const at = lines.findIndex((line) => line.includes(ERROR_MARK));
   const kept = at === -1 ? lines.slice(-EXCERPT_LINES) : lines.slice(Math.max(0, at - EXCERPT_LINES), at + 1);
   return capBytes(kept);

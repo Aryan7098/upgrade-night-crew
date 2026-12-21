@@ -1,0 +1,1060 @@
+Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261207.648
+Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+Build Date: 2026-12-07T12:11:09Z
+Worker ID: {2a46eb02-d037-4f12-a981-b153a4203945}
+Region: us-west-2
+Cloud: AWS
+##[endgroup]
+##[group]Operating System
+Ubuntu
+26.04.1
+LTS
+##[endgroup]
+##[group]Runner Image
+Image: ubuntu-26.04
+Version: 20261214.36.1
+Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+Packages: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+Complete job name: build (20.x)
+##[group]Run actions/checkout@v4
+with:
+  repository: Aryan7098/barrelsby
+  token: ***
+  ssh-strict: true
+  ssh-user: git
+  persist-credentials: true
+  clean: true
+  sparse-checkout-cone-mode: true
+  fetch-depth: 1
+  fetch-tags: false
+  show-progress: true
+  lfs: false
+  submodules: false
+  set-safe-directory: true
+  allow-unsafe-pr-checkout: false
+##[endgroup]
+Syncing repository: Aryan7098/barrelsby
+##[group]Getting Git version info
+Working directory is '/home/runner/work/barrelsby/barrelsby'
+[command]/usr/bin/git version
+git version 2.56.1
+##[endgroup]
+Temporarily overriding HOME='/home/runner/work/_temp/e7b0a671-4434-49fc-987b-351411f502ed' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/barrelsby/barrelsby
+Deleting the contents of '/home/runner/work/barrelsby/barrelsby'
+##[group]Initializing the repository
+[command]/usr/bin/git init /home/runner/work/barrelsby/barrelsby
+hint: Using 'master' as the name for the initial branch. This default branch name
+hint: will change to "main" in Git 3.0. To configure the initial branch name
+hint: to use in all of your new repositories, which will suppress this warning,
+hint: call:
+hint:
+hint: 	git config --global init.defaultBranch <name>
+hint:
+hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+hint: 'development'. The just-created branch can be renamed via this command:
+hint:
+hint: 	git branch -m <name>
+hint:
+hint: Disable this message with "git config set advice.defaultBranchName false"
+Initialized empty Git repository in /home/runner/work/barrelsby/barrelsby/.git/
+[command]/usr/bin/git remote add origin https://github.com/Aryan7098/barrelsby
+##[endgroup]
+##[group]Disabling automatic garbage collection
+[command]/usr/bin/git config --local gc.auto 0
+##[endgroup]
+##[group]Setting up auth
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+[command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+##[endgroup]
+##[group]Fetching the repository
+[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +399ef99023b1745dacf6b1aafb9a53f92f5498f7:refs/remotes/pull/1/merge
+From https://github.com/Aryan7098/barrelsby
+ * [new ref]         399ef99023b1745dacf6b1aafb9a53f92f5498f7 -> pull/1/merge
+##[endgroup]
+##[group]Determining the checkout info
+##[endgroup]
+[command]/usr/bin/git sparse-checkout disable
+[command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+##[group]Checking out the ref
+[command]/usr/bin/git checkout --progress --force refs/remotes/pull/1/merge
+Note: switching to 'refs/remotes/pull/1/merge'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+HEAD is now at 399ef99 Merge 32fd5da38c11b37407954a5d0be027b6430e4f62 into dc8d4873eac803fb456f6656ec2479ebd7491b64
+##[endgroup]
+[command]/usr/bin/git log -1 --format=%H
+399ef99023b1745dacf6b1aafb9a53f92f5498f7
+##[group]Run actions/setup-node@v4
+with:
+  node-version: 20.x
+  cache: npm
+  always-auth: false
+  check-latest: false
+  token: ***
+##[endgroup]
+Attempting to download 20.x...
+(node:2291) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Acquiring 20.20.2 - x64 from https://github.com/actions/node-versions/releases/download/20.20.2-23521894959/node-20.20.2-linux-x64.tar.gz
+Extracting ...
+[command]/usr/bin/tar xz --strip 1 --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/a739bd00-d59a-43cd-883e-ad9ba919f8c0 -f /home/runner/work/_temp/2c55155b-cf4f-483b-91fa-5a631b57a4ec
+Adding to the cache ...
+##[group]Environment details
+node: v20.20.2
+npm: 10.8.2
+yarn: 1.22.22
+##[endgroup]
+[command]/opt/hostedtoolcache/node/20.20.2/x64/bin/npm config get cache
+/home/runner/.npm
+npm cache is not found
+##[group]Run npm ci
+npm ci
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+npm warn deprecated tslint@6.1.3: TSLint has been deprecated in favor of ESLint. Please see https://github.com/palantir/tslint/issues/4534 for more information.
+
+added 544 packages, and audited 545 packages in 5s
+
+31 packages are looking for funding
+  run `npm fund` for details
+
+42 vulnerabilities (7 low, 22 moderate, 10 high, 3 critical)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+##[group]Run npm test
+npm test
+shell: /usr/bin/bash -e {0}
+##[endgroup]
+
+> barrelsby@2.8.1 test
+> jest
+
+Browserslist: caniuse-lite is outdated. Please run:
+  npx browserslist@latest --update-db
+  Why you should do it regularly: https://github.com/browserslist/browserslist#browsers-data-updating
+Browserslist: caniuse-lite is outdated. Please run:
+  npx browserslist@latest --update-db
+  Why you should do it regularly: https://github.com/browserslist/browserslist#browsers-data-updating
+Browserslist: caniuse-lite is outdated. Please run:
+  npx browserslist@latest --update-db
+  Why you should do it regularly: https://github.com/browserslist/browserslist#browsers-data-updating
+Browserslist: caniuse-lite is outdated. Please run:
+  npx browserslist@latest --update-db
+  Why you should do it regularly: https://github.com/browserslist/browserslist#browsers-data-updating
+PASS src/modules.test.ts
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Getting modules @ directory1/directory2/directory4
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Found existing barrel @ directory1/directory2/script.ts
+⬤  debug     Getting modules @ ./directory1
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Getting modules @ directory1/directory2/directory4
+⬤  debug     Getting modules @ directory1/directory3
+⬤  debug     Getting modules @ ./directory1
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Getting modules @ directory1/directory2/directory4
+⬤  debug     Getting modules @ directory1/directory3
+⬤  debug     directory1/directory2/script.ts is included by /directory2/
+⬤  debug     directory1/directory2/directory4/deeplyNested.ts is included by /directory2/
+⬤  debug     Getting modules @ ./directory1
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Getting modules @ directory1/directory2/directory4
+⬤  debug     Getting modules @ directory1/directory3
+⬤  debug     directory1/directory2/script.ts is excluded by /directory2/
+⬤  debug     directory1/directory2/directory4/deeplyNested.ts is excluded by /directory2/
+⬤  debug     Getting modules @ ./directory1
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Getting modules @ directory1/directory2/directory4
+⬤  debug     Getting modules @ directory1/directory3
+⬤  debug     directory1/directory2/script.ts is included by /directory2/
+⬤  debug     directory1/directory2/directory4/deeplyNested.ts is included by /directory2/
+⬤  debug     directory1/directory2/directory4/deeplyNested.ts is excluded by /directory4/
+⬤  debug     Getting modules @ ./directory1
+⬤  debug     Getting modules @ directory1/directory2
+⬤  debug     Found existing barrel @ directory1/directory2/script.ts
+⬤  debug     Getting modules @ directory1/directory3
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+PASS src/builders/flat.test.ts
+PASS src/builders/fileSystem.test.ts
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     Including path ./barrel
+⬤  debug     Including path ./index
+⬤  debug     Including path ./directory2/script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     Including path ./barrel
+⬤  debug     camelCaseFullPathname: barrel
+⬤  debug     Default Name barrel
+⬤  debug     Including path ./index
+⬤  debug     camelCaseFullPathname: index
+⬤  debug     Default Name index
+⬤  debug     Including path ./directory2/script
+⬤  debug     camelCaseFullPathname: directory2Script
+⬤  debug     Default Name script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     camelCaseFullPathname: directory2Directory4DeeplyNested
+⬤  debug     Default Name deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     camelCaseFullPathname: directory3Program
+⬤  debug     Default Name program
+⬤  debug     Including path ./barrel
+⬤  debug     camelCaseFullPathname: barrel
+⬤  debug     Default Name barrel
+⬤  debug     Including path ./index
+⬤  debug     camelCaseFullPathname: index
+⬤  debug     Default Name index
+⬤  debug     Including path ./directory2/script
+⬤  debug     camelCaseFullPathname: directory2Script
+⬤  debug     Default Name script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     camelCaseFullPathname: directory2Directory4DeeplyNested
+⬤  debug     Default Name deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     camelCaseFullPathname: directory3Program
+⬤  debug     Default Name program
+⬤  debug     Including path ./file-with-number-1
+⬤  debug     camelCaseFullPathname: filewithnumber1
+⬤  debug     Default Name fileWithNumber1
+⬤  debug     Including path ./barrel
+⬤  debug     camelCaseFullPathname: barrel
+⬤  debug     Default Name barrel
+⬤  debug     Including path ./index
+⬤  debug     camelCaseFullPathname: index
+⬤  debug     Default Name index
+⬤  debug     Including path ./directory2/script
+⬤  debug     camelCaseFullPathname: directory2Script
+⬤  debug     Default Name script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     camelCaseFullPathname: directory2Directory4DeeplyNested
+⬤  debug     Default Name deeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     camelCaseFullPathname: directory3Program
+⬤  debug     Default Name program
+⬤  debug     Including path ./barrel
+⬤  debug     camelCaseFullPathname: barrel
+⬤  debug     Default Name barrel
+⬤  debug     Including path ./index
+⬤  debug     camelCaseFullPathname: index
+⬤  debug     Default Name index
+⬤  debug     Including path ./directory2/script
+⬤  debug     camelCaseFullPathname: directory2Script
+⬤  debug     Default Name directory2Script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     camelCaseFullPathname: directory2Directory4DeeplyNested
+⬤  debug     Default Name directory2Directory4DeeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     camelCaseFullPathname: directory3Program
+⬤  debug     Default Name directory3Program
+⬤  debug     Including path ./barrel
+⬤  debug     camelCaseFullPathname: barrel
+⬤  debug     Default Name barrel
+⬤  debug     Including path ./index
+⬤  debug     camelCaseFullPathname: index
+⬤  debug     Default Name index
+⬤  debug     Including path ./directory2/script
+⬤  debug     camelCaseFullPathname: directory2Script
+⬤  debug     Default Name directory2Script
+⬤  debug     Including path ./directory2/directory4/deeplyNested
+⬤  debug     camelCaseFullPathname: directory2Directory4DeeplyNested
+⬤  debug     Default Name directory2Directory4DeeplyNested
+⬤  debug     Including path ./directory3/program
+⬤  debug     camelCaseFullPathname: directory3Program
+⬤  debug     Default Name directory3Program
+⬤  debug     Building barrel @ directory1/directory2
+✖  error     ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+⬤  debug     Building barrel @ directory1/directory2
+✖  error     ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+⬤  debug     Building barrel @ directory1/directory2
+✖  error     ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+⬤  debug     Building barrel @ directory1/directory2
+FAIL src/builder.test.ts
+  ● builder/builder module has a › buildBarrels function that › uses the structure option and › should use the flat builder if in flat mode
+
+    AssertError: expected buildFlatBarrel to be called twice but was called once
+        buildFlatBarrel({
+      directories: [
+        {
+          directories: [],
+          files: [Array],
+          name: 'directory4',
+          path: 'directory1/directory2/directory4'
+        }
+      ],
+      files: [ { name: 'script.ts', path: 'directory1/directory2/script.ts' } ],
+      name: 'directory2',
+      path: 'directory1/directory2'
+    }, [], '"', ';', Signale {
+✖  error     ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+      _interactive: false,
+      _config: {
+⬤  debug     Building barrel @ directory1/directory2
+✖  error     ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+        displayScope: true,
+⬤  debug     Building barrel @ directory1/directory2
+✖  error     ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+⬤  debug     Building barrel @ directory1/directory2
+✖  error     ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+⬤  debug     Building barrel @ directory1/directory2
+⬤  debug     Building barrel @ directory1/directory3
+        displayBadge: true,
+        displayDate: false,
+        displayFilename: false,
+        displayLabel: true,
+        displayTimestamp: false,
+        underlineLabel: true,
+        underlineMessage: false,
+        underlinePrefix: false,
+        underlineSuffix: false,
+        uppercaseLabel: false
+      },
+      _customTypes: {},
+      _disabled: false,
+      _scopeName: '',
+      _timers: Map(0) {},
+      _types: {
+        error: { badge: '✖', color: 'red', label: 'error', logLevel: 'error' },
+        fatal: { badge: '✖', color: 'red', label: 'fatal', logLevel: 'error' },
+        fav: {
+          badge: '❤',
+          color: 'magenta',
+          label: 'favorite',
+          logLevel: 'info'
+        },
+        info: { badge: 'ℹ', color: 'blue', label: 'info', logLevel: 'info' },
+        star: { badge: '★', color: 'yellow', label: 'star', logLevel: 'info' },
+        success: { badge: '✔', color: 'green', label: 'success', logLevel: 'info' },
+        wait: { badge: '…', color: 'blue', label: 'waiting', logLevel: 'info' },
+        warn: { badge: '⚠', color: 'yellow', label: 'warning', logLevel: 'warn' },
+        complete: { badge: '☒', color: 'cyan', label: 'complete', logLevel: 'info' },
+        pending: {
+          badge: '☐',
+          color: 'magenta',
+          label: 'pending',
+          logLevel: 'info'
+        },
+        note: { badge: '●', color: 'blue', label: 'note', logLevel: 'info' },
+        start: { badge: '▶', color: 'green', label: 'start', logLevel: 'info' },
+        pause: { badge: '◼', color: 'yellow', label: 'pause', logLevel: 'info' },
+        debug: { badge: '⬤', color: 'red', label: 'debug', logLevel: 'debug' },
+        await: { badge: '…', color: 'blue', label: 'awaiting', logLevel: 'info' },
+        watch: {
+          badge: '…',
+          color: 'yellow',
+          label: 'watching',
+          logLevel: 'info'
+        },
+        log: { badge: '', color: '', label: '', logLevel: 'info' }
+      },
+      _stream: <ref *1> Socket {
+        connecting: false,
+        _hadError: false,
+        _parent: null,
+        _host: null,
+        _closeAfterHandlingError: false,
+        _events: {
+          close: undefined,
+          error: undefined,
+          prefinish: undefined,
+          finish: undefined,
+          drain: undefined,
+          data: undefined,
+          end: [Function: onReadableStreamEnd],
+          readable: undefined
+        },
+        _readableState: ReadableState {
+          highWaterMark: 16384,
+          buffer: [],
+          bufferIndex: 0,
+          length: 0,
+          pipes: [],
+          awaitDrainWriters: null,
+          readable: false,
+          [Symbol(kState)]: 1054468
+        },
+        _writableState: WritableState {
+          highWaterMark: 16384,
+          length: 0,
+          corked: 0,
+          onwrite: [Function: bound onwrite],
+          writelen: 0,
+          bufferedIndex: 0,
+          pendingcb: 0,
+          [Symbol(kState)]: 17563908,
+          [Symbol(kBufferedValue)]: null,
+          [Symbol(kWriteCbValue)]: null
+        },
+        allowHalfOpen: false,
+        _maxListeners: undefined,
+        _eventsCount: 1,
+        _sockname: null,
+        _pendingData: null,
+        _pendingEncoding: '',
+        server: null,
+        _server: null,
+        _type: 'pipe',
+        fd: 1,
+        _isStdio: true,
+        destroySoon: [Function (anonymous)],
+        _destroy: [Function: dummyDestroy],
+        [Symbol(async_id_symbol)]: 10,
+        [Symbol(kHandle)]: Pipe { [Symbol(owner_symbol)]: [Circular *1] },
+        [Symbol(lastWriteQueueSize)]: 0,
+        [Symbol(timeout)]: null,
+        [Symbol(kBuffer)]: null,
+        [Symbol(kBufferCb)]: null,
+        [Symbol(kBufferGen)]: null,
+        [Symbol(shapeMode)]: true,
+        [Symbol(kCapture)]: false,
+        [Symbol(kSetNoDelay)]: false,
+        [Symbol(kSetKeepAlive)]: false,
+        [Symbol(kSetKeepAliveInitialDelay)]: 0,
+        [Symbol(kBytesRead)]: 0,
+        [Symbol(kBytesWritten)]: 0
+      },
+      _longestLabel: 'watching',
+      _secrets: [],
+      _generalLogLevel: 'info',
+      error: [Function: bound _logger],
+      fatal: [Function: bound _logger],
+      fav: [Function: bound _logger],
+      info: [Function: bound _logger],
+      star: [Function: bound _logger],
+      success: [Function: bound _logger],
+      wait: [Function: bound _logger],
+      warn: [Function: bound _logger],
+      complete: [Function: bound _logger],
+      pending: [Function: bound _logger],
+      note: [Function: bound _logger],
+      start: [Function: bound _logger],
+      pause: [Function: bound _logger],
+⬤  debug     Purging barrels for [object Object]
+      debug: [Function: bound _logger],
+      await: [Function: bound _logger],
+⬤  debug     Deleting existing barrel @ directory1/barrel.ts
+      watch: [Function: bound _logger],
+      log: [Function: bound _logger]
+    }, undefined, false, false) => 'flatContent' at buildBarrel (/home/runner/work/barrelsby/barrelsby/src/tasks/BuildBarrel.ts:56:15)
+
+      88 |         // TODO: Test arguments for barrel builder & loadDirectoryModules
+      89 |         if (isFlat) {
+    > 90 |           Sinon.assert.calledTwice(Flat.buildFlatBarrel as Sinon.SinonSpy);
+         |                        ^
+      91 |           Sinon.assert.notCalled(FileSystem.buildFileSystemBarrel as Sinon.SinonSpy);
+      92 |         } else {
+      93 |           Sinon.assert.notCalled(Flat.buildFlatBarrel as Sinon.SinonSpy);
+
+      at Object.fail (node_modules/sinon/lib/sinon/assert.js:23:27)
+      at failAssertion (node_modules/sinon/lib/sinon/assert.js:166:20)
+      at Object.assert.<computed> [as calledTwice] (node_modules/sinon/lib/sinon/assert.js:195:17)
+      at testStructure (src/builder.test.ts:90:24)
+      at Object.<anonymous> (src/builder.test.ts:98:9)
+
+  ● builder/builder module has a › buildBarrels function that › uses the structure option and › should use the filesystem builder if in filesystem mode
+
+    AssertError: expected buildFileSystemBarrel to be called twice but was called once
+        buildFileSystemBarrel({
+⬤  debug     Purging barrels for [object Object]
+      directories: [
+        {
+          directories: [],
+          files: [Array],
+          name: 'directory4',
+          path: 'directory1/directory2/directory4'
+        }
+      ],
+      files: [ { name: 'script.ts', path: 'directory1/directory2/script.ts' } ],
+      name: 'directory2',
+      path: 'directory1/directory2'
+    }, [], '"', ';', Signale {
+      _interactive: false,
+      _config: {
+        displayScope: true,
+        displayBadge: true,
+        displayDate: false,
+        displayFilename: false,
+        displayLabel: true,
+        displayTimestamp: false,
+        underlineLabel: true,
+        underlineMessage: false,
+        underlinePrefix: false,
+        underlineSuffix: false,
+        uppercaseLabel: false
+⬤  debug     Deleting existing barrel @ directory1/barrel.ts
+      },
+      _customTypes: {},
+⬤  debug     Purging barrels for [object Object]
+      _disabled: false,
+      _scopeName: '',
+      _timers: Map(0) {},
+      _types: {
+⬤  debug     Deleting existing barrel @ directory1/index.ts
+        error: { badge: '✖', color: 'red', label: 'error', logLevel: 'error' },
+        fatal: { badge: '✖', color: 'red', label: 'fatal', logLevel: 'error' },
+        fav: {
+          badge: '❤',
+          color: 'magenta',
+          label: 'favorite',
+          logLevel: 'info'
+        },
+        info: { badge: 'ℹ', color: 'blue', label: 'info', logLevel: 'info' },
+        star: { badge: '★', color: 'yellow', label: 'star', logLevel: 'info' },
+        success: { badge: '✔', color: 'green', label: 'success', logLevel: 'info' },
+        wait: { badge: '…', color: 'blue', label: 'waiting', logLevel: 'info' },
+        warn: { badge: '⚠', color: 'yellow', label: 'warning', logLevel: 'warn' },
+        complete: { badge: '☒', color: 'cyan', label: 'complete', logLevel: 'info' },
+        pending: {
+          badge: '☐',
+          color: 'magenta',
+          label: 'pending',
+          logLevel: 'info'
+        },
+        note: { badge: '●', color: 'blue', label: 'note', logLevel: 'info' },
+        start: { badge: '▶', color: 'green', label: 'start', logLevel: 'info' },
+        pause: { badge: '◼', color: 'yellow', label: 'pause', logLevel: 'info' },
+        debug: { badge: '⬤', color: 'red', label: 'debug', logLevel: 'debug' },
+        await: { badge: '…', color: 'blue', label: 'awaiting', logLevel: 'info' },
+        watch: {
+          badge: '…',
+          color: 'yellow',
+          label: 'watching',
+          logLevel: 'info'
+        },
+        log: { badge: '', color: '', label: '', logLevel: 'info' }
+      },
+      _stream: <ref *1> Socket {
+        connecting: false,
+        _hadError: false,
+        _parent: null,
+        _host: null,
+        _closeAfterHandlingError: false,
+        _events: {
+          close: undefined,
+          error: undefined,
+          prefinish: undefined,
+          finish: undefined,
+          drain: undefined,
+          data: undefined,
+          end: [Function: onReadableStreamEnd],
+          readable: undefined
+        },
+        _readableState: ReadableState {
+          highWaterMark: 16384,
+          buffer: [],
+          bufferIndex: 0,
+          length: 0,
+          pipes: [],
+          awaitDrainWriters: null,
+          readable: false,
+          [Symbol(kState)]: 1054468
+        },
+        _writableState: WritableState {
+          highWaterMark: 16384,
+          length: 0,
+          corked: 0,
+          onwrite: [Function: bound onwrite],
+          writelen: 0,
+          bufferedIndex: 0,
+          pendingcb: 0,
+          [Symbol(kState)]: 17563908,
+          [Symbol(kBufferedValue)]: null,
+          [Symbol(kWriteCbValue)]: null
+        },
+        allowHalfOpen: false,
+        _maxListeners: undefined,
+        _eventsCount: 1,
+        _sockname: null,
+        _pendingData: null,
+        _pendingEncoding: '',
+        server: null,
+        _server: null,
+        _type: 'pipe',
+        fd: 1,
+        _isStdio: true,
+        destroySoon: [Function (anonymous)],
+        _destroy: [Function: dummyDestroy],
+        [Symbol(async_id_symbol)]: 10,
+        [Symbol(kHandle)]: Pipe { [Symbol(owner_symbol)]: [Circular *1] },
+        [Symbol(lastWriteQueueSize)]: 0,
+        [Symbol(timeout)]: null,
+        [Symbol(kBuffer)]: null,
+        [Symbol(kBufferCb)]: null,
+        [Symbol(kBufferGen)]: null,
+        [Symbol(shapeMode)]: true,
+        [Symbol(kCapture)]: false,
+        [Symbol(kSetNoDelay)]: false,
+        [Symbol(kSetKeepAlive)]: false,
+        [Symbol(kSetKeepAliveInitialDelay)]: 0,
+        [Symbol(kBytesRead)]: 0,
+        [Symbol(kBytesWritten)]: 0
+      },
+      _longestLabel: 'watching',
+      _secrets: [],
+      _generalLogLevel: 'info',
+      error: [Function: bound _logger],
+      fatal: [Function: bound _logger],
+      fav: [Function: bound _logger],
+      info: [Function: bound _logger],
+      star: [Function: bound _logger],
+      success: [Function: bound _logger],
+      wait: [Function: bound _logger],
+      warn: [Function: bound _logger],
+      complete: [Function: bound _logger],
+      pending: [Function: bound _logger],
+      note: [Function: bound _logger],
+      start: [Function: bound _logger],
+      pause: [Function: bound _logger],
+      debug: [Function: bound _logger],
+      await: [Function: bound _logger],
+      watch: [Function: bound _logger],
+      log: [Function: bound _logger]
+    }, undefined) => 'fileSystemContent' at buildBarrel (/home/runner/work/barrelsby/barrelsby/src/tasks/BuildBarrel.ts:47:15)
+
+      92 |         } else {
+      93 |           Sinon.assert.notCalled(Flat.buildFlatBarrel as Sinon.SinonSpy);
+    > 94 |           Sinon.assert.calledTwice(FileSystem.buildFileSystemBarrel as Sinon.SinonSpy);
+         |                        ^
+      95 |         }
+      96 |       };
+      97 |       it('should use the flat builder if in flat mode', () => {
+
+      at Object.fail (node_modules/sinon/lib/sinon/assert.js:23:27)
+      at failAssertion (node_modules/sinon/lib/sinon/assert.js:166:20)
+      at Object.assert.<computed> [as calledTwice] (node_modules/sinon/lib/sinon/assert.js:195:17)
+      at testStructure (src/builder.test.ts:94:24)
+      at Object.<anonymous> (src/builder.test.ts:101:9)
+
+  ● builder/builder module has a › buildBarrels function that › uses the structure option and › should use the flat builder if no mode is specified
+
+    AssertError: expected buildFlatBarrel to be called twice but was called once
+        buildFlatBarrel({
+      directories: [
+        {
+          directories: [],
+          files: [Array],
+          name: 'directory4',
+          path: 'directory1/directory2/directory4'
+        }
+      ],
+      files: [ { name: 'script.ts', path: 'directory1/directory2/script.ts' } ],
+      name: 'directory2',
+      path: 'directory1/directory2'
+    }, [], '"', ';', Signale {
+      _interactive: false,
+      _config: {
+        displayScope: true,
+        displayBadge: true,
+        displayDate: false,
+        displayFilename: false,
+        displayLabel: true,
+        displayTimestamp: false,
+        underlineLabel: true,
+        underlineMessage: false,
+        underlinePrefix: false,
+        underlineSuffix: false,
+        uppercaseLabel: false
+      },
+      _customTypes: {},
+      _disabled: false,
+      _scopeName: '',
+      _timers: Map(0) {},
+      _types: {
+        error: { badge: '✖', color: 'red', label: 'error', logLevel: 'error' },
+        fatal: { badge: '✖', color: 'red', label: 'fatal', logLevel: 'error' },
+        fav: {
+          badge: '❤',
+          color: 'magenta',
+          label: 'favorite',
+          logLevel: 'info'
+        },
+        info: { badge: 'ℹ', color: 'blue', label: 'info', logLevel: 'info' },
+        star: { badge: '★', color: 'yellow', label: 'star', logLevel: 'info' },
+        success: { badge: '✔', color: 'green', label: 'success', logLevel: 'info' },
+        wait: { badge: '…', color: 'blue', label: 'waiting', logLevel: 'info' },
+        warn: { badge: '⚠', color: 'yellow', label: 'warning', logLevel: 'warn' },
+        complete: { badge: '☒', color: 'cyan', label: 'complete', logLevel: 'info' },
+        pending: {
+          badge: '☐',
+          color: 'magenta',
+          label: 'pending',
+          logLevel: 'info'
+        },
+        note: { badge: '●', color: 'blue', label: 'note', logLevel: 'info' },
+        start: { badge: '▶', color: 'green', label: 'start', logLevel: 'info' },
+        pause: { badge: '◼', color: 'yellow', label: 'pause', logLevel: 'info' },
+        debug: { badge: '⬤', color: 'red', label: 'debug', logLevel: 'debug' },
+        await: { badge: '…', color: 'blue', label: 'awaiting', logLevel: 'info' },
+        watch: {
+          badge: '…',
+          color: 'yellow',
+          label: 'watching',
+          logLevel: 'info'
+        },
+        log: { badge: '', color: '', label: '', logLevel: 'info' }
+      },
+      _stream: <ref *1> Socket {
+        connecting: false,
+        _hadError: false,
+        _parent: null,
+        _host: null,
+        _closeAfterHandlingError: false,
+        _events: {
+          close: undefined,
+          error: undefined,
+          prefinish: undefined,
+          finish: undefined,
+          drain: undefined,
+          data: undefined,
+          end: [Function: onReadableStreamEnd],
+          readable: undefined
+        },
+        _readableState: ReadableState {
+          highWaterMark: 16384,
+          buffer: [],
+          bufferIndex: 0,
+          length: 0,
+          pipes: [],
+          awaitDrainWriters: null,
+          readable: false,
+          [Symbol(kState)]: 1054468
+        },
+        _writableState: WritableState {
+          highWaterMark: 16384,
+          length: 0,
+          corked: 0,
+          onwrite: [Function: bound onwrite],
+          writelen: 0,
+          bufferedIndex: 0,
+          pendingcb: 0,
+          [Symbol(kState)]: 17563908,
+          [Symbol(kBufferedValue)]: null,
+          [Symbol(kWriteCbValue)]: null
+        },
+        allowHalfOpen: false,
+        _maxListeners: undefined,
+        _eventsCount: 1,
+        _sockname: null,
+        _pendingData: null,
+        _pendingEncoding: '',
+        server: null,
+        _server: null,
+        _type: 'pipe',
+        fd: 1,
+        _isStdio: true,
+        destroySoon: [Function (anonymous)],
+        _destroy: [Function: dummyDestroy],
+        [Symbol(async_id_symbol)]: 10,
+        [Symbol(kHandle)]: Pipe { [Symbol(owner_symbol)]: [Circular *1] },
+        [Symbol(lastWriteQueueSize)]: 0,
+        [Symbol(timeout)]: null,
+        [Symbol(kBuffer)]: null,
+        [Symbol(kBufferCb)]: null,
+        [Symbol(kBufferGen)]: null,
+        [Symbol(shapeMode)]: true,
+        [Symbol(kCapture)]: false,
+        [Symbol(kSetNoDelay)]: false,
+        [Symbol(kSetKeepAlive)]: false,
+        [Symbol(kSetKeepAliveInitialDelay)]: 0,
+        [Symbol(kBytesRead)]: 0,
+        [Symbol(kBytesWritten)]: 0
+      },
+      _longestLabel: 'watching',
+      _secrets: [],
+      _generalLogLevel: 'info',
+      error: [Function: bound _logger],
+      fatal: [Function: bound _logger],
+      fav: [Function: bound _logger],
+      info: [Function: bound _logger],
+      star: [Function: bound _logger],
+      success: [Function: bound _logger],
+      wait: [Function: bound _logger],
+      warn: [Function: bound _logger],
+      complete: [Function: bound _logger],
+      pending: [Function: bound _logger],
+      note: [Function: bound _logger],
+      start: [Function: bound _logger],
+      pause: [Function: bound _logger],
+      debug: [Function: bound _logger],
+      await: [Function: bound _logger],
+      watch: [Function: bound _logger],
+      log: [Function: bound _logger]
+    }, undefined, false, false) => 'flatContent' at buildBarrel (/home/runner/work/barrelsby/barrelsby/src/tasks/BuildBarrel.ts:56:15)
+
+      88 |         // TODO: Test arguments for barrel builder & loadDirectoryModules
+      89 |         if (isFlat) {
+    > 90 |           Sinon.assert.calledTwice(Flat.buildFlatBarrel as Sinon.SinonSpy);
+         |                        ^
+      91 |           Sinon.assert.notCalled(FileSystem.buildFileSystemBarrel as Sinon.SinonSpy);
+      92 |         } else {
+      93 |           Sinon.assert.notCalled(Flat.buildFlatBarrel as Sinon.SinonSpy);
+
+      at Object.fail (node_modules/sinon/lib/sinon/assert.js:23:27)
+      at failAssertion (node_modules/sinon/lib/sinon/assert.js:166:20)
+      at Object.assert.<computed> [as calledTwice] (node_modules/sinon/lib/sinon/assert.js:195:17)
+      at testStructure (src/builder.test.ts:90:24)
+      at Object.<anonymous> (src/builder.test.ts:104:9)
+
+  ● builder/builder module has a › buildBarrels function that › should write each barrel's header and content to disk
+
+    ENOENT: no such file or directory, open 'directory1/directory2/barrel.ts'
+
+      108 |       runBuilder(StructureOption.FLAT);
+      109 |       const checkContent = (address: string) => {
+    > 110 |         const result = fs.readFileSync(address, 'utf8');
+          |                           ^
+      111 |         expect(result).toEqual('header: flatContent');
+      112 |       };
+      113 |       checkContent('directory1/directory2/barrel.ts');
+
+      at checkContent (src/builder.test.ts:110:27)
+      at Object.<anonymous> (src/builder.test.ts:113:7)
+
+  ● builder/builder module has a › buildBarrels function that › should update the directory structure with the new barrel
+
+    TypeError: Cannot read properties of undefined (reading 'name')
+
+      117 |       runBuilder(StructureOption.FLAT);
+      118 |       directory.directories.forEach((subDirectory: Directory) => {
+    > 119 |         expect((subDirectory.barrel as FileTreeLocation).name).toEqual('barrel.ts');
+          |                                                          ^
+      120 |       });
+      121 |     });
+      122 |     it('should log useful information to the logger', () => {
+
+      at src/builder.test.ts:119:58
+          at Array.forEach (<anonymous>)
+      at Object.<anonymous> (src/builder.test.ts:118:29)
+
+  ● builder/builder module has a › buildBarrels function that › should log useful information to the logger
+
+    expect(received).toEqual(expected) // deep equality
+
+    Expected: 4
+    Received: 1
+
+      128 |         'Updating model barrel @ directory1/directory3/barrel.ts',
+      129 |       ];
+    > 130 |       expect(loggerSpy.callCount).toEqual(4);
+          |                                   ^
+      131 |       messages.forEach((message: string, barrel: number) => {
+      132 |         expect(loggerSpy.getCall(barrel).args[0]).toEqual(message);
+      133 |       });
+
+      at Object.<anonymous> (src/builder.test.ts:130:35)
+
+  ● builder/builder module has a › buildBarrels function that › should run the amount of times as the directory options length
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      135 |     it('should run the amount of times as the directory options length', () => {
+      136 |       runBuilder(StructureOption.FLAT);
+    > 137 |       expect(builderSpy.callCount).toBe(directory.directories.length);
+          |                                    ^
+      138 |     });
+      139 |   });
+      140 |   describe('buildBarrels function with empty barrel content that', () => {
+
+      at Object.<anonymous> (src/builder.test.ts:137:36)
+
+FAIL src/purge.test.ts
+  ● purge module has a › purge function that › should do nothing if the delete flag is disabled
+
+    expect(received).toBeTruthy()
+
+    Received: false
+
+      43 |
+      44 |       // Check FS has not been manipulated.
+    > 45 |       expect(fs.existsSync('directory1/barrel.ts')).toBeTruthy();
+         |                                                     ^
+      46 |     });
+      47 |     it('should log useful information to the logger', () => {
+      48 |       Purge.purge(directory, true, false, barrelName, logger);
+
+      at Object.<anonymous> (src/purge.test.ts:45:53)
+
+PASS src/fileTree.test.ts
+⬤  debug     Building directory tree for ./directory1
+⬤  debug     Found existing barrel @ directory1/barrel.ts
+⬤  debug     Building directory tree for directory1/directory2
+⬤  debug     Building directory tree for directory1/directory2/directory4
+⬤  debug     Building directory tree for directory1/directory3
+⬤  debug     Building directory tree for ./directory1
+⬤  debug     Found existing barrel @ directory1/barrel.ts
+⬤  debug     Building directory tree for directory1/directory2
+⬤  debug     Building directory tree for directory1/directory2/directory4
+⬤  debug     Building directory tree for directory1/directory3
+⬤  debug     Building directory tree for ./directory1
+⬤  debug     Found existing barrel @ directory1/barrel.ts
+⬤  debug     Building directory tree for directory1/directory2
+⬤  debug     Building directory tree for directory1/directory2/directory4
+⬤  debug     Building directory tree for directory1/directory3
+⬤  debug     Building directory tree for ./directory1
+⬤  debug     Found existing barrel @ directory1/barrel.ts
+⬤  debug     Building directory tree for directory1/directory2
+⬤  debug     Building directory tree for directory1/directory2/directory4
+⬤  debug     Building directory tree for directory1/directory3
+PASS src/utilities.test.ts
+PASS src/destinations.test.ts
+⬤  debug     Destinations:
+⬤  debug     ./directory1
+⬤  debug     Destinations:
+⬤  debug     ./directory1
+⬤  debug     Destinations:
+⬤  debug     directory1/directory2
+⬤  debug     directory1/directory3
+PASS src/index.test.ts
+⬤  debug     Destinations:
+⬤  debug     directory1/directory2
+⬤  debug     directory1/directory3
+⬤  debug     Destinations:
+⬤  debug     directory1/directory2/directory4
+⬤  debug     directory1/directory2
+⬤  debug     directory1/directory3
+⬤  debug     ./directory1
+⬤  debug     Destinations:
+⬤  debug     directory1/directory2/directory4
+⬤  debug     directory1/directory2
+⬤  debug     directory1/directory3
+⬤  debug     ./directory1
+⬤  debug     Destinations:
+⬤  debug     ./directory1
+⬤  debug     Destinations:
+⬤  debug     ./directory1
+⬤  debug     Destinations:
+⬤  debug     directory1/directory2
+⬤  debug     ./directory1
+⬤  debug     Destinations:
+⬤  debug     directory1/directory2
+⬤  debug     ./directory1
+✖  error     TypeError: _a.forEach is not a function 
+    at build (/home/runner/work/barrelsby/barrelsby/src/builder.ts:29:27)
+    at /home/runner/work/barrelsby/barrelsby/node_modules/jest-mock/build/index.js:854:25
+    at /home/runner/work/barrelsby/barrelsby/node_modules/jest-mock/build/index.js:449:39
+    at /home/runner/work/barrelsby/barrelsby/node_modules/jest-mock/build/index.js:457:13
+    at mockConstructor (/home/runner/work/barrelsby/barrelsby/node_modules/jest-mock/build/index.js:170:19)
+    at /home/runner/work/barrelsby/barrelsby/src/index.ts:57:11
+    at Generator.next (<anonymous>)
+    at /home/runner/work/barrelsby/barrelsby/src/index.ts:1598:40
+    at new Promise (<anonymous>)
+    at Object.<anonymous>.__awaiter (/home/runner/work/barrelsby/barrelsby/src/index.ts:1541:10)
+PASS src/args.test.ts
+PASS src/options/barrelName.test.ts
+PASS src/options/noSemicolon.test.ts
+PASS src/options/logger.test.ts
+⬤  debug     Using name barrel.ts
+⬤  debug     Using name barrel.ts
+⬤  debug     Using name barrel.ts
+PASS src/options/quoteCharacter.test.ts
+PASS src/options/baseUrl.test.ts
+PASS src/options/rootPath.test.ts
+PASS src/builders/header.test.ts
+
+=============================== Coverage summary ===============================
+Statements   : 96.6% ( 313/324 )
+Branches     : 82.24% ( 88/107 )
+Functions    : 98.64% ( 73/74 )
+Lines        : 96.79% ( 302/312 )
+================================================================================
+
+Test Suites: 2 failed, 15 passed, 17 total
+Tests:       8 failed, 72 passed, 80 total
+Snapshots:   0 total
+Time:        9.036 s
+Ran all test suites.
+##[error]Process completed with exit code 1.
+Post job cleanup.
+[command]/usr/bin/git version
+git version 2.56.1
+Temporarily overriding HOME='/home/runner/work/_temp/f3416988-4a90-44b1-8a05-a86dbb2e9629' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/barrelsby/barrelsby
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+http.https://github.com/.extraheader
+[command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Cleaning up orphan processes
+##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

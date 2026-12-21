@@ -9,6 +9,8 @@
 // triage(ciResult, baseResult) returns {class, keyLine}; keyLine is the most
 // telling error line, for the log and the morning report.
 
+import { isLoggerNoise, testKeyLine } from '../testlog.mjs';
+
 const FLAKY = [
   /Cache service responded/i,
   /\bETIMEDOUT\b/,
@@ -29,13 +31,18 @@ const afterMark = (line) => line.slice(line.indexOf(ERROR_MARK) + ERROR_MARK.len
 const normalize = (line) => line.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
- * The most telling error line of an excerpt: the first specific "##[error]"
- * line, else the first line naming an error, else a generic "##[error]" line,
- * else the last line.
+ * The most telling error line of an excerpt. With jest/mocha failures: the
+ * first failing test, its first error line and the summary. Otherwise the first
+ * specific "##[error]" line, else the first line naming an error (app logger
+ * lines like "✖  error ..." skipped), else a generic "##[error]" line, else the
+ * last line.
  */
 export function keyLine(excerpt) {
-  const lines = String(excerpt ?? '')
-    .split('\n')
+  const raw = String(excerpt ?? '').split('\n');
+  const tests = testKeyLine(raw, MAX_KEY_CHARS);
+  if (tests) return tests;
+  const lines = raw
+    .filter((line) => !isLoggerNoise(line))
     .map((line) => line.trim())
     .filter(Boolean);
   const marked = lines.filter((line) => line.includes(ERROR_MARK)).map(afterMark);
