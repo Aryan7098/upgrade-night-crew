@@ -93,6 +93,27 @@ describe('waitForCi', () => {
     assert.equal(result.logExcerpt, 'setup\n##[error]Cache service responded with 400');
   });
 
+  it('counts cancelled jobs apart in the log, but as failed in the result', async () => {
+    const { options, logs } = setup({
+      [CHECKS]: {
+        body: {
+          check_runs: [
+            checkRun(6, 'completed', 'cancelled'),
+            checkRun(9, 'completed', 'failure'),
+            checkRun(7, 'completed', 'cancelled'),
+            checkRun(8, 'completed', 'cancelled'),
+          ],
+        },
+      },
+      [LOG_9]: { body: '##[error]Cache service responded with 400\n' },
+    });
+    const result = await waitForCi(FORK, SHA, options);
+    assert.equal(result.conclusion, 'failure');
+    assert.equal(result.failedJobs.length, 4);
+    assert.equal(result.logExcerpt, '##[error]Cache service responded with 400', 'the excerpt is the real failure');
+    assert.equal(logs.at(-1), 'ci Aryan7098/barrelsby@abcdef0: 1 failed, 3 cancelled of 4 jobs (job 9)');
+  });
+
   it('re-polls saved runIds instead of waiting for new check runs', async () => {
     const { options, calls, logs } = setup({
       [jobsOf(111)]: [

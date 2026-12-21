@@ -33,6 +33,7 @@ const SYNC_REFUSED = new Set([409, 422]);
 
 export const workDir = () => path.resolve(process.env.NIGHT_SHIFT_WORK_DIR || 'work');
 export const baseStatePath = (name) => path.join(stateDir(), `base-${name}.json`);
+export const upgradeStatePath = (name, upstreamPr) => path.join(stateDir(), `upgrade-${name}-${upstreamPr}.json`);
 export const upgradeBranch = (upstreamPr) => `night-shift/pr-${upstreamPr}`;
 const repoUrl = (slug) => `https://github.com/${slug}.git`;
 const short = (sha) => String(sha).slice(0, 7);
@@ -271,6 +272,22 @@ async function runUpgrade(target, upstreamPr, ctx) {
   const prep = await prepUpgrade(job, baseRefFor(target, baseState), { ...ctx, target });
   if (prep.status !== 'ready') return { class: prep.status, keyLine: prep.reason, branch: prep.branch };
   const result = await watchAndTriage(target.fork, prep.headSha, baseState?.ci ?? null, ctx);
+  // The Fixer reads its CI excerpt from here; keep what it already wrote (needsHuman, attempts).
+  const file = upgradeStatePath(target.name, upstreamPr);
+  await writeJsonAtomic(file, {
+    ...(await readJson(file, {})),
+    name: target.name,
+    upstreamPr,
+    jobId: job.id,
+    checkedAt: new Date().toISOString(),
+    branch: prep.branch,
+    baseRef: prep.baseRef,
+    headSha: prep.headSha,
+    pr: prep.pr.number,
+    class: result.class,
+    keyLine: result.keyLine,
+    ci: result.ci,
+  });
   return { class: result.class, keyLine: result.keyLine, pr: prep.pr.url, headSha: prep.headSha, baseRef: prep.baseRef };
 }
 

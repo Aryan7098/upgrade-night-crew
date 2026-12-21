@@ -100,16 +100,32 @@ function addRunIds(known, checks) {
   return known.size > before;
 }
 
+/**
+ * "1 failed, 3 cancelled of 4 jobs": on a re-run GitHub cancels the rest of a
+ * matrix once one job fails, so cancelled jobs are counted on their own.
+ */
+export function failureSummary(failedCount, cancelledCount, total) {
+  const parts = [];
+  if (failedCount > 0) parts.push(`${failedCount} failed`);
+  if (cancelledCount > 0) parts.push(`${cancelledCount} cancelled`);
+  return `${parts.join(', ')} of ${total} jobs`;
+}
+
 async function finish({ gh, fork, label, checks, runIds, logger }) {
+  // Cancelled counts as failed for the result; only the log line tells them apart.
   const failed = checks.filter((check) => !PASSING.has(check.conclusion));
   const failedJobs = failed.map(({ name, jobId, url, runId }) => ({ name, jobId, url, runId }));
   if (failed.length === 0) {
     logger('ci', `${label}: all ${checks.length} jobs passed`);
     return { conclusion: 'success', failedJobs, logExcerpt: '', runIds };
   }
-  const names = failed.map((check) => check.name).join(', ');
-  logger('ci', `${label}: ${failed.length} of ${checks.length} jobs failed (${names})`);
-  const excerpt = await logExcerpt(fork, failed[0].jobId, { gh, logger });
+  const cancelled = failed.filter((check) => check.conclusion === 'cancelled');
+  const broken = failed.filter((check) => check.conclusion !== 'cancelled');
+  const named = broken.length > 0 ? broken : cancelled;
+  const names = named.map((check) => check.name).join(', ');
+  logger('ci', `${label}: ${failureSummary(broken.length, cancelled.length, checks.length)} (${names})`);
+  // A cancelled job's log only says it was cancelled: read a real failure's.
+  const excerpt = await logExcerpt(fork, named[0].jobId, { gh, logger });
   return { conclusion: 'failure', failedJobs, logExcerpt: excerpt, runIds };
 }
 
