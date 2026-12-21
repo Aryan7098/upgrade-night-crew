@@ -170,6 +170,7 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   const handedBase = new Set();
   const stops = [];
   const resumes = [];
+  const timelineItems = [];
   let sonarSentBack = 0;
   let policyRejected = 0;
 
@@ -185,8 +186,17 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
       if (message.includes('SonarQube quality gate failed')) sonarSentBack++;
       if (message.includes('policy-rejected:')) policyRejected++;
     } else if (event.agent === 'night') {
-      if (message.includes('process stopped')) stops.push(`${hhmm(event.ts)} ${message}`.trim());
-      if (message.includes('picked up again')) resumes.push(`${hhmm(event.ts)} ${message}`.trim());
+      const at = Date.parse(event.ts);
+      if (message.includes('process stopped')) {
+        const line = `${hhmm(event.ts)} ${message}`.trim();
+        stops.push(line);
+        timelineItems.push({ ms: Number.isFinite(at) ? at : 0, line });
+      }
+      if (message.includes('picked up again')) {
+        const line = `${hhmm(event.ts)} ${message}`.trim();
+        resumes.push(line);
+        timelineItems.push({ ms: Number.isFinite(at) ? at : 0, line });
+      }
     }
   }
   // Fallback: if no scout lines were logged, the ledger still names the PRs that were worked on.
@@ -253,6 +263,12 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
 
   const greenAlone = upgrades.filter((e) => e.status === 'passed' && !(upgradeState(e)?.attempts ?? []).some((a) => a.status === 'pushed') && baseFixRepos.has(repoOfId(e.id))).length;
   const proven = upgrades.filter((e) => e.status === 'passed').length;
+  const fixedByTirion = upgrades.filter((e) => e.status === 'passed' && (upgradeState(e)?.attempts ?? []).some((a) => a.status === 'pushed')).length;
+  const baseFixedByTirion = repos.filter((r) => {
+    if (!r.baseFix) return false;
+    const baseState = states[`${r.name}#base`] ?? null;
+    return (baseState?.attempts ?? []).some((a) => a.status === 'pushed');
+  }).length;
 
   // Tirion cost: every attempted run recorded in the state files of jobs in this night's ledger.
   let cost = 0;
@@ -293,6 +309,8 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     greenFromBaseAlone: greenAlone,
     handedToTirion: { upgrades: handedUpgrades.size, base: handedBase.size },
     proven,
+    fixedByTirion,
+    baseFixedByTirion,
     gaveUp,
     needsHuman,
     waiting,
@@ -302,6 +320,7 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     policyRejected,
     stops,
     resumes,
+    timeline: timelineItems.sort((a, b) => a.ms - b.ms).map((item) => item.line),
     tirionCostUsd: Math.round(cost * 100) / 100,
     tirionCostKnown: costKnown,
     tirionCostText: costKnown ? `$${(Math.round(cost * 100) / 100).toFixed(2)}` : 'unknown',
@@ -343,15 +362,15 @@ export function renderTemplate(facts) {
   }
   lines.push('');
   lines.push(
-    `  ${facts.handedToTirion.upgrades} code break${facts.handedToTirion.upgrades === 1 ? '' : 's'} handed to Tirion: ${facts.proven} fixed and proven on CI + SonarQube gate · ${facts.gaveUp.length} gave up (see below)`,
+    `  ${facts.handedToTirion.upgrades} code break${facts.handedToTirion.upgrades === 1 ? '' : 's'} handed to Tirion: ${facts.fixedByTirion} fixed and proven on CI + SonarQube gate · ${facts.gaveUp.length} gave up (see below)`,
   );
-  lines.push(`  ${facts.baseFixes} base fix${facts.baseFixes === 1 ? '' : 'es'}; ${facts.greenFromBaseAlone} PR${facts.greenFromBaseAlone === 1 ? '' : 's'} went green from the base fix alone.`);
+  lines.push(`  ${facts.baseFixes} base fix${facts.baseFixes === 1 ? '' : 'es'} (${facts.baseFixedByTirion} by Tirion); ${facts.greenFromBaseAlone} PR${facts.greenFromBaseAlone === 1 ? '' : 's'} went green from the base fix alone.`);
   lines.push(
     `  SonarQube sent ${facts.sonarSentBack} fix${facts.sonarSentBack === 1 ? '' : 'es'} back; the Gatekeeper rejected ${facts.policyRejected} change${facts.policyRejected === 1 ? '' : 's'} by diff policy.`,
   );
   if (facts.stops.length > 0 || facts.resumes.length > 0) {
     lines.push(`  ${facts.stops.length} stop${facts.stops.length === 1 ? '' : 's'} and ${facts.resumes.length} restart${facts.resumes.length === 1 ? '' : 's'} (no finished work repeated):`);
-    for (const line of [...facts.stops, ...facts.resumes]) lines.push(`  ${line}`);
+    for (const line of facts.timeline ?? [...facts.stops, ...facts.resumes]) lines.push(`  ${line}`);
   }
   lines.push(`  Tirion spend: ${facts.tirionCostText} · CI minutes waited: ${facts.ciMinutes} · shift length: ${facts.shift.text}`);
   lines.push('');

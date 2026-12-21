@@ -106,7 +106,9 @@ describe('morning report facts', () => {
 
     assert.equal(facts.baseFixes, 1);
     assert.equal(facts.greenFromBaseAlone, 1);
-    assert.equal(facts.proven, 3);
+    assert.equal(facts.proven, 3, 'three PRs passed the gate');
+    assert.equal(facts.fixedByTirion, 2, 'two passed PRs carry a Tirion commit');
+    assert.equal(facts.baseFixedByTirion, 1);
     assert.deepEqual(facts.handedToTirion, { upgrades: 3, base: 0 });
     assert.equal(facts.sonarSentBack, 1);
     assert.equal(facts.policyRejected, 1);
@@ -135,8 +137,8 @@ describe('morning report facts', () => {
 
     const text = renderTemplate(facts);
     assert.match(text, /^Good morning\. Night shift \d\d:\d\d → \d\d:\d\d \(9h 05m\), 3 repos, 5 red Dependabot PRs\./);
-    assert.match(text, /3 code breaks handed to Tirion: 3 fixed and proven on CI \+ SonarQube gate · 1 gave up \(see below\)/);
-    assert.match(text, /1 base fix; 1 PR went green from the base fix alone\./);
+    assert.match(text, /3 code breaks handed to Tirion: 2 fixed and proven on CI \+ SonarQube gate · 1 gave up \(see below\)/);
+    assert.match(text, /1 base fix \(1 by Tirion\); 1 PR went green from the base fix alone\./);
     assert.match(text, /SonarQube sent 1 fix back; the Gatekeeper rejected 1 change by diff policy\./);
     assert.match(text, /1 stop and 1 restart \(no finished work repeated\):/);
     assert.match(text, /Tirion spend: \$1\.70 · CI minutes waited: 5 · shift length: 9h 05m/);
@@ -162,6 +164,21 @@ describe('morning report facts', () => {
     assert.equal(facts.tirionCostKnown, false);
     assert.equal(facts.tirionCostText, 'unknown');
     assert.equal(facts.shift.minutes, 545, 'last log line to first log line when no endedAt');
+  });
+
+  it('lists stops and restarts in time order even when the resume line came first in the log', () => {
+    const events = [
+      { ts: '2026-12-21T18:05:00.000Z', agent: 'night', message: 'picked up again from step 2 of 6 (barrelsby#732@abc): wait_ci' },
+      { ts: '2026-12-21T17:00:00.000Z', agent: 'night', message: 'night shift starting' },
+      { ts: '2026-12-21T18:00:00.000Z', agent: 'night', message: 'process stopped (SIGINT) while waiting on CI' },
+    ];
+    const facts = computeFacts({ night: NIGHT, date: DATE, ledger: [], logEvents: events, states: {}, repoNames: [] });
+    assert.equal(facts.stops.length, 1);
+    assert.equal(facts.resumes.length, 1);
+    assert.ok(facts.timeline[0].includes('process stopped'));
+    assert.ok(facts.timeline[1].includes('picked up again'));
+    const text = renderTemplate(facts);
+    assert.ok(text.indexOf('process stopped') < text.indexOf('picked up again'));
   });
 
   it('pairs CI wait intervals and ignores unclosed or label-less lines', () => {
