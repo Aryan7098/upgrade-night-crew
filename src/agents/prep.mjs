@@ -204,7 +204,10 @@ export async function readBaseState(name) {
   return readJson(baseStatePath(name), null);
 }
 
-/** Branch upgrades start from: night-shift/base when the base needed a fix. */
+/**
+ * Branch upgrades start from: night-shift/base when it has Tirion fix commits
+ * (state.needsFix, set only by the night loop from the Fixer's attempts).
+ */
 export function baseRefFor(target, baseState) {
   return baseState?.needsFix ? BASE_BRANCH : target.defaultBranch;
 }
@@ -254,12 +257,17 @@ export async function saveTriage(file, result, sha, fields) {
   await writeJsonAtomic(file, { ...prev, ...fields, history: [...(prev.history ?? []), entry] });
 }
 
-async function runBase(target, ctx) {
+/**
+ * "prep <name> base": check the base's CI and record the result (class, key
+ * line, CI, history). needsFix and baseRef mean "night-shift/base has Tirion
+ * fix commits"; only the night loop sets them, so they are kept as they are.
+ */
+export async function runBase(target, ctx) {
   const base = await checkBase(target, ctx);
   const result = await watchAndTriage(target.fork, base.headSha, null, ctx);
-  // Still red after the flaky re-run: the base itself needs a fix.
-  const needsFix = result.ci.conclusion === 'failure';
-  const cls = needsFix ? 'base-broken' : result.class;
+  // Still red after the flaky re-run: the base itself is broken.
+  const red = result.ci.conclusion === 'failure';
+  const cls = red ? 'base-broken' : result.class;
   await saveTriage(baseStatePath(target.name), result, base.headSha, {
     name: target.name,
     checkedAt: new Date().toISOString(),
@@ -267,8 +275,6 @@ async function runBase(target, ctx) {
     pr: base.pr.number,
     class: cls,
     keyLine: result.keyLine,
-    needsFix,
-    baseRef: baseRefFor(target, { needsFix }),
     ci: result.ci,
   });
   return { class: cls, keyLine: result.keyLine, pr: base.pr.url, headSha: base.headSha };

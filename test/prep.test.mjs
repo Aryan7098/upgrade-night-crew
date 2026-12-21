@@ -6,7 +6,17 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { BASE_BRANCH, baseRefFor, checkBase, prepUpgrade, saveTriage, syncFork, watchAndTriage } from '../src/agents/prep.mjs';
+import {
+  BASE_BRANCH,
+  baseRefFor,
+  baseStatePath,
+  checkBase,
+  prepUpgrade,
+  runBase,
+  saveTriage,
+  syncFork,
+  watchAndTriage,
+} from '../src/agents/prep.mjs';
 import { readJson, writeJsonAtomic } from '../src/state.mjs';
 import { createGit, gitEnv } from '../src/git.mjs';
 import { createGitHub } from '../src/github.mjs';
@@ -180,6 +190,56 @@ describe('prepUpgrade', () => {
     assert.equal(baseRefFor(target, null), 'master');
     assert.equal(baseRefFor(target, { needsFix: false }), 'master');
     assert.equal(baseRefFor(target, { needsFix: true }), BASE_BRANCH);
+  });
+});
+
+describe('prep base CLI (runBase)', () => {
+  it('after a fix, a green base check keeps needsFix and baseRef and only adds to history', async () => {
+    process.env.NIGHT_SHIFT_STATE_DIR = path.join(workRoot, 'state');
+    try {
+      const sha = 'f'.repeat(40);
+      const { options, fake } = setup({
+        [openPrs(BASE_BRANCH)]: { body: [pr(12, [{ name: 'night-shift' }])] },
+        [`${FORK_API}/commits/${sha}/check-runs?per_page=100`]: {
+          body: {
+            check_runs: [
+              {
+                id: 9,
+                name: 'build (20.x)',
+                status: 'completed',
+                conclusion: 'success',
+                html_url: 'u',
+                details_url: `https://github.com/${target.fork}/actions/runs/111/job/9`,
+                app: { slug: 'github-actions' },
+              },
+            ],
+          },
+        },
+      });
+      fake.remote.set(BASE_BRANCH, sha); // night-shift/base already carries the fix
+      const attempts = [{ attempt: 1, status: 'pushed', sha, costUsd: 0.32, summary: 'Fix CI.' }];
+      const history = [{ at: 't0', sha: 'a'.repeat(40), class: 'flaky-infra', keyLine: 'Cache service responded with 400' }];
+      const file = baseStatePath(target.name);
+      await writeJsonAtomic(file, { needsFix: true, baseRef: BASE_BRANCH, attempts, history, needsHuman: 'drops Node 12' });
+
+      const result = await runBase(target, options);
+      assert.equal(result.class, 'passing');
+      const state = await readJson(file);
+      assert.equal(state.needsFix, true, 'still "has Tirion fix commits"');
+      assert.equal(state.baseRef, BASE_BRANCH);
+      assert.deepEqual(state.attempts, attempts);
+      assert.equal(state.needsHuman, 'drops Node 12');
+      assert.equal(state.ci.conclusion, 'success');
+      assert.deepEqual(
+        state.history.map((h) => [h.sha, h.class]),
+        [
+          ['a'.repeat(40), 'flaky-infra'],
+          [sha, 'passing'],
+        ],
+      );
+    } finally {
+      delete process.env.NIGHT_SHIFT_STATE_DIR;
+    }
   });
 });
 
