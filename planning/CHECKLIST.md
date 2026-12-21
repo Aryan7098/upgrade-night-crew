@@ -36,7 +36,7 @@ gh repo rename upgrade-night-crew --repo Aryan7098/night-shift-docs-drift --yes;
 4. SonarQube Cloud → **+** → Analyze new project → pick `barrelsby`, `passport-saml`, `leasot` → Set up, Automatic Analysis on. Check the project keys are `Aryan7098_barrelsby`, `Aryan7098_passport-saml`, `Aryan7098_leasot` (each project → Information). If they differ, fix them in prompt 2's targets.json.
 5. Edit your GitHub token (github.com/settings/personal-access-tokens → your token → Edit):
    - Repository access: **only** `barrelsby`, `passport-saml`, `leasot` (remove yaml/ajv/xstate)
-   - Permissions: **Contents** read/write, **Pull requests** read/write, **Workflows** read/write (the base fix edits CI files), **Actions** read (CI logs), **Commit statuses** read
+   - Permissions: **Contents** read/write, **Pull requests** read/write, **Workflows** read/write (the base fix edits CI files), **Actions** read/write (CI logs, and re-running flaky jobs), **Commit statuses** read
    - The token value doesn't change, so `.env` stays as it is.
 
 **Done when:** each fork's Actions tab shows its workflows, and SonarQube lists the 3 new projects.
@@ -138,6 +138,10 @@ fix(job, ci, attempt, lessons):
 4. Commit everything with message "fix: make <package> <to> work (night-shift attempt <attempt>)" (or "ci: fix workflow (night-shift attempt <attempt>)"), push, and return {status:"pushed", sha, summary, filesChanged, costUsd}.
 Log each step with the cost.
 
+Breaking-change flag: if Tirion's diff removes a Node version from a CI matrix or raises package.json "engines", the job is NOT a plain fix. Keep it a draft, set needsHuman:"drops Node <v>" in state, put that line at the top of the PR body, and log it. Real case: passport-saml#994 (chai 6) fails only on Node 18; engines says ">= 18". Dropping 18 may be the right call, but that's the maintainer's decision, not the crew's. Prefer a fix that keeps every supported Node version; drop one only if the log shows that's the only way.
+
+Also fix one log line in ciwatch: on a re-run GitHub cancels the remaining matrix jobs once one fails, so say "1 failed, 3 cancelled of 4 jobs", not "4 of 4 jobs failed". Treat cancelled as failed for the triage result.
+
 "node src/agents/fixer.mjs <name> <upstreamPr|base>" runs one attempt for a prepped job, using its last CI excerpt from state.
 Test: stub the tirion command with a small script (like cookbook 52's reviewer-cli.mjs) that edits a file and prints result-json; check the commit message, idempotent skip, and the exit-code mapping. Commit and push.
 ```
@@ -161,7 +165,10 @@ gate(job, ci):
 2. ci.conclusion must be "success" for all checks on the branch head.
 3. Poll SonarQube Cloud: GET https://sonarcloud.io/api/qualitygates/project_status?projectKey=<target.sonarProjectKey>&pullRequest=<fork PR number> with SONAR_TOKEN, every 2 minutes, up to 30 minutes. OK → pass. ERROR → fetch GET /api/issues/search?componentKeys=<key>&pullRequest=<n>&resolved=false and return {status:"gate-failed", issues} so the next Fixer attempt gets them. Timeout → "waiting".
 4. Pass: mark the fork PR ready for review (GraphQL markPullRequestReadyForReview), add label night-shift:ready, and comment a summary: the key error before, what Tirion changed, CI and Sonar results, Tirion cost. Fail: comment the reasons on the PR.
-Return {status: "passed"|"policy-rejected"|"ci-failed"|"gate-failed"|"waiting", reasons, issues, prUrl}.
+5. needsHuman set (e.g. "drops Node 12, 14, 16, 17"): never mark ready even if everything passes. Comment the summary plus the needsHuman reason and return "needs-human".
+6. Sonar answering "Component ... of pull request 'N' not found" means no PR analysis exists yet: keep polling inside the 30 minutes, then return "waiting" with reason "SonarQube has not analysed PR N" (never treat it as passed).
+7. Every comment goes through noCrossRefs (src/refs.mjs).
+Return {status: "passed"|"needs-human"|"policy-rejected"|"ci-failed"|"gate-failed"|"waiting", reasons, issues, prUrl}.
 
 "node src/agents/gatekeeper.mjs <name> <upstreamPr|base>" gates one job.
 Tests: each diff-policy rule with a small fixture diff, and gate polling against a stubbed fetch. Commit and push.
@@ -170,7 +177,7 @@ Tests: each diff-policy rule with a small fixture diff, and gate polling against
 ```powershell
 node src/agents/gatekeeper.mjs barrelsby base
 ```
-**Done when:** the barrelsby base PR is marked ready for review with the summary comment, and the Sonar gate says passed.
+**Done when:** the barrelsby base PR gets the summary comment, Sonar says passed, and the result is "needs-human" (it drops Node 12–17, so it must stay a draft). "Ready for review" gets proven later on an upgrade PR that drops nothing.
 
 ### Prompt 6: the night loop, checkpoints, pull-the-plug
 ```
