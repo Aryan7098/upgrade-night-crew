@@ -12,17 +12,23 @@ import {
   droppedNodeVersions,
   enginesMinMajor,
   fix,
+  FixerConfigError,
   interpretRun,
   nodeVersionsInWorkflow,
+  parseReply,
+  REPLY_INSTRUCTION,
+  runAttempt,
   trimBytes,
 } from '../src/agents/fixer.mjs';
 import { upgradeStatePath } from '../src/agents/prep.mjs';
 import { createGit, gitEnv } from '../src/git.mjs';
 import { createGitHub } from '../src/github.mjs';
-import { readJson } from '../src/state.mjs';
+import { queuePath, readJson, writeJsonAtomic } from '../src/state.mjs';
 import { stubFetch } from './fixtures/stub-fetch.mjs';
 
 const fakeTirion = fileURLToPath(new URL('./fixtures/fake-tirion.mjs', import.meta.url));
+// What fake-tirion's no-json mode replies.
+const NO_JSON_PROSE = `Switched chai to a dynamic import. ${'y'.repeat(400)}`;
 const BRANCH = 'night-shift/pr-994';
 const target = {
   name: 'passport-saml',
@@ -138,15 +144,18 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.equal(record.hasGithubToken, false);
     assert.equal(record.hasSonarToken, false);
     const wt = path.join(workRoot, 'wt', 'passport-saml-994');
-    for (const flag of ['--format', 'result-json', '--prompt-permission-mode', 'fail-on-ask', '--allow-network=deny', '--output-schema']) {
+    for (const flag of ['--format', 'result-json', '--prompt-permission-mode', 'fail-on-ask', '--allow-network=deny']) {
       assert.ok(record.args.includes(flag), flag);
     }
+    assert.ok(!record.args.includes('--output-schema'), 'the Claude plan provider has no --output-schema');
+    assert.ok(!existsSync(path.join(workRoot, 'fixer', 'output-schema.json')));
     assert.equal(record.args[record.args.indexOf('-C') + 1], wt);
     assert.equal(await fs.realpath(record.cwd), await fs.realpath(wt));
     const prompt = await fs.readFile(path.join(workRoot, 'fixer', 'passport-saml-994-attempt-1.md'), 'utf8');
     assert.match(prompt, /^This repo's CI fails after upgrading chai from 4\.5\.0 to 6\.3\.0\./);
     assert.match(prompt, /ERR_REQUIRE_ESM/);
     assert.match(prompt, /Past fixes and reviewer feedback to follow:\n- chai 4->5/);
+    assert.ok(prompt.endsWith(REPLY_INSTRUCTION));
     assert.ok(logs.some((line) => /pushed [0-9a-f]{7} \(1 files\), \$0\.42$/.test(line)), logs.join('\n'));
   });
 
@@ -215,6 +224,49 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.ok(!/"draft"/.test(patch.body), 'the PR is not marked ready');
     assert.ok(logs.some((line) => line.includes('needs a human, the fix drops Node 18')));
   });
+
+  it('without a json block, the git diff decides and the summary is the first 300 chars', async () => {
+    const { opts } = options('no-json');
+    const result = await fix(job, ci, 10, [], opts);
+    assert.equal(result.status, 'pushed');
+    assert.equal(result.summary, NO_JSON_PROSE.slice(0, 300));
+    assert.deepEqual(result.filesChanged, ['src/index.js']);
+    assert.equal(originLog('%s'), 'fix: make chai 6.3.0 work (night-shift attempt 10)');
+    assert.ok(logs.some((line) => line.includes('no valid json block') && line.includes('changed: true')));
+  });
+
+  it('an invalid json block and no diff is gave-up, not a failure', async () => {
+    const head = originLog('%H');
+    const { opts } = options('bad-json');
+    const result = await fix(job, ci, 11, [], opts);
+    assert.deepEqual(result, { status: 'gave-up', reason: 'Nothing to change.', costUsd: 0.42 });
+    assert.equal(originLog('%H'), head);
+  });
+
+  it('a CLI usage error or a missing tirion is config-error', async () => {
+    const head = originLog('%H');
+    const { opts } = options('cli-error');
+    const result = await fix(job, ci, 12, [], opts);
+    assert.equal(result.status, 'config-error');
+    assert.match(result.reason, /^error: cli: --output-schema is not supported/);
+    assert.ok(logs.some((line) => line.includes('CONFIG ERROR, stopping the night')), logs.join('\n'));
+
+    const missing = options('fix').opts;
+    missing.tirion = { command: path.join(tmp, 'missing', 'tirion.exe'), args: [] };
+    const notFound = await fix(job, ci, 13, [], missing);
+    assert.equal(notFound.status, 'config-error', notFound.reason);
+    assert.equal(originLog('%H'), head, 'nothing was pushed');
+  });
+
+  it('runAttempt: a config error throws, is not counted and writes nothing to state', async () => {
+    const statePath = upgradeStatePath('passport-saml', 994);
+    const state = { ci, fixAttempts: 4, lastFix: { attempt: 4, status: 'gave-up' } };
+    await writeJsonAtomic(queuePath(), [job]);
+    await writeJsonAtomic(statePath, state);
+    const { opts } = options('cli-error');
+    await assert.rejects(runAttempt(target, '994', opts), (err) => err instanceof FixerConfigError && /not counted/.test(err.message));
+    assert.deepEqual(await readJson(statePath), state);
+  });
 });
 
 describe('fixer pieces', () => {
@@ -225,16 +277,36 @@ describe('fixer pieces', () => {
     assert.equal(commitMessage({ repo: 'barrelsby', base: true }, 1), 'ci: fix workflow (night-shift attempt 1)');
   });
 
-  it('interpretRun maps exit codes', () => {
+  it('interpretRun maps exit codes and spots config errors', () => {
     const json = (o) => JSON.stringify(o);
-    const ok = json({ outcome: { status: 'success' }, final_text: 'done', structured_output: { changed: true, summary: 's' }, usage: { session: { cost_usd: 1.5 } } });
-    assert.equal(interpretRun({ exitCode: 0, stdout: ok }).status, 'changed');
-    assert.equal(interpretRun({ exitCode: 0, stdout: ok }).costUsd, 1.5);
+    const block = (o) => `Done.\n\n\`\`\`json\n${JSON.stringify(o)}\n\`\`\``;
+    const ok = json({ outcome: { status: 'success' }, final_text: block({ changed: true, summary: 's', confidence: 'high' }), usage: { session: { cost_usd: 1.5 } } });
+    const done = interpretRun({ exitCode: 0, stdout: ok });
+    assert.equal(done.status, 'finished');
+    assert.deepEqual(done.reply, { changed: true, summary: 's', confidence: 'high' });
+    assert.equal(done.prose, 'Done.');
+    assert.equal(done.costUsd, 1.5);
     for (const code of [75, 130, 143]) assert.equal(interpretRun({ exitCode: code, stdout: '' }).status, 'retry-later');
     assert.deepEqual(interpretRun({ exitCode: 1, stdout: json({ final_text: '  nope \n' }) }).reason, 'nope');
     assert.match(interpretRun({ exitCode: 2, stdout: '', stderr: 'bad flag' }).reason, /^tirion exited 2: bad flag$/);
-    assert.equal(interpretRun({ exitCode: 0, stdout: json({ structured_output: { changed: false, summary: 'x' } }) }).status, 'gave-up');
     assert.equal(interpretRun({ exitCode: 143, timedOut: true, stdout: '' }).status, 'retry-later');
+
+    const cli = 'error: cli: --output-schema is not supported for provider `claude_code` model `claude-opus-5-5`';
+    const fromStderr = interpretRun({ exitCode: 2, stdout: '', stderr: `${cli}\n` });
+    assert.deepEqual([fromStderr.status, fromStderr.reason], ['config-error', cli]);
+    assert.equal(interpretRun({ exitCode: 1, stdout: json({ final_text: cli }) }).status, 'config-error');
+    assert.equal(interpretRun({ exitCode: 1, stdout: '', stderr: 'spawn tirion ENOENT' }).status, 'config-error');
+    assert.equal(interpretRun({ exitCode: 1, stdout: json({ final_text: 'ENOENT in the test log' }) }).status, 'gave-up');
+  });
+
+  it('parseReply reads the last json block and rejects bad ones', () => {
+    const fence = '```';
+    const two = `${fence}json\n{"changed": false, "summary": "a", "confidence": "low"}\n${fence}\nthen\n${fence}json\n{"changed": true, "summary": " b ", "confidence": "high"}\n${fence}`;
+    assert.deepEqual(parseReply(two), { changed: true, summary: 'b', confidence: 'high' });
+    assert.equal(parseReply(`${fence}json\n{"changed": tru\n${fence}`), null);
+    assert.equal(parseReply(`${fence}json\n{"summary": "x"}\n${fence}`), null);
+    assert.equal(parseReply('no block here'), null);
+    assert.equal(parseReply(`${fence}json\n{"changed": true, "confidence": "very"}\n${fence}`).confidence, 'low');
   });
 
   it('finds Node versions in workflows and engines', () => {
@@ -278,6 +350,7 @@ describe('fixer pieces', () => {
     const base = buildTask({ job: { repo: 'barrelsby', base: true }, ci: { logExcerpt: '##[error]Cache service responded with 400' } });
     assert.match(base, /^This repo's CI fails before any upgrade\. Fix the CI so it runs on supported runners: here's the log:/);
     assert.match(base, /Prefer updating \.github\/workflows/);
+    assert.ok(base.endsWith(REPLY_INSTRUCTION) && task.endsWith(REPLY_INSTRUCTION));
     assert.equal(trimBytes('abc', 10), 'abc');
   });
 });

@@ -6,7 +6,9 @@
 //   2. Tirion headless in that worktree, run the way Omega cookbook 52 runs a CLI
 //      as a subagent: CommandSubagentRunner + createShellSubagentProfile in a
 //      LocalSandbox with inheritEnv:false, so no token reaches Tirion
-//   3. read result-json: exit 75/130/143 -> retry-later, exit 1 or changed:false -> gave-up
+//   3. read result-json and the reply's last ```json block (the git diff decides
+//      what changed): exit 75/130/143 -> retry-later, exit 1 or no change -> gave-up,
+//      a CLI usage error or a missing tirion binary -> config-error (not an attempt)
 //   4. commit "fix: make <package> <to> work (night-shift attempt <n>)", push
 // A fix that drops a Node version (CI matrix or package.json engines) is not a
 // plain fix: it gets needsHuman in state and a line on top of the draft PR.
@@ -56,17 +58,15 @@ const TIRION_HOST_ENV = [
   'LANG',
 ];
 
-export const OUTPUT_SCHEMA = {
-  type: 'object',
-  properties: {
-    changed: { type: 'boolean' },
-    summary: { type: 'string' },
-    filesChanged: { type: 'array', items: { type: 'string' } },
-    confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
-  },
-  required: ['changed', 'summary', 'filesChanged', 'confidence'],
-  additionalProperties: false,
-};
+// The Claude plan provider has no --output-schema, so the task asks for a
+// ```json block at the end of the reply instead.
+export const REPLY_INSTRUCTION =
+  'When you are done, end your reply with one fenced ```json block: {"changed": boolean, "summary": string, "confidence": "low"|"medium"|"high"}';
+const FALLBACK_SUMMARY_CHARS = 300;
+const JSON_BLOCK = /```json[^\S\n]*\r?\n([\s\S]*?)```/gi;
+const CONFIDENCE = new Set(['low', 'medium', 'high']);
+const CLI_ERROR_LINE = /^error: cli:.*$/m;
+const NOT_FOUND = /\bENOENT\b|command not found|is not recognized as an internal or external command|cannot find the file/i;
 
 const short = (sha) => String(sha).slice(0, 7);
 const isBase = (job) => job.base === true || job.upstreamPr === 'base';
@@ -132,6 +132,8 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
       ...lessonsSection(lessons),
       ...previousAttemptSection(ci, attempt),
       'You cannot run commands: CI will test your change.',
+      '',
+      REPLY_INSTRUCTION,
     ].join('\n');
   }
   const changes = (job.packages ?? []).map(packageChange).join(', ') || job.title;
@@ -153,6 +155,8 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
     '- Keep every Node version the package supports (the CI matrix and package.json "engines"). Drop one only if the log shows that is the only way, and say so in your summary.',
     '- Change as little as possible.',
     '- You cannot run commands: CI will test your change.',
+    '',
+    REPLY_INSTRUCTION,
   ].join('\n');
 }
 
@@ -339,40 +343,82 @@ export function parseResultJson(stdout) {
 
 const trimReason = (text) => String(text ?? '').trim().slice(0, REASON_MAX_CHARS);
 
+/** The reply's last ```json block as {changed, summary, confidence}, or null when it is missing or invalid. */
+export function parseReply(finalText) {
+  const last = [...String(finalText ?? '').matchAll(JSON_BLOCK)].at(-1);
+  if (!last) return null;
+  let value;
+  try {
+    value = JSON.parse(last[1]);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object' || typeof value.changed !== 'boolean') return null;
+  return {
+    changed: value.changed,
+    summary: typeof value.summary === 'string' ? value.summary.trim() : '',
+    confidence: CONFIDENCE.has(value.confidence) ? value.confidence : 'low',
+  };
+}
+
+/** final_text without its last ```json block, trimmed. */
+export function replyProse(finalText) {
+  const text = String(finalText ?? '');
+  const last = [...text.matchAll(JSON_BLOCK)].at(-1);
+  if (!last) return text.trim();
+  return (text.slice(0, last.index) + text.slice(last.index + last[0].length)).trim();
+}
+
+/** Why a run is a configuration problem (bad CLI usage, no tirion binary), or null. */
+function configError({ exitCode, result, finalText, stderr }) {
+  if (exitCode === 0) return null;
+  for (const text of [String(stderr ?? ''), finalText]) {
+    const line = CLI_ERROR_LINE.exec(text.trim())?.[0];
+    if (line) return line.trim();
+  }
+  if (!result && NOT_FOUND.test(String(stderr ?? ''))) return `tirion could not start: ${trimReason(stderr).slice(0, 300)}`;
+  return null;
+}
+
 /**
- * Map Tirion's exit code and result-json to the Fixer's outcome:
- * {status: 'retry-later'|'gave-up'|'changed', reason?, costUsd, output}.
+ * Map Tirion's exit code and result-json to an outcome:
+ * {status: 'config-error'|'retry-later'|'gave-up'|'finished', reason?, costUsd, reply, prose, outcome}.
+ * 'finished' still needs the git diff to say whether anything changed.
  */
 export function interpretRun({ exitCode, timedOut = false, stdout, stderr }) {
   const result = parseResultJson(stdout);
-  const costUsd = costFrom(result);
-  const output = result?.structured_output ?? null;
-  const said = trimReason(result?.final_text) || trimReason(stderr).slice(-REASON_MAX_CHARS);
+  const finalText = String(result?.final_text ?? '');
+  const base = {
+    costUsd: costFrom(result),
+    reply: parseReply(finalText),
+    prose: replyProse(finalText),
+    outcome: result?.outcome?.status ?? null,
+  };
+  const config = configError({ exitCode, result, finalText, stderr });
+  if (config) return { ...base, status: 'config-error', reason: config };
   if (RETRY_LATER_EXITS.has(exitCode)) {
-    return { status: 'retry-later', reason: `tirion exited ${exitCode} (${RETRY_LATER_EXITS.get(exitCode)})`, costUsd, output };
+    return { ...base, status: 'retry-later', reason: `tirion exited ${exitCode} (${RETRY_LATER_EXITS.get(exitCode)})` };
   }
-  if (timedOut) return { status: 'gave-up', reason: 'Tirion ran out of time', costUsd, output };
-  if (exitCode === 1) return { status: 'gave-up', reason: said || 'tirion exited 1', costUsd, output };
-  if (exitCode !== 0) return { status: 'gave-up', reason: `tirion exited ${exitCode}: ${said}`.trim(), costUsd, output };
-  if (output?.changed === false) return { status: 'gave-up', reason: said || trimReason(output.summary) || 'no change', costUsd, output };
-  return { status: 'changed', outcome: result?.outcome?.status ?? null, costUsd, output, finalText: said };
+  const said = trimReason(base.prose) || trimReason(stderr);
+  if (timedOut) return { ...base, status: 'gave-up', reason: 'Tirion ran out of time' };
+  if (exitCode === 1) return { ...base, status: 'gave-up', reason: said || 'tirion exited 1' };
+  if (exitCode !== 0) return { ...base, status: 'gave-up', reason: `tirion exited ${exitCode}: ${said}`.trim() };
+  return { ...base, status: 'finished' };
 }
 
 function writeRunFiles(workRoot, slug, attempt, task) {
   const dir = path.join(workRoot, 'fixer');
   mkdirSync(dir, { recursive: true });
-  const schemaFile = path.join(dir, 'output-schema.json');
-  writeFileSync(schemaFile, `${JSON.stringify(OUTPUT_SCHEMA, null, 2)}\n`, 'utf8');
   const promptFile = path.join(dir, `${slug}-attempt-${attempt}.md`);
   writeFileSync(promptFile, task, 'utf8');
-  return { schemaFile, promptFile };
+  return { promptFile };
 }
 
 /**
  * Run Tirion headless in `worktree` through Omega's CommandSubagentRunner.
- * The prompt and schema files live outside the worktree so they are never committed.
+ * The prompt file lives outside the worktree so it is never committed.
  */
-export async function runTirion({ worktree, task, promptFile, schemaFile, tirion = {}, timeoutMin = DEFAULT_TIMEOUT_MIN, runner = new CommandSubagentRunner() }) {
+export async function runTirion({ worktree, task, promptFile, tirion = {}, timeoutMin = DEFAULT_TIMEOUT_MIN, runner = new CommandSubagentRunner() }) {
   const timeoutMs = timeoutMin * 60_000;
   const profile = createShellSubagentProfile({
     id: 'night-shift-fixer',
@@ -390,8 +436,6 @@ export async function runTirion({ worktree, task, promptFile, schemaFile, tirion
       '--prompt-permission-mode',
       'fail-on-ask',
       '--allow-network=deny',
-      '--output-schema',
-      `@${schemaFile}`,
     ],
     timeoutMs,
     description: 'Edits one upgrade branch in a throwaway worktree; CI tests the result.',
@@ -451,8 +495,9 @@ async function cloneFor(target, ctx, options) {
 
 /**
  * One Fixer attempt. Resolves {status: 'pushed', sha, summary, filesChanged,
- * costUsd, needsHuman?}, {status: 'gave-up', reason, costUsd} or
- * {status: 'retry-later', reason, costUsd}.
+ * costUsd, needsHuman?}, {status: 'gave-up', reason, costUsd},
+ * {status: 'retry-later', reason, costUsd} or {status: 'config-error', reason}
+ * (a CLI usage error or no tirion binary: the night must stop, not move on).
  * Options: target, gh, git, logger, workRoot, cloneDir, tirion {command, args},
  * runner, timeoutMin, originalCi.
  */
@@ -482,18 +527,34 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
     const run = await runTirion({ worktree: wt, task, ...files, tirion: options.tirion, timeoutMin: options.timeoutMin, runner: options.runner });
     const outcome = interpretRun(run);
     costUsd = outcome.costUsd;
-    if (outcome.status !== 'changed') {
+    if (outcome.status === 'config-error') {
+      ctx.logger('fixer', `${label}: CONFIG ERROR, stopping the night (not counted as an attempt): ${outcome.reason}`);
+      return { status: 'config-error', reason: outcome.reason, costUsd };
+    }
+    if (outcome.status !== 'finished') {
       ctx.logger('fixer', `${label}: ${outcome.status} (${outcome.reason}), ${money(costUsd)}`);
       return { status: outcome.status, reason: outcome.reason, costUsd };
     }
+    // The git diff is the truth for "changed"; the reply only adds a summary.
     const status = await ctx.git(['status', '--porcelain'], { cwd: wt });
-    if (status.stdout.trim() === '') {
-      const reason = 'Tirion reported a change but the worktree is unchanged';
+    const changed = status.stdout.trim() !== '';
+    const reply = outcome.reply ?? {
+      changed,
+      summary: outcome.prose.slice(0, FALLBACK_SUMMARY_CHARS),
+      confidence: 'low',
+    };
+    if (!outcome.reply) {
+      ctx.logger('fixer', `${label}: no valid json block in Tirion's reply, going by the git diff (changed: ${changed})`);
+    } else if (outcome.reply.changed !== changed) {
+      ctx.logger('fixer', `${label}: Tirion said changed: ${outcome.reply.changed}, the git diff says ${changed}; going by the diff`);
+    }
+    if (!changed) {
+      const reason = trimReason(outcome.prose) || trimReason(reply.summary) || 'Tirion made no change';
       ctx.logger('fixer', `${label}: gave-up (${reason}), ${money(costUsd)}`);
       return { status: 'gave-up', reason, costUsd };
     }
-    summary = trimReason(outcome.output?.summary) || outcome.finalText || 'Tirion fix';
-    ctx.logger('fixer', `${label}: Tirion finished (${outcome.outcome ?? 'no outcome'}), ${money(costUsd)}`);
+    summary = trimReason(reply.summary) || trimReason(outcome.prose) || 'Tirion fix';
+    ctx.logger('fixer', `${label}: Tirion finished (${outcome.outcome ?? 'no outcome'}, confidence ${reply.confidence}), ${money(costUsd)}`);
     await ctx.git(['add', '-A'], { cwd: wt });
     await ctx.git(['commit', '--quiet', '-m', commitMessage(job, attempt), '-m', summary], { cwd: wt });
     sha = (await ctx.git(['rev-parse', 'HEAD'], { cwd: wt })).stdout.trim();
@@ -529,28 +590,47 @@ async function loadJob(target, what) {
   return { job, statePath: upgradeStatePath(target.name, upstreamPr) };
 }
 
-async function main([name, what]) {
-  if (!name || !what) throw new Error(USAGE);
-  const target = findTarget(name);
+/** A setup problem (CLI usage, no tirion binary): stop, don't count an attempt. */
+export class FixerConfigError extends Error {
+  constructor(reason) {
+    super(`CONFIG ERROR, stopping (not counted as an attempt): ${reason}`);
+    this.name = 'FixerConfigError';
+    this.reason = reason;
+  }
+}
+
+/**
+ * One attempt for a prepped job, using its last CI result from state, and
+ * record it there. A config error throws FixerConfigError and writes nothing.
+ */
+export async function runAttempt(target, what, options = {}) {
   const { job, statePath } = await loadJob(target, what);
   const state = await readJson(statePath, null);
   if (!state?.ci) {
-    throw new Error(`no CI result in ${path.basename(statePath)}: run "node src/agents/prep.mjs ${name} ${what}" first`);
+    throw new Error(`no CI result in ${path.basename(statePath)}: run "node src/agents/prep.mjs ${target.name} ${what}" first`);
   }
-  loadEnv();
-  if (!process.env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is missing: the Fixer pushes to the fork');
   const attempt = (state.fixAttempts ?? 0) + 1;
   const originalCi = state.originalCi ?? state.ci;
-  const result = await fix(job, state.ci, attempt, [], { target, originalCi });
+  const result = await fix(job, state.ci, attempt, [], { ...options, target, originalCi });
+  if (result.status === 'config-error') throw new FixerConfigError(result.reason);
   const latest = await readJson(statePath, {});
   const counted = result.status === 'retry-later' ? attempt - 1 : attempt;
   await writeJsonAtomic(statePath, { ...latest, originalCi, fixAttempts: counted, lastFix: { attempt, at: new Date().toISOString(), ...result } });
+  return result;
+}
+
+async function main([name, what]) {
+  if (!name || !what) throw new Error(USAGE);
+  const target = findTarget(name);
+  loadEnv();
+  if (!process.env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is missing: the Fixer pushes to the fork');
+  const result = await runAttempt(target, what);
   console.log(JSON.stringify(result, null, 2));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main(process.argv.slice(2)).catch((err) => {
     console.error(`fixer: ${err.message}`);
-    process.exitCode = 1;
+    process.exitCode = err instanceof FixerConfigError ? 2 : 1;
   });
 }

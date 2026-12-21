@@ -35,15 +35,33 @@ function capBytes(lines) {
   return Buffer.from(text, 'utf8').subarray(-EXCERPT_MAX_BYTES).toString('utf8').replace(/^\uFFFD+/, '');
 }
 
+// git clone/fetch progress: noise that would crowd the error out of the excerpt.
+const GIT_PROGRESS =
+  /^(?:remote: .*\d+%|(?:remote: )?(?:Receiving objects|Resolving deltas|Counting objects|Compressing objects|Enumerating objects|Unpacking objects|Updating files):)/;
+
+/** Collapse runs of identical lines into one line marked "[repeated N times]". */
+export function collapseRepeats(lines) {
+  const out = [];
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    count++;
+    if (lines[i + 1] === lines[i]) continue;
+    out.push(count > 1 && lines[i].trim() !== '' ? `${lines[i]} [repeated ${count} times]` : lines[i]);
+    count = 0;
+  }
+  return out;
+}
+
 /**
- * Turn a raw job log into an excerpt: ANSI codes and timestamp prefixes
- * stripped, the 80 lines before the first "##[error]" plus that line (or the
+ * Turn a raw job log into an excerpt: ANSI codes, timestamp prefixes and git
+ * progress lines stripped, repeated lines collapsed, the 80 lines before the first "##[error]" plus that line (or the
  * last 80 lines when there is none), at most 8 KB (oldest lines dropped first).
  */
 export function excerptFromLog(text) {
-  const lines = stripVTControlCharacters(String(text ?? '').replace(/^\uFEFF/, ''))
+  const raw = stripVTControlCharacters(String(text ?? '').replace(/^\uFEFF/, ''))
     .split(/\r?\n/)
     .map((line) => line.replace(TIMESTAMP, ''));
+  const lines = collapseRepeats(raw.filter((line) => !GIT_PROGRESS.test(line.trimStart())));
   while (lines.length > 0 && lines.at(-1).trim() === '') lines.pop();
   const at = lines.findIndex((line) => line.includes(ERROR_MARK));
   const kept = at === -1 ? lines.slice(-EXCERPT_LINES) : lines.slice(Math.max(0, at - EXCERPT_LINES), at + 1);

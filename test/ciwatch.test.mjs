@@ -162,6 +162,26 @@ describe('excerptFromLog', () => {
     assert.ok(!out.join('\n').includes(ESC) && !out.join('\n').includes('2026-'));
   });
 
+  it('drops git progress lines and collapses repeats before the cap', () => {
+    const log = [
+      `${stamp}important context`,
+      `${stamp}Receiving objects:  42% (420/1000), 1.2 MiB | 3 MiB/s`,
+      `${stamp}Resolving deltas: 100% (300/300), done.`,
+      `${stamp}remote: Counting objects:  12% (12/100)`,
+      `${stamp}remote: Compressing objects: 100% (80/80), done.`,
+      `${stamp}Counting objects: 5, done.`,
+      `${stamp}Compressing objects: 100% (3/3), done.`,
+      ...Array.from({ length: 200 }, () => `${stamp}npm warn deprecated ${'z'.repeat(80)}`),
+      `${stamp}remote: Enumerating objects: 5, done.`,
+      `${stamp}##[error]boom`,
+    ].join('\n');
+    assert.deepEqual(excerptFromLog(log).split('\n'), [
+      'important context',
+      `npm warn deprecated ${'z'.repeat(80)} [repeated 200 times]`,
+      '##[error]boom',
+    ]);
+  });
+
   it('keeps the last 80 lines when there is no ##[error]', () => {
     const out = excerptFromLog(`${numbered(100).join('\n')}\n\n`).split('\n');
     assert.equal(out.length, 80);
