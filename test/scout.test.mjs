@@ -181,6 +181,45 @@ describe('scout', () => {
   });
 });
 
+describe('scout with an old-format queue', () => {
+  let tmp;
+
+  before(async () => {
+    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'night-crew-oldqueue-'));
+    process.env.NIGHT_SHIFT_STATE_DIR = path.join(tmp, 'state');
+    process.env.NIGHT_SHIFT_RUNS_DIR = path.join(tmp, 'runs');
+    process.env.NIGHT_SHIFT_QUIET = '1';
+  });
+
+  after(async () => {
+    delete process.env.NIGHT_SHIFT_STATE_DIR;
+    delete process.env.NIGHT_SHIFT_RUNS_DIR;
+    delete process.env.NIGHT_SHIFT_QUIET;
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  it('ignores a non-array queue.json, logs it, and starts from an empty list', async () => {
+    await writeJsonAtomic(queuePath(), { repos: ['yaml'], snippets: [{ id: 'old' }] });
+    const prKey = '/repos/node-saml/passport-saml/pulls?state=open&per_page=100';
+    const checksKey =
+      '/repos/node-saml/passport-saml/commits/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/check-runs?per_page=100';
+    const stub = stubFetch({
+      [prKey]: { body: fixture[prKey].body.slice(0, 1) },
+      [checksKey]: fixture[checksKey],
+    });
+    const gh = createGitHub({ token: 'test-token', fetch: stub.fetch, logger: () => {} });
+    const jobs = await scout(target, { gh });
+
+    assert.deepEqual(await readJson(queuePath()), jobs);
+    assert.deepEqual(
+      jobs.map((job) => job.id),
+      ['passport-saml#994@a1b2c3d'],
+    );
+    const logFile = path.join(tmp, 'runs', localDate(), 'night.log');
+    assert.match(await fs.readFile(logFile, 'utf8'), /queue {6}ignoring old-format state\/queue\.json/);
+  });
+});
+
 describe('scout CLI', () => {
   it('rejects an unknown target before calling GitHub', () => {
     assert.throws(

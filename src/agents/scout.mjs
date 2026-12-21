@@ -99,7 +99,11 @@ function describePackage({ name, from, to }) {
 
 async function saveJobs(repo, jobs) {
   const file = queuePath();
-  const queue = await readJson(file, []);
+  let queue = await readJson(file, []);
+  if (!Array.isArray(queue)) {
+    log('queue', 'ignoring old-format state/queue.json');
+    queue = [];
+  }
   const others = queue.filter((job) => job.repo !== repo);
   await writeJsonAtomic(file, [...others, ...jobs]);
 }
