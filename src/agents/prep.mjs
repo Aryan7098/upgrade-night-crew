@@ -151,7 +151,9 @@ function upgradeBody(target, job, baseRef) {
   return [
     `Night-shift copy of ${upstreamRef(target.upstream, job.upstreamPr)} (${job.title}).`,
     '',
-    `Built from \`${baseRef}\` plus the bot's commit(s), so this fork's CI tests the upgrade.`,
+    baseRef === BASE_BRANCH
+      ? `Built on \`${BASE_BRANCH}\` (see the base PR, which fixes this fork's CI) plus the bot's commit(s), so this fork's CI tests the upgrade on a healthy base.`
+      : `Built from \`${baseRef}\` plus the bot's commit(s), so this fork's CI tests the upgrade.`,
     'It stays a draft until CI and the SonarQube quality gate pass. Opened by Upgrade Night Crew; it never merges.',
   ].join('\n');
 }

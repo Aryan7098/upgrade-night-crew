@@ -10,6 +10,7 @@ import { baseFixBody } from '../src/agents/fixer.mjs';
 import { beforeKeyLines, checkDiffPolicy, costLine, gate, parseDiff, READY_LABEL } from '../src/agents/gatekeeper.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { createSonar } from '../src/sonar.mjs';
+import { writeJsonAtomic } from '../src/state.mjs';
 import { stubFetch } from './fixtures/stub-fetch.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -205,7 +206,7 @@ function setup(sonarRoutes, { comments = [], diff, breaking } = {}) {
   const posted = () => stub.calls.filter((c) => c.method === 'POST').map((c) => [c.key, JSON.parse(c.body)]);
   const comments_ = () => posted().filter(([key]) => key.endsWith('/comments')).map(([, body]) => body.body);
   const patched = () => stub.calls.filter((c) => c.method === 'PATCH').map((c) => [c.key, JSON.parse(c.body).body]);
-  return { options, calls: stub.calls, posted, patched, comments: comments_, waits, logs, elapsedMin: () => t / 60_000 };
+  return { options, gitCalls: fakeGit.calls, calls: stub.calls, posted, patched, comments: comments_, waits, logs, elapsedMin: () => t / 60_000 };
 }
 
 describe('gate', () => {
@@ -235,10 +236,29 @@ describe('gate', () => {
     assert.match(comment, /<!-- night-shift-gate passed f1f1f1f1/);
   });
 
-  it('a re-run does not comment twice', async () => {
-    const s = setup({ [QG]: gateStatus('OK') }, { comments: [{ body: `old\n\n<!-- night-shift-gate passed ${HEAD} -->` }] });
-    assert.equal((await gate(job, greenCi, s.options)).status, 'passed');
-    assert.deepEqual(s.comments(), []);
+  it('a re-run edits its marker comment when the text changed, and leaves an identical one alone', async () => {
+    const routes = { [QG]: gateStatus('OK'), [`${FORK}/issues/comments/9`]: { body: {} } };
+    const stale = setup(routes, { comments: [{ id: 9, body: `**Before:** unknown\n\n<!-- night-shift-gate passed ${HEAD} -->` }] });
+    assert.equal((await gate(job, greenCi, stale.options)).status, 'passed');
+    assert.deepEqual(stale.comments(), [], 'no second comment');
+    const edits = stale.calls.filter((c) => c.method === 'PATCH' && c.key === `${FORK}/issues/comments/9`);
+    assert.equal(edits.length, 1);
+    const body = JSON.parse(edits[0].body).body;
+    assert.match(body, /\*\*Tirion cost:\*\* \$0\.77 over 3 attempts/);
+    assert.ok(body.endsWith(`<!-- night-shift-gate passed ${HEAD} -->`));
+
+    const same = setup(routes, { comments: [{ id: 9, body }] });
+    await gate(job, greenCi, same.options);
+    assert.ok(!same.calls.some((c) => c.key.includes('/issues/comments')), 'identical: nothing posted or edited');
+  });
+
+  it('an upgrade on a fixed base is measured against night-shift/base, not master', async () => {
+    const s = setup({ [QG]: gateStatus('OK') }, { breaking: true });
+    await writeJsonAtomic(s.options.statePath, { baseRef: 'night-shift/base' });
+    await gate(job, greenCi, { ...s.options, state: { ...state, baseRef: 'night-shift/base' } });
+    assert.ok(s.gitCalls.includes(`diff --name-only origin/night-shift/base ${HEAD}`), s.gitCalls.join(' | '));
+    assert.ok(s.gitCalls.some((c) => c.startsWith('log --first-parent') && c.includes(`origin/night-shift/base..${HEAD}`)));
+    assert.ok(!s.gitCalls.some((c) => c.includes('origin/master')), 'master is never the comparison');
   });
 
   it('a PR SonarQube never analyses is "waiting" after 30 min, never passed', async () => {

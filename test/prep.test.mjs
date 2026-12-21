@@ -147,6 +147,7 @@ describe('prepUpgrade', () => {
       { title: '[night-shift] Bump chai from 4.5.0 to 6.3.0', head: branch, base: 'master', draft: true },
     );
     assert.match(created.body, /^Night-shift copy of `node-saml\/passport-saml#994` \(/);
+    assert.match(created.body, /Built on `night-shift\/base` \(see the base PR, which fixes this fork's CI\)/);
     assertNoUpstreamReference(created.body);
     assertNoUpstreamReference(created.title);
     assert.deepEqual(writes(calls)[1], ['POST', `${FORK_API}/issues/13/labels`, '{"labels":["night-shift"]}']);

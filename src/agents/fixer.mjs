@@ -159,6 +159,9 @@ function previousAttemptSection(ci, attempt) {
   if (ci?.sonarIssues && (!Array.isArray(ci.sonarIssues) || ci.sonarIssues.length > 0)) {
     return ['SonarQube rejected it:', sonarText(ci.sonarIssues), ''];
   }
+  if (Array.isArray(ci?.gateReasons) && ci.gateReasons.length > 0) {
+    return ['The Gatekeeper rejected it:', ...ci.gateReasons.map((reason) => `- ${reason}`), ''];
+  }
   return ['Your previous attempt still failed with:', fenced(ci?.logExcerpt), ''];
 }
 
@@ -620,6 +623,16 @@ async function reconcileNeedsHuman({ gh, logger }, { target, job, branch, breaki
 }
 
 /**
+ * The ref a job's own changes are measured against: for an upgrade built on a
+ * fixed base, origin/night-shift/base (so the base's workflow changes neither
+ * flag nor reject every upgrade); otherwise the fork's default branch.
+ */
+export function compareRef(target, job, state) {
+  const ref = !isBase(job) && state?.baseRef ? state.baseRef : target.defaultBranch;
+  return `origin/${ref}`;
+}
+
+/**
  * Bring state and the draft PR body in line with the branch at `head`:
  * needsHuman recomputed against the fork's default branch (not the previous
  * attempt), and for the base PR the list of fix commits. Used by the Fixer
@@ -628,7 +641,7 @@ async function reconcileNeedsHuman({ gh, logger }, { target, job, branch, breaki
 export async function syncPrBody(ctx, { target, job, dir, head, statePath, label }) {
   const branch = isBase(job) ? BASE_BRANCH : upgradeBranch(job.upstreamPr);
   const defaultRef = `origin/${target.defaultBranch}`;
-  const breaking = await checkBreaking(ctx.git, dir, defaultRef, head);
+  const breaking = await checkBreaking(ctx.git, dir, compareRef(target, job, await readJson(statePath, {})), head);
   const fixes = isBase(job) ? await fixCommits(ctx.git, dir, defaultRef, head) : [];
   await reconcileNeedsHuman(ctx, { target, job, branch, breaking, statePath, fixes, label });
   return breaking;

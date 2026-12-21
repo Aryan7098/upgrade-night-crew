@@ -8,7 +8,8 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "node --test \"test/*.test.mjs\"",
+    "night": "node src/night.mjs"
   },
   "license": "MIT",
   "dependencies": {

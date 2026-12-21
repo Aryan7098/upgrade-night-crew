@@ -1,0 +1,300 @@
+// One upgrade (or one base check) as an Omega workflow: the crew's agents are
+// registered as tools and joined with branch and loop edges.
+//
+//   input → prep → wait_ci → triage ─┬─ passing ───────────────────────→ gate ─┐
+//                    ↑               ├─ flaky-infra → rerun ⟲ wait_ci (once)    │
+//                    │               └─ code-break → fix → recheck_ci ─ green ─→ gate
+//                                                     ↑        │ red             │ rejected
+//                                                     └────────┴─ while attempts < MAX_ATTEMPTS ┘
+//   needs-human, no-ci, timeout, base-broken, gave-up, budget, config-error, waiting, passed → out
+//
+// A loop pass re-runs its body nodes with their original upstream input, so
+// nothing travels between steps but the job and a route. Everything a step
+// learns (head sha, CI result, history, attempts) goes to the job's state file;
+// the next step reads it from there. That is also what makes a resume after a
+// kill pick up where it was.
+
+import {
+  AgentWorkflowRunner,
+  defineWorkflow,
+  inputStep,
+  OmegaRuntime,
+  outputStep,
+  tool,
+  ToolRegistry,
+  toolStep,
+  workflowEdge,
+} from '@future-agi/omega-core';
+
+import { FixerConfigError } from './agents/fixer.mjs';
+import { BASE_BRANCH, baseStatePath, saveTriage, upgradeStatePath } from './agents/prep.mjs';
+import { triage } from './agents/triage.mjs';
+import { log } from './log.mjs';
+import { readJson, writeJsonAtomic } from './state.mjs';
+
+export const DEFAULT_MAX_ATTEMPTS = 3;
+export const WORKFLOW_ID = 'night-shift-upgrade';
+/** The main path, for "step N of M" on resume (rerun counts as wait_ci). */
+export const PIPELINE = ['prep', 'wait_ci', 'triage', 'fix', 'recheck_ci', 'gate'];
+const DEFAULT_RETRY = { maxAttempts: 3, backoffMs: 10_000, backoffFactor: 3, maxIntervalMs: 30_000 };
+
+export const isBase = (job) => job?.base === true;
+export const jobStatePath = (job) => (isBase(job) ? baseStatePath(job.repo) : upgradeStatePath(job.repo, job.upstreamPr));
+const short = (sha) => String(sha ?? '').slice(0, 7);
+
+async function patchState(job, fields) {
+  const file = jobStatePath(job);
+  const state = { ...(await readJson(file, {})), ...fields };
+  await writeJsonAtomic(file, state);
+  return state;
+}
+
+/** Thrown for a Tirion "retry-later" so the step's retry with backoff takes over. */
+export class RetryLaterError extends Error {}
+
+/**
+ * The step logic, separate from Omega so it can be read (and tested) on its own.
+ * deps: {ops, maxAttempts, budget: {allowed(), use()}, savedRunIds(job, sha),
+ * onRunIds(job, sha, ids), logger}. ops are the agents (see night.mjs realOps).
+ */
+export function createSteps(deps) {
+  const { ops, maxAttempts = DEFAULT_MAX_ATTEMPTS, logger = log } = deps;
+  const label = (job) => (isBase(job) ? `${job.repo}#base` : `${job.repo}#${job.upstreamPr}`);
+  const end = (job, status, reason = '') => ({ job, route: 'end', status, reason });
+
+  // Another Fixer attempt, or give up.
+  function fixOrEnd(job, state, why) {
+    const done = state.fixAttempts ?? 0;
+    if (done >= maxAttempts) return end(job, 'gave-up', `still failing after ${done} Tirion attempt${done === 1 ? '' : 's'}: ${why}`);
+    return { job, route: 'fix' };
+  }
+
+  async function waitCi(job) {
+    const state = await readJson(jobStatePath(job), {});
+    const sha = state.headSha;
+    const runIds = deps.savedRunIds?.(job, sha) ?? state.reruns?.[sha]?.runIds ?? [];
+    const ci = await ops.waitForCi(job, sha, { runIds, onRunIds: (ids) => deps.onRunIds?.(job, sha, ids) });
+    await patchState(job, { ci: { ...ci, headSha: sha } });
+    return { ...ci, headSha: sha };
+  }
+
+  async function classify(job) {
+    const state = await readJson(jobStatePath(job), {});
+    const baseCi = isBase(job) ? null : ((await readJson(baseStatePath(job.repo), {})).ci ?? null);
+    const result = triage(state.ci, baseCi);
+    await saveTriage(jobStatePath(job), result, state.headSha, { class: result.class, keyLine: result.keyLine });
+    logger('triage', `${label(job)}@${short(state.headSha)} ${result.class}${result.keyLine ? `: ${result.keyLine}` : ''}`);
+    return { state: await readJson(jobStatePath(job), {}), result };
+  }
+
+  // Ask GitHub to re-run the failed jobs once per head sha. {ok, reason}.
+  async function rerunOnce(job, state) {
+    const sha = state.headSha;
+    const runIds = [...new Set((state.ci?.failedJobs ?? []).map((j) => j.runId).filter(Boolean))];
+    const ids = runIds.length > 0 ? runIds : (state.ci?.runIds ?? []);
+    const res = ids.length > 0 ? await ops.rerun(job, ids) : { ok: false, reason: 'no workflow run to re-run' };
+    await patchState(job, { reruns: { ...(state.reruns ?? {}), [sha]: { at: new Date().toISOString(), runIds: ids, ok: res.ok } } });
+    if (!res.ok) logger('triage', `${label(job)}@${short(sha)} could not re-run: ${res.reason}, treating as not flaky`);
+    return res;
+  }
+
+  // What happens after a triage result; `afterFix` is true for recheck_ci.
+  function routeTriage(job, state, result, afterFix) {
+    switch (result.class) {
+      case 'passing': {
+        const fixed = (state.attempts ?? []).some((a) => a.status === 'pushed');
+        if (isBase(job) && !fixed) return end(job, 'healthy', 'the base CI passes as it is');
+        return { job, route: 'gate' };
+      }
+      case 'flaky-infra':
+        if (!state.reruns?.[state.headSha]) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
+        return fixOrEnd(job, state, result.keyLine);
+      case 'base-broken':
+        return end(job, 'base-broken', result.keyLine);
+      case 'no-ci':
+      case 'timeout':
+        return end(job, result.class, result.keyLine);
+      default:
+        return fixOrEnd(job, state, result.keyLine);
+    }
+  }
+
+  return {
+    async prep({ job }) {
+      const r = await ops.prep(job);
+      await patchState(job, {
+        name: job.repo,
+        ...(isBase(job) ? {} : { upstreamPr: job.upstreamPr, jobId: job.id }),
+        branch: r.branch,
+        ...(r.baseRef ? { baseRef: r.baseRef } : {}),
+        ...(r.headSha ? { headSha: r.headSha } : {}),
+        ...(r.pr ? { pr: r.pr.number, prUrl: r.pr.url } : {}),
+      });
+      if (r.status === 'needs-human') return end(job, 'needs-human', r.reason);
+      return { job, route: 'wait' };
+    },
+
+    async wait_ci({ job }) {
+      await waitCi(job);
+      return { job, route: 'triage' };
+    },
+
+    async triage({ job }) {
+      const { state, result } = await classify(job);
+      return routeTriage(job, state, result, false);
+    },
+
+    async rerun({ job }) {
+      const state = await readJson(jobStatePath(job), {});
+      const res = await rerunOnce(job, state);
+      if (res.ok) return { job, route: 'wait' };
+      return fixOrEnd(job, state, state.keyLine ?? 'flaky CI that could not be re-run');
+    },
+
+    async fix({ job }) {
+      if (deps.budget && !deps.budget.allowed()) return end(job, 'budget', 'MAX_FIXES reached for tonight');
+      let r;
+      try {
+        r = await ops.fix(job);
+      } catch (err) {
+        if (err instanceof FixerConfigError) return end(job, 'config-error', err.reason);
+        throw err;
+      }
+      await deps.budget?.use?.();
+      if (r.status === 'retry-later') throw new RetryLaterError(`Tirion: ${r.reason}`);
+      if (r.status !== 'pushed') return end(job, r.status ?? 'gave-up', r.reason ?? '');
+      await patchState(job, { headSha: r.sha });
+      return { job, route: 'wait' };
+    },
+
+    async recheck_ci({ job }) {
+      await waitCi(job);
+      let { state, result } = await classify(job);
+      let next = routeTriage(job, state, result, true);
+      if (next.route === 'rerun-inline') {
+        if ((await rerunOnce(job, state)).ok) {
+          await waitCi(job);
+          ({ state, result } = await classify(job));
+          next = routeTriage(job, state, result, true);
+        } else {
+          next = fixOrEnd(job, state, result.keyLine);
+        }
+        if (next.route === 'rerun-inline') next = fixOrEnd(job, state, result.keyLine);
+      }
+      return next;
+    },
+
+    async gate({ job }) {
+      const state = await readJson(jobStatePath(job), {});
+      const g = await ops.gate(job, state.ci);
+      const ci =
+        g.status === 'gate-failed'
+          ? { ...state.ci, sonarIssues: g.issues }
+          : g.status === 'policy-rejected'
+            ? { ...state.ci, gateReasons: g.reasons }
+            : state.ci;
+      const after = await patchState(job, { ci, gate: { ...g, at: new Date().toISOString() } });
+      if (['gate-failed', 'policy-rejected', 'ci-failed'].includes(g.status)) {
+        return fixOrEnd(job, after, (g.reasons ?? []).join('; '));
+      }
+      return { ...end(job, g.status, (g.reasons ?? []).join('; ')), prUrl: g.prUrl ?? null };
+    },
+  };
+}
+
+/**
+ * A step's {job}: the run input at prep, else the previous tool result's
+ * content. A step fed by two edges (gate after triage and after recheck_ci)
+ * gets a join, {inputs: [...]}; the newest one counts.
+ */
+export function stepInput(input) {
+  if (Array.isArray(input?.inputs)) return stepInput(input.inputs.at(-1));
+  return input?.content ?? input;
+}
+
+const is = (route) => ({ path: 'output.content.route', equals: route });
+const isNot = (route) => ({ path: 'output.content.route', equals: route, not: true });
+const loopEdge = (source, target, whileRoute, maxPasses) => ({
+  id: `${source}-loop-${target}`,
+  source,
+  target,
+  kind: 'next',
+  label: `${whileRoute}, again`,
+  loop: { until: isNot(whileRoute), maxPasses },
+});
+
+/**
+ * The workflow and the tools behind it. Returns {workflow, registry, steps}.
+ * `retry` is the step retry (Tirion and network calls); tests pass {maxAttempts: 1}.
+ */
+export function createUpgradeWorkflow(deps) {
+  const maxAttempts = deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const steps = createSteps({ ...deps, maxAttempts });
+  const tools = Object.entries(steps).map(([name, run]) =>
+    tool({
+      name: `night_${name}`,
+      description: `Upgrade Night Crew step: ${name}`,
+      inputSchema: { type: 'object', additionalProperties: true },
+      // A step's input is the previous step's tool result ({content}), or the run input at prep.
+      execute: async (input) => run(stepInput(input)),
+    }),
+  );
+  const registry = new ToolRegistry({ validateInput: false });
+  for (const t of tools) registry.register(t);
+
+  const step = (id) => toolStep(id, `night_${id}`);
+  const passes = maxAttempts + 1;
+  const { workflow } = defineWorkflow({
+    id: WORKFLOW_ID,
+    name: 'Upgrade Night Crew: one upgrade',
+    steps: [inputStep('input'), ...PIPELINE.slice(0, 3).map(step), step('rerun'), ...PIPELINE.slice(3).map(step), outputStep('out')],
+    stepDefaults: { retry: deps.retry ?? DEFAULT_RETRY },
+    edges: [
+      workflowEdge('input', 'prep'),
+      workflowEdge('prep', 'wait_ci', { kind: 'branch', condition: is('wait') }),
+      workflowEdge('prep', 'out', { kind: 'fallback' }),
+      workflowEdge('wait_ci', 'triage'),
+      workflowEdge('triage', 'gate', { kind: 'branch', condition: is('gate') }),
+      workflowEdge('triage', 'rerun', { kind: 'branch', condition: is('rerun') }),
+      workflowEdge('triage', 'fix', { kind: 'branch', condition: is('fix') }),
+      workflowEdge('triage', 'out', { kind: 'fallback' }),
+      loopEdge('rerun', 'wait_ci', 'wait', 2),
+      workflowEdge('rerun', 'fix', { kind: 'branch', condition: is('fix') }),
+      workflowEdge('rerun', 'out', { kind: 'fallback' }),
+      workflowEdge('fix', 'recheck_ci', { kind: 'branch', condition: is('wait') }),
+      workflowEdge('fix', 'out', { kind: 'fallback' }),
+      loopEdge('recheck_ci', 'fix', 'fix', passes),
+      workflowEdge('recheck_ci', 'gate', { kind: 'branch', condition: is('gate') }),
+      workflowEdge('recheck_ci', 'out', { kind: 'fallback' }),
+      loopEdge('gate', 'fix', 'fix', passes),
+      workflowEdge('gate', 'out', { kind: 'fallback' }),
+    ],
+  });
+  return { workflow, registry, steps };
+}
+
+/** A runner for the workflow; onEvent sees workflow.checkpointed among others. */
+export function createRunner(registry, onEvent) {
+  return new AgentWorkflowRunner({ runtime: new OmegaRuntime({ tools: registry }), journal: false, maxSupersteps: 200, onEvent });
+}
+
+/** "step 2 of 6" for a checkpoint: where the resume goes next on the main path. */
+export function progressOf(checkpoint) {
+  const next = checkpoint?.nextNodeIds?.[0];
+  const at = PIPELINE.indexOf(next === 'rerun' ? 'wait_ci' : next);
+  return { step: at === -1 ? PIPELINE.length : at + 1, total: PIPELINE.length, node: next ?? 'out' };
+}
+
+/** The job outcome from a finished run: {status, reason, prUrl}. */
+export function outcomeOf(run) {
+  if (run.status !== 'succeeded') {
+    const failed = (run.steps ?? []).filter((s) => s.status === 'failed').at(-1);
+    const why = run.statusReason ?? (failed ? `${failed.nodeId}: ${failed.error ?? 'failed'}` : '');
+    return { status: 'error', reason: `workflow ${run.status}${why ? `: ${why}` : ''}` };
+  }
+  const content = run.output?.content ?? run.output ?? {};
+  if (content.route === 'end') return { status: content.status, reason: content.reason ?? '', prUrl: content.prUrl ?? null };
+  return { status: 'gave-up', reason: `stopped at route "${content.route}" (loop limit)` };
+}
+
+export { BASE_BRANCH };

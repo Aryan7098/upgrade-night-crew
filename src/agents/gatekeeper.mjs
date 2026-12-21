@@ -25,7 +25,7 @@ import { noCrossRefs } from '../refs.mjs';
 import { createSonar, formatCondition, formatIssue, toIssue } from '../sonar.mjs';
 import { readJson, writeJsonAtomic } from '../state.mjs';
 import { waitForCi } from './ciwatch.mjs';
-import { fixCommits, loadJob, syncPrBody } from './fixer.mjs';
+import { compareRef, fixCommits, loadJob, syncPrBody } from './fixer.mjs';
 import { BASE_BRANCH, clone, upgradeBranch, workDir } from './prep.mjs';
 import { findTarget } from './scout.mjs';
 import { keyLine } from './triage.mjs';
@@ -305,15 +305,24 @@ async function findPr(gh, target, branch) {
 
 const marker = (status, head) => `<!-- night-shift-gate ${status} ${head} -->`;
 
-/** Comment once per (status, head): a re-run after a restart finds the marker and skips. */
+/**
+ * One comment per (status, head): a re-run after a restart finds the marker.
+ * When the text changed since (newer history or cost), the comment is edited,
+ * so it always shows the current summary; an identical one is left alone.
+ */
 async function commentOnce({ gh, logger }, target, pr, status, head, body, label) {
   const mark = marker(status, head);
+  const full = `${noCrossRefs(body)}\n\n${mark}`;
   const existing = await gh.getAll(`/repos/${target.fork}/issues/${pr.number}/comments?per_page=100`);
-  if (existing.some((comment) => String(comment.body ?? '').includes(mark))) {
-    logger('gate', `${label}: already commented ${status} for ${short(head)}`);
-    return;
+  const old = existing.find((comment) => String(comment.body ?? '').includes(mark));
+  if (!old) {
+    await gh.post(`/repos/${target.fork}/issues/${pr.number}/comments`, { body: full });
+  } else if (old.body !== full) {
+    await gh.patch(`/repos/${target.fork}/issues/comments/${old.id}`, { body: full });
+    logger('gate', `${label}: updated the ${status} comment for ${short(head)}`);
+  } else {
+    logger('gate', `${label}: the ${status} comment for ${short(head)} is up to date`);
   }
-  await gh.post(`/repos/${target.fork}/issues/${pr.number}/comments`, { body: `${noCrossRefs(body)}\n\n${mark}` });
 }
 
 const READY_MUTATION =
@@ -425,7 +434,8 @@ export async function gate(job, ci, options = {}) {
   const state = options.state ?? (await readJson(statePath, {}));
 
   const dir = await cloneFor(target, ctx, options);
-  const defaultRef = `origin/${target.defaultBranch}`;
+  // An upgrade on a fixed base is judged against night-shift/base, so the base's own changes don't count.
+  const fromRef = compareRef(target, job, state);
   const head = await revParse(ctx.git, dir, `origin/${branch}`);
   const result = (status, reasons = [], extra = {}) => ({ status, reasons, issues: [], prUrl: pr?.html_url ?? null, headSha: head, ...extra });
 
@@ -439,7 +449,7 @@ export async function gate(job, ci, options = {}) {
   const breaking = await syncPrBody(ctx, { target, job, dir, head, statePath, label });
 
   // 1. Diff policy: only what the Fixer changed on top of Prep's commit.
-  const tip = await prepTip(ctx.git, dir, defaultRef, head);
+  const tip = await prepTip(ctx.git, dir, fromRef, head);
   const diff = (await ctx.git(['diff', '--no-color', '-M', '--unified=0', tip, head], { cwd: dir })).stdout;
   const policy = checkDiffPolicy({
     diff,
