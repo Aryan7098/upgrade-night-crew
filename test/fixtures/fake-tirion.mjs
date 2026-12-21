@@ -9,6 +9,8 @@
 //   no-json     edits src/index.js, reply has no json block, exit 0
 //   bad-json    no edit, reply ends with a broken json block, exit 0
 //   cli-error   "error: cli: ..." on stderr, exit 2 (like an unsupported flag)
+//   restore-node  puts Node 18 back in the CI matrix, exit 0
+//   base-fix    bumps actions/setup-node to v5 in the workflow, exit 0
 //   permission  asks to use the shell; fail-on-ask ends the run, exit 1
 //   cost-line   like fix, but no cost in result-json: only on the stderr summary line
 //   exit-<n>    prints a result-json saying it could not finish, exits n
@@ -63,6 +65,12 @@ if (mode === 'fix') {
 } else if (mode === 'drop-node') {
   edit('.github/workflows/test.yml', (text) => text.replace('[18, 20, 22]', '[20, 22]'));
   print(result({ changed: true, summary: 'chai 6 needs Node 20: dropped 18 from the matrix.' }));
+} else if (mode === 'restore-node') {
+  edit('.github/workflows/test.yml', (text) => text.replace('[20, 22]', '[18, 20, 22]'));
+  print(result({ changed: true, summary: 'Kept Node 18: load chai with a dynamic import instead.' }));
+} else if (mode === 'base-fix') {
+  edit('.github/workflows/test.yml', (text) => text.replace('actions/setup-node@v4', 'actions/setup-node@v5'));
+  print(result({ changed: true, summary: 'Update actions/setup-node to v5.\nThe v4 cache service answers 400.' }));
 } else if (mode === 'no-change') {
   print(result({ changed: false, summary: 'No compatible typedoc release exists yet.' }));
 } else if (mode === 'no-json') {

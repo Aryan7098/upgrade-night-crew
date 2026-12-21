@@ -13,8 +13,10 @@ import {
   enginesMinMajor,
   fix,
   FixerConfigError,
+  baseFixBody,
   costFrom,
   interpretRun,
+  needsHumanLine,
   permissionLines,
   TIRION_ALLOWED_TOOLS,
   NO_SHELL_RULE,
@@ -24,7 +26,7 @@ import {
   runAttempt,
   trimBytes,
 } from '../src/agents/fixer.mjs';
-import { upgradeStatePath } from '../src/agents/prep.mjs';
+import { BASE_BRANCH, baseStatePath, upgradeStatePath } from '../src/agents/prep.mjs';
 import { createGit, gitEnv } from '../src/git.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { queuePath, readJson, writeJsonAtomic } from '../src/state.mjs';
@@ -93,6 +95,9 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     gitSync(['checkout', '--quiet', '-b', BRANCH], seed);
     gitSync(['commit', '--quiet', '--allow-empty', '-m', 'Bump chai from 4.5.0 to 6.3.0'], seed);
     gitSync(['checkout', '--quiet', 'master'], seed);
+    gitSync(['checkout', '--quiet', '-b', BASE_BRANCH], seed);
+    gitSync(['commit', '--quiet', '--allow-empty', '-m', 'chore: night-shift CI health check'], seed);
+    gitSync(['checkout', '--quiet', 'master'], seed);
     origin = path.join(tmp, 'origin.git');
     gitSync(['clone', '--quiet', '--bare', seed, origin], tmp);
     workRoot = path.join(tmp, 'work');
@@ -109,9 +114,21 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     await fs.rm(tmp, { recursive: true, force: true });
   });
 
+  // Default PRs: the upgrade's (#13) and the base's (#1), bodies without a needs-human line.
+  const prsOf = (branch) => `/repos/${target.fork}/pulls?state=open&head=${encodeURIComponent(`Aryan7098:${branch}`)}`;
+  const oldBody = 'Night-shift copy of `node-saml/passport-saml#994` (Bump chai from 4.5.0 to 6.3.0).';
+  const emptyBaseBody = 'An empty commit on top of `master`, so this fork\'s CI shows whether the base is healthy.';
+  const prRoutes = (upgradeBody = oldBody, baseBody = emptyBaseBody) => ({
+    [prsOf(BRANCH)]: { body: [{ number: 13, draft: true, body: upgradeBody }] },
+    [`/repos/${target.fork}/pulls/13`]: { body: {} },
+    [prsOf(BASE_BRANCH)]: { body: [{ number: 1, draft: true, body: baseBody }] },
+    [`/repos/${target.fork}/pulls/1`]: { body: {} },
+  });
+  const patches = (calls) => calls.filter((call) => call.method === 'PATCH').map((call) => JSON.parse(call.body).body);
+
   function options(mode, routes = {}) {
     logs = [];
-    const stub = stubFetch(routes);
+    const stub = stubFetch({ ...prRoutes(), ...routes });
     return {
       opts: {
         target,
@@ -143,7 +160,7 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.equal(originLog('%H'), result.sha, 'pushed to the fork');
     assert.equal(originLog('%s'), 'fix: make chai 6.3.0 work (night-shift attempt 1)');
     assert.match(originLog('%b'), /dynamic import/);
-    assert.equal(calls.length, 0, 'a plain fix touches no PR');
+    assert.deepEqual(patches(calls), [], 'a plain fix leaves the PR body alone');
 
     const record = JSON.parse(await fs.readFile(seen(1), 'utf8'));
     assert.equal(record.hasGithubToken, false);
@@ -225,12 +242,7 @@ describe('fix (stub tirion, real git on a local origin)', () => {
   });
 
   it('flags a fix that drops a Node version: state, PR body line, log', async () => {
-    const prs = `/repos/${target.fork}/pulls?state=open&head=${encodeURIComponent(`Aryan7098:${BRANCH}`)}`;
-    const oldBody = 'Night-shift copy of `node-saml/passport-saml#994` (Bump chai from 4.5.0 to 6.3.0).';
-    const { opts, calls } = options('drop-node', {
-      [prs]: { body: [{ number: 13, draft: true, body: oldBody }] },
-      [`/repos/${target.fork}/pulls/13`]: { body: {} },
-    });
+    const { opts, calls } = options('drop-node');
     const result = await fix(job, ci, 9, [], opts);
     assert.equal(result.status, 'pushed');
     assert.equal(result.needsHuman, 'drops Node 18');
@@ -242,7 +254,62 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.match(body, /^\*\*Needs a human: drops Node 18\.\*\* CI matrix no longer tests Node 18\./);
     assert.ok(body.endsWith(oldBody), 'the old body stays below the line');
     assert.ok(!/"draft"/.test(patch.body), 'the PR is not marked ready');
-    assert.ok(logs.some((line) => line.includes('needs a human, the fix drops Node 18')));
+    assert.ok(logs.some((line) => line.includes('needs a human, the branch drops Node 18')));
+  });
+
+  const line18 = needsHumanLine('drops Node 18', 'CI matrix no longer tests Node 18');
+
+  it('a later attempt is compared with the default branch, not the previous attempt', async () => {
+    // The previous attempt already dropped 18; this one only touches src/. Still flagged.
+    const { opts, calls } = options('cost-line', prRoutes(`${line18}\n\n${oldBody}`));
+    const result = await fix(job, ci, 30, [], opts);
+    assert.equal(result.status, 'pushed');
+    assert.equal(result.needsHuman, 'drops Node 18');
+    assert.equal((await readJson(upgradeStatePath('passport-saml', 994))).needsHuman, 'drops Node 18');
+    assert.deepEqual(patches(calls), [], 'the PR body already has the right line');
+
+    // State lost the flag (e.g. rewritten) and the PR lost its line: both come back.
+    const statePath = upgradeStatePath('passport-saml', 994);
+    const { needsHuman: _n, needsHumanReason: _r, ...rest } = await readJson(statePath);
+    await writeJsonAtomic(statePath, rest);
+    const again = options('cost-line');
+    await fix(job, ci, 31, [], again.opts);
+    assert.equal((await readJson(statePath)).needsHuman, 'drops Node 18');
+    assert.deepEqual(patches(again.calls), [`${line18}\n\n${oldBody}`]);
+  });
+
+  it('an attempt that brings Node 18 back clears needsHuman in state and the PR body', async () => {
+    const { opts, calls } = options('restore-node', prRoutes(`${line18}\n\n${oldBody}`));
+    const result = await fix(job, ci, 32, [], opts);
+    assert.equal(result.status, 'pushed');
+    assert.equal(result.needsHuman, undefined);
+    const state = await readJson(upgradeStatePath('passport-saml', 994));
+    assert.ok(!('needsHuman' in state) && !('needsHumanReason' in state), JSON.stringify(state));
+    assert.deepEqual(patches(calls), [oldBody]);
+    assert.ok(logs.some((line) => line.includes('needs-human cleared')));
+  });
+
+  it('base PR body: lists the fix commits, with the needs-human line on top when set', async () => {
+    const baseJob = { id: 'passport-saml#base', repo: 'passport-saml', base: true };
+    const baseCi = { conclusion: 'failure', logExcerpt: '##[error]Cache service responded with 400' };
+    const first = options('base-fix');
+    const one = await fix(baseJob, baseCi, 1, [], first.opts);
+    assert.equal(one.status, 'pushed');
+    assert.equal(gitSync(['log', '-1', '--format=%s', BASE_BRANCH], origin), 'ci: fix workflow (night-shift attempt 1)');
+    const [body1] = patches(first.calls);
+    assert.equal(body1, baseFixBody('master', [{ sha: one.sha, summary: 'Update actions/setup-node to v5.' }]));
+    assert.match(body1, /^This branch carries CI fixes on top of `master`/);
+    assert.ok(body1.includes(`- \`${one.sha.slice(0, 7)}\` Update actions/setup-node to v5.`));
+    assert.doesNotMatch(body1, /An empty commit/);
+
+    const second = options('drop-node', prRoutes(oldBody, body1));
+    const two = await fix(baseJob, baseCi, 2, [], second.opts);
+    assert.equal(two.needsHuman, 'drops Node 18');
+    assert.equal((await readJson(baseStatePath('passport-saml'))).needsHuman, 'drops Node 18');
+    const [body2] = patches(second.calls);
+    assert.ok(body2.startsWith(`${line18}\n\nThis branch carries CI fixes`), body2);
+    assert.ok(body2.includes(`- \`${one.sha.slice(0, 7)}\` Update actions/setup-node to v5.`));
+    assert.ok(body2.includes(`- \`${two.sha.slice(0, 7)}\` chai 6 needs Node 20: dropped 18 from the matrix.`));
   });
 
   it('without a json block, the git diff decides and the summary is the first 300 chars', async () => {

@@ -247,7 +247,10 @@ async function runBase(target, ctx) {
   // Still red after the flaky re-run: the base itself needs a fix.
   const needsFix = result.ci.conclusion === 'failure';
   const cls = needsFix ? 'base-broken' : result.class;
-  await writeJsonAtomic(baseStatePath(target.name), {
+  // Keep what the Fixer wrote (needsHuman, fixAttempts, originalCi).
+  const file = baseStatePath(target.name);
+  await writeJsonAtomic(file, {
+    ...(await readJson(file, {})),
     name: target.name,
     checkedAt: new Date().toISOString(),
     headSha: base.headSha,

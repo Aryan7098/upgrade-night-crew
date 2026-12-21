@@ -300,17 +300,33 @@ async function fileAt(git, dir, rev, file) {
   return res.code === 0 ? res.stdout : '';
 }
 
-/** Did the commit `sha` drop a Node version? Compares it with its parent. */
-export async function checkBreaking(git, dir, sha) {
-  const { stdout } = await git(['diff', '--name-only', `${sha}^`, sha], { cwd: dir });
+/**
+ * Does `headRev` drop a Node version compared with `baseRev` (the fork's
+ * default branch)? Looks at every workflow and package.json that differs.
+ */
+export async function checkBreaking(git, dir, baseRev, headRev) {
+  const { stdout } = await git(['diff', '--name-only', baseRev, headRev], { cwd: dir });
   const files = stdout.split('\n').map((f) => f.trim()).filter((f) => f === 'package.json' || /^\.github\/workflows\//.test(f));
   const before = {};
   const after = {};
   for (const file of files) {
-    before[file] = await fileAt(git, dir, `${sha}^`, file);
-    after[file] = await fileAt(git, dir, sha, file);
+    before[file] = await fileAt(git, dir, baseRev, file);
+    after[file] = await fileAt(git, dir, headRev, file);
   }
   return droppedNodeVersions(before, after);
+}
+
+/** The Fixer's commits in baseRev..headRev, oldest first: [{sha, summary}]. */
+export async function fixCommits(git, dir, baseRev, headRev) {
+  const { stdout } = await git(['log', '--reverse', '--format=%H%x1f%s%x1f%b%x1e', `${baseRev}..${headRev}`], { cwd: dir });
+  return stdout
+    .split('\x1e')
+    .map((entry) => entry.replace(/^\s+/, '').split('\x1f'))
+    .filter(([sha, subject]) => sha && subject?.includes('(night-shift attempt '))
+    .map(([sha, subject, body = '']) => ({
+      sha,
+      summary: (body.split('\n').map((l) => l.trim()).find(Boolean) ?? subject).slice(0, 200),
+    }));
 }
 
 async function changedFiles(git, dir, sha) {
@@ -530,23 +546,62 @@ export async function runTirion({ worktree, task, promptFile, tirion = {}, timeo
 export const needsHumanLine = (needsHuman, reason) =>
   `**Needs a human: ${needsHuman}.** ${reason}. Whether to drop it is the maintainer's call, so this PR stays a draft.`;
 
-async function flagNeedsHuman({ gh, logger }, target, job, branch, breaking, statePath) {
-  const label = jobLabel(job);
+const NEEDS_HUMAN_PREFIX = /^\*\*Needs a human: [^\n]*(?:\n+|$)/;
+
+/** A PR body without its needs-human line(s) at the top. */
+export function withoutNeedsHuman(body) {
+  let text = String(body ?? '');
+  while (NEEDS_HUMAN_PREFIX.test(text)) text = text.replace(NEEDS_HUMAN_PREFIX, '');
+  return text;
+}
+
+/** Body of the base PR once it carries CI fixes. */
+export function baseFixBody(defaultBranch, fixes) {
+  return [
+    `This branch carries CI fixes on top of \`${defaultBranch}\`, so this fork's CI can test upgrades on a healthy base. Upgrade branches are built on it.`,
+    '',
+    'Fix commits:',
+    ...fixes.map(({ sha, summary }) => `- \`${short(sha)}\` ${summary}`),
+    '',
+    'Opened by Upgrade Night Crew; it never merges.',
+  ].join('\n');
+}
+
+/**
+ * Make state and the draft PR match the branch as it is now. needsHuman is
+ * set, updated or removed from `breaking` (branch vs the fork's default
+ * branch); the PR body's needs-human line follows it. The base PR's body lists
+ * the fix commits. Returns needsHuman or null.
+ */
+async function reconcileNeedsHuman({ gh, logger }, { target, job, branch, breaking, statePath, fixes, label }) {
   const state = await readJson(statePath, {});
-  await writeJsonAtomic(statePath, { ...state, needsHuman: breaking.needsHuman, needsHumanReason: breaking.reason });
-  logger('fixer', `${label}: needs a human, the fix ${breaking.needsHuman} (${breaking.reason}); keeping the PR a draft`);
+  const want = breaking ? { needsHuman: breaking.needsHuman, needsHumanReason: breaking.reason } : {};
+  if (state.needsHuman !== want.needsHuman || state.needsHumanReason !== want.needsHumanReason) {
+    const { needsHuman: _old, needsHumanReason: _oldReason, ...rest } = state;
+    await writeJsonAtomic(statePath, { ...rest, ...want });
+    if (breaking) {
+      const verb = state.needsHuman ? 'still needs' : 'needs';
+      logger('fixer', `${label}: ${verb} a human, the branch ${breaking.needsHuman} (${breaking.reason}); keeping the PR a draft`);
+    } else {
+      logger('fixer', `${label}: no longer drops a Node version, needs-human cleared`);
+    }
+  }
+
   const owner = target.fork.split('/')[0];
   const head = encodeURIComponent(`${owner}:${branch}`);
   const open = await gh.get(`/repos/${target.fork}/pulls?state=open&head=${head}`);
   const pr = Array.isArray(open) ? open[0] : undefined;
   if (!pr) {
-    logger('fixer', `${label}: no open PR for ${branch}, could not add the needs-human line`);
-    return;
+    logger('fixer', `${label}: no open PR for ${branch}, could not update its body`);
+    return want.needsHuman ?? null;
   }
-  const line = needsHumanLine(breaking.needsHuman, breaking.reason);
-  const body = String(pr.body ?? '');
-  if (body.startsWith(line)) return;
-  await gh.patch(`/repos/${target.fork}/pulls/${pr.number}`, { body: noCrossRefs(`${line}\n\n${body}`) });
+  const current = String(pr.body ?? '');
+  let rest = withoutNeedsHuman(current);
+  if (isBase(job) && fixes.length > 0) rest = baseFixBody(target.defaultBranch, fixes);
+  const line = breaking ? needsHumanLine(breaking.needsHuman, breaking.reason) : '';
+  const body = noCrossRefs(line ? `${line}\n\n${rest}` : rest);
+  if (body !== current) await gh.patch(`/repos/${target.fork}/pulls/${pr.number}`, { body });
+  return want.needsHuman ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -641,11 +696,13 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
   ctx.logger('fixer', `${label}: pushed ${short(sha)} (${filesChanged.length} files), ${money(costUsd)}`);
   const result = { status: 'pushed', sha, summary, filesChanged, costUsd };
 
-  const breaking = await checkBreaking(ctx.git, wt, sha);
-  if (breaking) {
-    await flagNeedsHuman(ctx, target, job, branch, breaking, statePath);
-    result.needsHuman = breaking.needsHuman;
-  }
+  // Recomputed after every attempt against the fork's default branch, not the
+  // previous attempt, so a later attempt can set, change or clear the flag.
+  const defaultRef = `origin/${target.defaultBranch}`;
+  const breaking = await checkBreaking(ctx.git, wt, defaultRef, sha);
+  const fixes = base ? await fixCommits(ctx.git, wt, defaultRef, sha) : [];
+  const needsHuman = await reconcileNeedsHuman(ctx, { target, job, branch, breaking, statePath, fixes, label });
+  if (needsHuman) result.needsHuman = needsHuman;
   return result;
 }
 
