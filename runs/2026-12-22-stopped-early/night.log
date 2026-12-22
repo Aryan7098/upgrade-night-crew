@@ -1,0 +1,182 @@
+00:17  night      shift started, ends 07:00, 3 repos, Tirion 0/25
+00:17  prep       barrelsby: fork master synced with upstream (none)
+00:17  prep       barrelsby: cloned Aryan7098/barrelsby (blob-less)
+00:18  prep       barrelsby: pushed night-shift/base at 34edc75
+00:18  prep       barrelsby: opened draft PR #6 for night-shift/base
+00:18  ci         Aryan7098/barrelsby@34edc75: watching runs 50873187648
+00:18  ci         Aryan7098/barrelsby@34edc75: 2 failed, 2 cancelled of 4 jobs (build (17.x), build (14.x))
+00:18  triage     barrelsby#base@34edc75 flaky-infra: Cache service responded with 400
+00:18  ci         Aryan7098/barrelsby: re-running the failed jobs of run 50873187648
+00:18  ci         Aryan7098/barrelsby@34edc75: re-polling saved runs 50873187648
+00:19  ci         Aryan7098/barrelsby@34edc75: 2 failed, 2 cancelled of 4 jobs (build (12.x), build (16.x))
+00:19  triage     barrelsby#base@34edc75 flaky-infra: Cache service responded with 400
+00:19  prep       barrelsby: reusing the clone, fetched origin
+00:19  fixer      barrelsby#base attempt 1: worktree barrelsby-base on night-shift/base
+00:19  fixer      barrelsby#base attempt 1: handing the base CI to Tirion
+00:19  fixer      barrelsby#base attempt 1: Tirion finished (completed, confidence medium), $0.28
+00:19  fixer      barrelsby#base attempt 1: pushed c61590d (5 files), $0.28
+00:19  fixer      barrelsby#base attempt 1: needs a human, the branch drops Node 12, 14, 16, 17 (CI matrix no longer tests Node 12, 14, 16, 17); keeping the PR a draft
+00:20  ci         Aryan7098/barrelsby@c61590d: watching runs 50873530363
+00:20  ci         Aryan7098/barrelsby@c61590d: 1 failed, 1 cancelled of 2 jobs (build (20.x))
+00:21  triage     barrelsby#base@c61590d code-break: purge module has a › purge function that › should do nothing if the delete flag is disabled [Tests: 8 failed, 72 passed, 80 total]
+00:21  prep       barrelsby: reusing the clone, fetched origin
+00:21  fixer      barrelsby#base attempt 2: reusing worktree barrelsby-base, reset to origin/night-shift/base
+00:21  fixer      barrelsby#base attempt 2: handing the base CI to Tirion
+00:21  fixer      barrelsby#base attempt 2: Tirion finished (completed, confidence medium), $0.25
+00:21  fixer      barrelsby#base attempt 2: pushed ce5fcd1 (2 files), $0.25
+00:22  ci         Aryan7098/barrelsby@ce5fcd1: watching runs 50873897107
+00:22  ci         Aryan7098/barrelsby@ce5fcd1: all 1 jobs passed
+00:22  triage     barrelsby#base@ce5fcd1 passing
+00:22  prep       barrelsby: reusing the clone, fetched origin
+00:23  gate       barrelsby#base: everything passed, but it drops Node 12, 14, 16, 17: stays a draft for a human
+00:23  night      barrelsby#base@2026-12-22 needs-human: drops Node 12, 14, 16, 17: CI matrix no longer tests Node 12, 14, 16, 17
+00:23  night      barrelsby: base CI is green (needs a human: drops Node 12, 14, 16, 17), upgrades build on night-shift/base
+00:23  prep       passport-saml: fork master synced with upstream (none)
+00:23  prep       passport-saml: cloned Aryan7098/passport-saml (blob-less)
+00:23  prep       passport-saml: pushed night-shift/base at 78e1af6
+00:23  prep       passport-saml: opened draft PR #3 for night-shift/base
+00:23  ci         Aryan7098/passport-saml@78e1af6: watching runs 50874126658
+00:25  ci         Aryan7098/passport-saml@78e1af6: all 10 jobs passed
+00:25  triage     passport-saml#base@78e1af6 passing
+00:25  night      passport-saml#base@2026-12-22 healthy: the base CI passes as it is
+00:25  night      passport-saml: base CI is green, upgrades build on master
+00:25  prep       leasot: fork main synced with upstream (none)
+00:25  prep       leasot: cloned Aryan7098/leasot (blob-less)
+00:25  prep       leasot: pushed night-shift/base at 08b81ba
+00:25  prep       leasot: opened draft PR #2 for night-shift/base
+00:25  ci         Aryan7098/leasot@08b81ba: watching runs 50874543869
+00:26  ci         Aryan7098/leasot@08b81ba: all 5 jobs passed
+00:26  triage     leasot#base@08b81ba passing
+00:26  night      leasot#base@2026-12-22 healthy: the base CI passes as it is
+00:26  night      leasot: base CI is green, upgrades build on main
+00:26  scout      barrelsby#732 brace-expansion 1.1.11 → 1.1.21, red since 2026-10-02
+00:26  scout      barrelsby#731 js-yaml 3.14.1 → 3.15.2, red since 2026-09-09
+00:26  scout      barrelsby#730 browserslist 4.19.1 → 4.28.8, red since 2026-09-04
+00:26  scout      barrelsby#729 @types/node 18.14.6 → 26.1.1, red since 2026-07-16
+00:26  scout      barrelsby#728 prettier 3.0.2 → 3.9.5, red since 2026-07-16
+00:26  scout      barrelsby#727 yargs 17.7.2 → 18.0.0, red since 2026-07-16
+00:26  scout      barrelsby#726 @types/signale 1.4.4 → 1.4.7, red since 2026-07-16
+00:26  scout      barrelsby#725 snyk 1.1114.0 → 1.1306.0, red since 2026-07-16
+00:26  scout      barrelsby: 8 red bot PRs queued
+00:26  scout      passport-saml#1004 serialize-javascript 6.0.2 → 7.1.4, mocha 11.8.0 → 12.0.3, red since 2026-10-27
+00:26  scout      passport-saml#996 @types/node 18.19.130 → 26.6.3, red since 2026-10-01
+00:26  scout      passport-saml#995 eslint-plugin-mocha 10.5.0 → 12.0.2, red since 2026-10-01
+00:26  scout      passport-saml#994 chai 4.5.0 → 6.3.0, red since 2026-09-27
+00:26  scout      passport-saml#993 mocha 11.8.0 → 12.0.3, red since 2026-09-27
+00:26  scout      passport-saml: 5 red bot PRs queued
+00:26  scout      leasot#343 typescript 6.0.3 → 7.0.2, red since 2026-12-16
+00:26  scout      leasot: 1 red bot PRs queued
+00:26  prep       barrelsby: reusing the clone, fetched origin
+00:26  prep       barrelsby#732: pushed night-shift/pr-732 (night-shift/base + upstream PR) at 403fcb9
+00:26  prep       barrelsby: opened draft PR #7 for night-shift/pr-732
+00:27  ci         Aryan7098/barrelsby@403fcb9: watching runs 50874800288
+00:27  ci         Aryan7098/barrelsby@403fcb9: all 1 jobs passed
+00:27  triage     barrelsby#732@403fcb9 passing
+00:27  prep       barrelsby: reusing the clone, fetched origin
+00:27  gate       barrelsby#732: PR 7 marked ready for review
+00:27  gate       barrelsby#732: passed, PR 7 is ready for review
+00:27  memory     barrelsby: stored 1 package fix hint (brace-expansion)
+00:27  night      barrelsby#732@d3e1782 passed
+00:27  prep       barrelsby: reusing the clone, fetched origin
+00:28  prep       barrelsby#731: pushed night-shift/pr-731 (night-shift/base + upstream PR) at af22ccd
+00:28  prep       barrelsby: opened draft PR #8 for night-shift/pr-731
+00:28  ci         Aryan7098/barrelsby@af22ccd: watching runs 50875036065
+00:29  ci         Aryan7098/barrelsby@af22ccd: all 1 jobs passed
+00:29  triage     barrelsby#731@af22ccd passing
+00:29  prep       barrelsby: reusing the clone, fetched origin
+00:29  gate       barrelsby#731: PR 8 marked ready for review
+00:29  gate       barrelsby#731: passed, PR 8 is ready for review
+00:29  memory     barrelsby: stored 1 package fix hint (js-yaml)
+00:29  night      barrelsby#731@af5e2dd passed
+00:29  prep       barrelsby: reusing the clone, fetched origin
+00:29  prep       barrelsby#730: pushed night-shift/pr-730 (night-shift/base + upstream PR) at d9c641c
+00:29  prep       barrelsby: opened draft PR #9 for night-shift/pr-730
+00:29  ci         Aryan7098/barrelsby@d9c641c: watching runs 50875263527
+00:30  ci         Aryan7098/barrelsby@d9c641c: all 1 jobs passed
+00:30  triage     barrelsby#730@d9c641c passing
+00:30  prep       barrelsby: reusing the clone, fetched origin
+00:30  gate       barrelsby#730: PR 9 marked ready for review
+00:30  gate       barrelsby#730: passed, PR 9 is ready for review
+00:30  memory     barrelsby: stored 1 package fix hint (browserslist)
+00:30  night      barrelsby#730@df51c1c passed
+00:30  prep       barrelsby: reusing the clone, fetched origin
+00:30  prep       barrelsby#729: pushed night-shift/pr-729 (night-shift/base + upstream PR) at 73d8a75
+00:30  prep       barrelsby: opened draft PR #10 for night-shift/pr-729
+00:31  ci         Aryan7098/barrelsby@73d8a75: watching runs 50875520039
+00:31  ci         Aryan7098/barrelsby@73d8a75: 1 failed of 1 jobs (build (18.x))
+00:31  triage     barrelsby#729@73d8a75 code-break: node_modules/@types/node/ffi.d.ts(94,21): error TS1139: Type parameter declaration expected.
+00:31  prep       barrelsby: reusing the clone, fetched origin
+00:31  fixer      barrelsby#729 attempt 1: worktree barrelsby-729 on night-shift/pr-729
+00:31  fixer      barrelsby#729 attempt 1: handing the upgrade to Tirion
+00:33  tirion     barrelsby#729 attempt 1: permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.
+00:33  tirion     barrelsby#729 attempt 1: permission: denied once: the selected --prompt-permission-mode denied this request; choose allow-and-record or auto-approve-ask to allow eligible requests; the permission was applied
+00:33  fixer      barrelsby#729 attempt 1: CONFIG ERROR, stopping the night (not counted as an attempt): Tirion asked for a permission the Fixer does not grant: permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.
+00:33  night      CONFIG ERROR on barrelsby#729@7520167, stopping the night (exit 2): Tirion asked for a permission the Fixer does not grant: permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.
+00:54  night      shift started, ends 07:00, 3 repos, Tirion 2/25
+00:54  prep       barrelsby: fork master synced with upstream (none)
+00:54  night      barrelsby: base CI is green (needs a human: drops Node 12, 14, 16, 17), upgrades build on night-shift/base
+00:54  prep       passport-saml: fork master synced with upstream (none)
+00:54  night      passport-saml: base CI is green, upgrades build on master
+00:54  prep       leasot: fork main synced with upstream (none)
+00:54  night      leasot: base CI is green, upgrades build on main
+00:54  prep       barrelsby: reusing the clone, fetched origin
+00:54  prep       barrelsby#729: reusing night-shift/pr-729 at 73d8a75
+00:54  prep       barrelsby: reusing draft PR #10 for night-shift/pr-729
+00:54  ci         Aryan7098/barrelsby@73d8a75: watching runs 50875520039
+00:54  ci         Aryan7098/barrelsby@73d8a75: 1 failed of 1 jobs (build (18.x))
+00:54  triage     barrelsby#729@73d8a75 code-break: node_modules/@types/node/ffi.d.ts(94,21): error TS1139: Type parameter declaration expected.
+00:54  prep       barrelsby: reusing the clone, fetched origin
+00:54  fixer      barrelsby#729 attempt 1: reusing worktree barrelsby-729, reset to origin/night-shift/pr-729
+00:54  fixer      barrelsby#729 attempt 1: handing the upgrade to Tirion
+00:57  fixer      barrelsby#729 attempt 1: Tirion finished (completed, confidence medium), $0.59
+00:57  fixer      barrelsby#729 attempt 1: pushed 7983dea (2 files), $0.59
+00:58  ci         Aryan7098/barrelsby@7983dea: watching runs 50880566330
+00:58  ci         Aryan7098/barrelsby@7983dea: all 1 jobs passed
+00:58  triage     barrelsby#729@7983dea passing
+00:58  prep       barrelsby: reusing the clone, fetched origin
+00:58  gate       barrelsby#729: policy-rejected: edits package-lock.json by hand: lockfile changes must come from the package manager
+00:58  prep       barrelsby: reusing the clone, fetched origin
+00:58  fixer      barrelsby#729 attempt 2: reusing worktree barrelsby-729, reset to origin/night-shift/pr-729
+00:58  fixer      barrelsby#729 attempt 2: handing the upgrade to Tirion
+00:59  fixer      barrelsby#729 attempt 2: gave-up (I didn't change anything. Fixing this needs a lockfile that npm itself regenerates, and I have no way to run npm in this run.
+
+**Why the build fails:** `@types/node` 26 uses newer type syntax in `ffi.d.ts`. The TypeScript 4.x compiler the repo pins (`"typescript": "^4.5.3"`) can't read that syntax, which is the `TS1139` error in the log. Settings like `skipLibCheck` won't help, because the compiler still has to read the file before it can skip checking it. The only real fix is building with TypeScript 5.x. That adds or changes a package, so `package-lock.json` has to change.
+
+**What the branch already contains:** a previous attempt is committed on `night-shift/pr-729`. It added a `typescript-5` alias (`npm:typescript@^5.9.3`) in `package.json` and pointed the `build` script at it. It also added the matching `typescript-5` entries to `package-lock.json` by hand. Those entries have no `integrity` field, which shows they didn't come from npm, and that is what the Gatekeeper rejected. Writ), $0.22
+00:59  night      barrelsby#729@7520167 gave-up: I didn't change anything. Fixing this needs a lockfile that npm itself regenerates, and I have no way to run npm in this run.
+
+**Why the build fails:** `@types/node` 26 uses newer type syntax in `ffi.d.ts`. The TypeScript 4.x compiler the repo pins (`"typescript": "^4.5.3"`) can't read that syntax, which is the `TS1139` error in the log. Settings like `skipLibCheck` won't help, because the compiler still has to read the file before it can skip checking it. The only real fix is building with TypeScript 5.x. That adds or changes a package, so `package-lock.json` has to change.
+
+**What the branch already contains:** a previous attempt is committed on `night-shift/pr-729`. It added a `typescript-5` alias (`npm:typescript@^5.9.3`) in `package.json` and pointed the `build` script at it. It also added the matching `typescript-5` entries to `package-lock.json` by hand. Those entries have no `integrity` field, which shows they didn't come from npm, and that is what the Gatekeeper rejected. Writ
+00:59  prep       barrelsby: reusing the clone, fetched origin
+00:59  prep       barrelsby#728: pushed night-shift/pr-728 (night-shift/base + upstream PR) at b660bc4
+00:59  prep       barrelsby: opened draft PR #11 for night-shift/pr-728
+01:00  ci         Aryan7098/barrelsby@b660bc4: watching runs 50880929390
+01:00  ci         Aryan7098/barrelsby@b660bc4: all 1 jobs passed
+01:00  triage     barrelsby#728@b660bc4 passing
+01:00  prep       barrelsby: reusing the clone, fetched origin
+01:00  gate       barrelsby#728: PR 11 marked ready for review
+01:00  gate       barrelsby#728: passed, PR 11 is ready for review
+01:00  memory     barrelsby: stored 1 package fix hint (prettier)
+01:00  night      barrelsby#728@e89b21c passed
+01:00  prep       barrelsby: reusing the clone, fetched origin
+01:00  prep       barrelsby#727: pushed night-shift/pr-727 (night-shift/base + upstream PR) at f87e24e
+01:00  prep       barrelsby: opened draft PR #12 for night-shift/pr-727
+01:01  ci         Aryan7098/barrelsby@f87e24e: watching runs 50881176887
+01:01  ci         Aryan7098/barrelsby@f87e24e: 1 failed of 1 jobs (build (18.x))
+01:01  triage     barrelsby#727@f87e24e code-break: Test suite failed to run
+01:01  prep       barrelsby: reusing the clone, fetched origin
+01:01  fixer      barrelsby#727 attempt 1: worktree barrelsby-727 on night-shift/pr-727
+01:01  fixer      barrelsby#727 attempt 1: handing the upgrade to Tirion
+01:06  fixer      barrelsby#727 attempt 1: Tirion finished (completed, confidence medium), $1.03
+01:06  fixer      barrelsby#727 attempt 1: pushed e8cebc8 (7 files), $1.03
+01:07  ci         Aryan7098/barrelsby@e8cebc8: watching runs 50882289001
+01:07  ci         Aryan7098/barrelsby@e8cebc8: 1 failed of 1 jobs (build (18.x))
+01:07  triage     barrelsby#727@e8cebc8 code-break: args module › should load the get the configuration options from yargs [Tests: 2 failed, 78 passed, 80 total]
+01:07  prep       barrelsby: reusing the clone, fetched origin
+01:07  fixer      barrelsby#727 attempt 2: reusing worktree barrelsby-727, reset to origin/night-shift/pr-727
+01:07  fixer      barrelsby#727 attempt 2: handing the upgrade to Tirion
+01:08  tirion     barrelsby#727 attempt 2: permission: grep, denied under fail-on-ask: reads outside this workspace
+01:08  tirion     barrelsby#727 attempt 2: permission: denied once: the selected --prompt-permission-mode denied this request; choose allow-and-record or auto-approve-ask to allow eligible requests; the permission was applied
+01:08  fixer      barrelsby#727 attempt 2: CONFIG ERROR, stopping the night (not counted as an attempt): Tirion asked for a permission the Fixer does not grant: permission: grep, denied under fail-on-ask: reads outside this workspace
+01:08  night      CONFIG ERROR on barrelsby#727@3a8eb7b, stopping the night (exit 2): Tirion asked for a permission the Fixer does not grant: permission: grep, denied under fail-on-ask: reads outside this workspace
