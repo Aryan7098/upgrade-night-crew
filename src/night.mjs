@@ -35,6 +35,7 @@ import { runAttempt, shortSummary } from './agents/fixer.mjs';
 import { gate } from './agents/gatekeeper.mjs';
 import { baseRefFor, BASE_BRANCH, checkBase, prepUpgrade, readBaseState, syncFork } from './agents/prep.mjs';
 import { report } from './agents/reporter.mjs';
+import { review } from './agents/reviewer.mjs';
 import { scout } from './agents/scout.mjs';
 import { loadEnv, settings } from './env.mjs';
 import { createGit } from './git.mjs';
@@ -57,6 +58,8 @@ const MINUTE_MS = 60_000;
 const REASON_MAX_CHARS = 200;
 // How often a job whose step errored is deferred before it is ledgered as 'error'.
 export const MAX_ERROR_DEFERRALS = 3;
+// Omega refuses to resume a checkpoint written under a different workflow graph.
+const OLDER_GRAPH = /graph|fingerprint/i;
 const WATCH_MS = 30 * MINUTE_MS;
 const HEARTBEAT_MS = 10 * MINUTE_MS;
 export const EXIT_CONFIG_ERROR = 2;
@@ -103,6 +106,8 @@ export function realOps(targets) {
     },
     fix: (job) => runAttempt(targetOf(job), isBase(job) ? 'base' : String(job.upstreamPr), { gh, git }),
     gate: (job, ci) => gate(job, ci, { target: targetOf(job), gh, git, statePath: jobStatePath(job), memory: true }),
+    // Never throws: anything that goes wrong is 'skipped'.
+    review: (job, state) => review(job, { target: targetOf(job), git, state, statePath: jobStatePath(job) }),
   };
 }
 
@@ -285,12 +290,21 @@ async function runShift(options, hooks = {}) {
     logger('night', `picked up again from step ${step} of ${total} (${saved.jobId}): ${node}`);
     current = { ...saved, shiftDate };
     let run;
+    let olderGraph = null;
     try {
       run = await runner.resume(workflow, { input: saved.input }, { checkpoint: saved.checkpoint });
     } catch (err) {
+      if (OLDER_GRAPH.test(err.message)) olderGraph = err.message;
       run = { status: 'failed', statusReason: err.message };
     }
-    if ((await finish(saved.job, run)) === 'stop') return stopEarly();
+    if (!olderGraph && run.status !== 'succeeded' && OLDER_GRAPH.test(String(run.statusReason ?? ''))) olderGraph = run.statusReason;
+    if (olderGraph) {
+      // A checkpoint from an older workflow (e.g. before the review step): start the job again.
+      logger('night', `the checkpoint of ${saved.jobId} is from an older workflow (${olderGraph.slice(0, 160)}), starting the job again`);
+      current = null;
+      await clearCheckpoint();
+      if ((await runJob(saved.job)) === 'stop') return stopEarly();
+    } else if ((await finish(saved.job, run)) === 'stop') return stopEarly();
   } else if (saved) {
     await clearCheckpoint();
   }

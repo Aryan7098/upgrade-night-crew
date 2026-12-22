@@ -270,11 +270,28 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     return (baseState?.attempts ?? []).some((a) => a.status === 'pushed');
   }).length;
 
-  // Tirion cost: every attempted run recorded in the state files of jobs in this night's ledger.
+  // The Reviewer: every review saved in the state files of this night's upgrades.
+  const reviewsOf = (state) => state?.reviews ?? (state?.review ? [state.review] : []);
+  const reviewTotals = { approved: 0, rejected: 0, skipped: 0 };
+  const reviewedPrs = [];
+  for (const entry of upgrades) {
+    const list = reviewsOf(upgradeState(entry)).filter((r) => r && r.status in reviewTotals);
+    if (list.length === 0) continue;
+    for (const r of list) reviewTotals[r.status]++;
+    const rejected = list.some((r) => r.status === 'rejected');
+    const last = list.at(-1).status;
+    let outcome;
+    if (last === 'approved') outcome = rejected ? 'rejected, then fixed and approved' : 'approved';
+    else if (last === 'rejected') outcome = 'rejected';
+    else outcome = rejected ? 'rejected, then fixed (the last review was skipped)' : 'not reviewed (skipped)';
+    reviewedPrs.push({ id: entry.id, outcome, reviews: list.length });
+  }
+
+  // Tirion cost: every attempted run (and review) recorded in the state files of jobs in this night's ledger.
   let cost = 0;
   let costKnown = false;
   for (const id of new Set(finalEntries.map((e) => stateKeyOf(e.id)))) {
-    for (const attempt of states[id]?.attempts ?? []) {
+    for (const attempt of [...(states[id]?.attempts ?? []), ...reviewsOf(states[id])]) {
       if (typeof attempt.costUsd === 'number' && Number.isFinite(attempt.costUsd)) {
         cost += attempt.costUsd;
         costKnown = true;
@@ -318,6 +335,7 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     ready,
     sonarSentBack,
     policyRejected,
+    reviews: { ...reviewTotals, prs: reviewedPrs },
     stops,
     resumes,
     timeline: timelineItems.sort((a, b) => a.ms - b.ms).map((item) => item.line),
@@ -371,6 +389,11 @@ export function renderTemplate(facts) {
   lines.push(
     `  SonarQube sent ${facts.sonarSentBack} fix${facts.sonarSentBack === 1 ? '' : 'es'} back; the Gatekeeper rejected ${facts.policyRejected} change${facts.policyRejected === 1 ? '' : 's'} by diff policy.`,
   );
+  const reviews = facts.reviews ?? { approved: 0, rejected: 0, skipped: 0, prs: [] };
+  if (reviews.prs.length > 0) {
+    lines.push(`  Reviewer (a second Tirion session): ${reviews.approved} approved, ${reviews.rejected} rejected, ${reviews.skipped} skipped.`);
+    for (const pr of reviews.prs) lines.push(`  ${pr.id}: ${pr.outcome}`);
+  }
   if (facts.stops.length > 0 || facts.resumes.length > 0) {
     lines.push(`  ${facts.stops.length} stop${facts.stops.length === 1 ? '' : 's'} and ${facts.resumes.length} restart${facts.resumes.length === 1 ? '' : 's'} (no finished work repeated):`);
     for (const line of facts.timeline ?? [...facts.stops, ...facts.resumes]) lines.push(`  ${line}`);

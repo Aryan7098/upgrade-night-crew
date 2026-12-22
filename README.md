@@ -7,7 +7,7 @@ Built for the WeMakeDevs Night Shift hackathon. The design is in [planning/SPEC.
 ## The crew
 
 ```
-Scout ──► Runner ──► Fixer (Tirion) ──► Gatekeeper (SonarQube) ──► Reporter
+Scout ──► Runner ──► Fixer (Tirion) ──► Reviewer (Tirion, read-only) ──► Gatekeeper (SonarQube) ──► Reporter
 ```
 
 | Agent | Job |
@@ -15,6 +15,7 @@ Scout ──► Runner ──► Fixer (Tirion) ──► Gatekeeper (SonarQube)
 | Scout | finds JS/TS code blocks in a target's `*.md` files |
 | Runner | runs each snippet in a sandbox with no tokens and sorts the failures; only real drift moves on |
 | Fixer | Tirion runs headless in a throwaway git worktree and edits the markdown |
+| Reviewer | a second, fresh Tirion session with only read and search tools judges the Fixer's change: does it fix the real cause, change behaviour for users, weaken tests, or touch unrelated files? A reject with concrete reasons sends the job back to the Fixer. It advises before the Gatekeeper and replaces neither CI nor SonarQube; if it cannot run, the job goes on to the Gatekeeper unreviewed |
 | Gatekeeper | re-runs the fixed snippet, rejects any non-`.md` change, opens a PR on the fork, waits for the SonarQube Cloud gate |
 | Reporter | writes `runs/<shift date>/morning-report.md` |
 

@@ -232,6 +232,9 @@ function earlierAttemptsSection(earlierAttempts, attempt) {
 
 function previousAttemptSection(ci, attempt) {
   if (attempt < 2) return [];
+  if (Array.isArray(ci?.reviewReasons) && ci.reviewReasons.length > 0) {
+    return ['A reviewer rejected the previous attempt:', ...ci.reviewReasons.map((reason) => `- ${reason}`), ''];
+  }
   if (ci?.sonarIssues && (!Array.isArray(ci.sonarIssues) || ci.sonarIssues.length > 0)) {
     return ['SonarQube rejected it:', sonarText(ci.sonarIssues), ''];
   }
@@ -650,7 +653,7 @@ async function commitBody(git, wt, sha) {
  * Create or reuse work/wt/<name>-<n> on `branch`. A reused worktree is reset to
  * the pushed branch unless it holds this attempt's commit (killed before push).
  */
-async function ensureWorktree({ git, logger }, cloneDir, wt, branch, find, label) {
+export async function ensureWorktree({ git, logger }, cloneDir, wt, branch, find, label) {
   if (existsSync(path.join(wt, '.git'))) {
     const done = await find();
     if (done) return { done };
@@ -720,16 +723,20 @@ export function parseResultJson(stdout) {
 
 const trimReason = (text) => String(text ?? '').trim().slice(0, REASON_MAX_CHARS);
 
-/** The reply's last ```json block as {changed, summary, confidence}, or null when it is missing or invalid. */
-export function parseReply(finalText) {
+/** The parsed value of the reply's last ```json block, or null when it is missing or not JSON. */
+export function lastJsonBlock(finalText) {
   const last = [...String(finalText ?? '').matchAll(JSON_BLOCK)].at(-1);
   if (!last) return null;
-  let value;
   try {
-    value = JSON.parse(last[1]);
+    return JSON.parse(last[1]);
   } catch {
     return null;
   }
+}
+
+/** The reply's last ```json block as {changed, summary, confidence}, or null when it is missing or invalid. */
+export function parseReply(finalText) {
+  const value = lastJsonBlock(finalText);
   if (!value || typeof value !== 'object' || typeof value.changed !== 'boolean') return null;
   return {
     changed: value.changed,
@@ -790,23 +797,33 @@ export function interpretRun({ exitCode, timedOut = false, stdout, stderr }) {
   return { ...base, status: 'finished' };
 }
 
-function writeRunFiles(workRoot, slug, attempt, task) {
-  const dir = path.join(workRoot, 'fixer');
+/** Write a task to work/<agent>/<name>.md (outside every worktree). Returns {promptFile}. */
+export function writeTaskFile(workRoot, agent, name, task) {
+  const dir = path.join(workRoot, agent);
   mkdirSync(dir, { recursive: true });
-  const promptFile = path.join(dir, `${slug}-attempt-${attempt}.md`);
+  const promptFile = path.join(dir, `${name}.md`);
   writeFileSync(promptFile, task, 'utf8');
   return { promptFile };
 }
 
+const FIXER_PROFILE = Object.freeze({
+  id: 'night-shift-fixer',
+  name: 'Tirion fixer',
+  description: 'Edits one upgrade branch in a throwaway worktree; CI tests the result.',
+  allowTools: TIRION_ALLOWED_TOOLS,
+  denyTools: [],
+});
+
 /**
  * Run Tirion headless in `worktree` through Omega's CommandSubagentRunner.
  * The prompt file lives outside the worktree so it is never committed.
+ * `agent` ({id, name, description, allowTools, denyTools}) defaults to the Fixer's.
  */
-export async function runTirion({ worktree, task, promptFile, tirion = {}, timeoutMin = DEFAULT_TIMEOUT_MIN, runner = new CommandSubagentRunner() }) {
+export async function runTirion({ worktree, task, promptFile, tirion = {}, timeoutMin = DEFAULT_TIMEOUT_MIN, runner = new CommandSubagentRunner(), agent = FIXER_PROFILE }) {
   const timeoutMs = timeoutMin * 60_000;
   const profile = createShellSubagentProfile({
-    id: 'night-shift-fixer',
-    name: 'Tirion fixer',
+    id: agent.id,
+    name: agent.name,
     runtime: 'code-agent',
     command: tirion.command ?? (process.env.TIRION_BIN || 'tirion'),
     args: [
@@ -825,10 +842,12 @@ export async function runTirion({ worktree, task, promptFile, tirion = {}, timeo
       'fail-on-ask',
       '--allow-network=deny',
       // An allowlist: no `shell` (git and every other command), no delegation.
-      ...TIRION_ALLOWED_TOOLS.flatMap((tool) => ['--allow-tool', tool]),
+      ...agent.allowTools.flatMap((tool) => ['--allow-tool', tool]),
+      // Deny wins over allow: belt and braces for a read-only agent.
+      ...(agent.denyTools ?? []).flatMap((tool) => ['--deny-tool', tool]),
     ],
     timeoutMs,
-    description: 'Edits one upgrade branch in a throwaway worktree; CI tests the result.',
+    description: agent.description,
   });
   // inheritEnv:false: Tirion starts from PATH, HOME and temp dirs plus the
   // named profile variables. GITHUB_TOKEN and SONAR_TOKEN never reach it.
@@ -953,7 +972,7 @@ export async function syncPrBody(ctx, { target, job, dir, head, statePath, label
 // ---------------------------------------------------------------------------
 // fix()
 
-function context(options = {}) {
+export function context(options = {}) {
   return {
     gh: options.gh ?? createGitHub(),
     git: options.git ?? createGit(),
@@ -962,7 +981,7 @@ function context(options = {}) {
   };
 }
 
-async function cloneFor(target, ctx, options) {
+export async function cloneFor(target, ctx, options) {
   if (!options.cloneDir) return clone(target, ctx);
   await ctx.git(['fetch', '--quiet', '--prune', 'origin'], { cwd: options.cloneDir });
   return options.cloneDir;
@@ -1030,7 +1049,7 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
       }
     }
     const task = buildTask({ job, ci, attempt, lessons: allLessons, originalCi: options.originalCi, earlierAttempts: options.earlierAttempts });
-    const files = writeRunFiles(ctx.workRoot, slug, attempt, task);
+    const files = writeTaskFile(ctx.workRoot, 'fixer', `${slug}-attempt-${attempt}`, task);
     ctx.logger('fixer', `${label}: handing ${base ? 'the base CI' : 'the upgrade'} to Tirion`);
     const run = await runTirion({ worktree: wt, task, ...files, tirion: options.tirion, timeoutMin: options.timeoutMin, runner: options.runner });
     // On record: every permission Tirion used (or was refused).

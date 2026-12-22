@@ -7,7 +7,7 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { baseDependency, baseFixBody, dependsOnBaseLine, withoutNeedsHuman } from '../src/agents/fixer.mjs';
-import { beforeKeyLines, checkDiffPolicy, costLine, gate, npmLockfiles, parseCommitFiles, parseDiff, READY_LABEL } from '../src/agents/gatekeeper.mjs';
+import { beforeKeyLines, checkDiffPolicy, costLine, gate, npmLockfiles, parseCommitFiles, parseDiff, READY_LABEL, reviewLine } from '../src/agents/gatekeeper.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { createSonar } from '../src/sonar.mjs';
 import { writeJsonAtomic } from '../src/state.mjs';
@@ -436,6 +436,26 @@ describe('gate', () => {
     const handAfter = { sha: 'b'.repeat(40), message: 'fix: tweak (night-shift attempt 2)\n\nNight-Shift-Job: passport-saml#994', files: ['package-lock.json'] };
     assert.deepEqual(npmLockfiles([handAfter, ...parsed], tag), [], 'a later hand edit of the same lockfile');
     assert.deepEqual(checkDiffPolicy({ diff: LOCK_DIFF, npmLockfiles: ['package-lock.json'] }).changedLines, 2);
+  });
+
+  it('the summary comment says whether a second Tirion session reviewed the change', async () => {
+    const s = setup({ [QG]: gateStatus('OK') });
+    s.options.state = { ...state, review: { sha: HEAD, status: 'approved', reasons: [], summary: 'Fixes the import; see node-saml/passport-saml#12.' } };
+    await gate(job, greenCi, s.options);
+    const [comment] = s.comments();
+    assert.match(comment, /^Reviewed by a second Tirion session: approved, Fixes the import; see `node-saml\/passport-saml#12`\.$/m, comment);
+
+    const t = setup({ [QG]: gateStatus('OK') });
+    t.options.state = { ...state, review: { sha: HEAD, status: 'skipped', reasons: ['Tirion ran out of time'], summary: '' } };
+    await gate(job, greenCi, t.options);
+    assert.match(t.comments()[0], /^Not reviewed: Tirion ran out of time$/m);
+  });
+
+  it('reviewLine: none when Tirion changed nothing; a stale review does not count', () => {
+    const fixes = [{ sha: HEAD, summary: 'x' }];
+    assert.equal(reviewLine({ state: {}, fixes: [], head: HEAD }), null);
+    assert.equal(reviewLine({ state: { review: { sha: TIP, status: 'approved', summary: 'old' } }, fixes, head: HEAD }), 'Not reviewed: no review was saved for `f1f1f1f`');
+    assert.match(reviewLine({ state: {}, fixes, head: HEAD, base: true }), /^Not reviewed: the base check/);
   });
 
   it('red CI is ci-failed with its key line', async () => {

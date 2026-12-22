@@ -18,6 +18,12 @@
 //   cost-line   like fix, but no cost in result-json: only on the stderr summary line
 //   demo-fix    updates the demo fixture's src/welcome.js to greet-lib 2's sayHello
 //   exit-<n>    prints a result-json saying it could not finish, exits n
+//   review-approve       Reviewer: approves, exit 0
+//   review-reject        Reviewer: rejects with a reason naming a file, exit 0
+//   review-reject-empty  Reviewer: rejects without reasons (invalid), exit 0
+//   review-bad-json      Reviewer: broken json block, exit 0
+//   review-edit          Reviewer: edits src/index.js and adds a file anyway, then approves
+//   review-slow          Reviewer: answers after 30 s (for the timeout)
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -60,6 +66,13 @@ function edit(file, change) {
 }
 
 const print = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+
+// A Reviewer reply: prose, then the verdict json block (`value` may be raw text).
+function verdict(value, prose = 'I read the diff and the changed files.') {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return { outcome: { status: 'success' }, final_text: `${prose}\n\n${FENCE}json\n${text}\n${FENCE}\n`, usage: { session: { cost_usd: 0.11 } } };
+}
+const APPROVE = { verdict: 'approve', reasons: [], summary: 'Loads chai with a dynamic import; tests unchanged.' };
 
 if (mode === 'fix') {
   edit('src/index.js', (text) => text.replace("require('chai')", "await import('chai')"));
@@ -111,6 +124,20 @@ if (mode === 'fix') {
 } else if (mode === 'demo-fix') {
   edit('src/welcome.js', (text) => text.replace("import { greet } from 'greet-lib';", "import { sayHello } from 'greet-lib';").replace('return greet(name);', 'return sayHello(name);'));
   print(result({ changed: true, summary: 'greet-lib 2 renamed greet to sayHello; updated the import and call.' }));
+} else if (mode === 'review-approve') {
+  print(verdict(APPROVE));
+} else if (mode === 'review-reject') {
+  print(verdict({ verdict: 'reject', reasons: ['src/index.js: the catch swallows the ESM error, so the failure is hidden, not fixed'], summary: 'Hides the failure.' }));
+} else if (mode === 'review-reject-empty') {
+  print(verdict({ verdict: 'reject', reasons: [], summary: 'I do not like it.' }));
+} else if (mode === 'review-bad-json') {
+  print(verdict('{"verdict": "appr'));
+} else if (mode === 'review-edit') {
+  appendFileSync(path.join(dir, 'src', 'index.js'), '// the reviewer was here\n');
+  writeFileSync(path.join(dir, 'src', 'reviewer-note.js'), 'export {};\n');
+  print(verdict(APPROVE));
+} else if (mode === 'review-slow') {
+  setTimeout(() => print(verdict(APPROVE)), 30_000);
 } else if (mode === 'cli-error') {
   process.stderr.write('error: cli: --output-schema is not supported for provider `claude_code` model `claude-opus-5-5`\n');
   process.exitCode = 2;

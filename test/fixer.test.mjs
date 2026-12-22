@@ -754,6 +754,8 @@ describe('fixer pieces', () => {
 
     const second = buildTask({ job, ci: { logExcerpt: 'TypeError: new failure' }, attempt: 2, originalCi: ci });
     assert.match(second, /ERR_REQUIRE_ESM[\s\S]*Your previous attempt still failed with:\n```text\nTypeError: new failure/);
+    const reviewed = buildTask({ job, ci: { conclusion: 'success', reviewReasons: ['src/index.js: hides the error'] }, attempt: 2, originalCi: ci });
+    assert.match(reviewed, /A reviewer rejected the previous attempt:\n- src\/index\.js: hides the error\n/);
     const sonar = buildTask({ job, ci: { sonarIssues: ['Remove this unused import (S1128)'] }, attempt: 2, originalCi: ci });
     assert.match(sonar, /SonarQube rejected it:\n- Remove this unused import \(S1128\)/);
 

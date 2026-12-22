@@ -1,12 +1,15 @@
 // One upgrade (or one base check) as an Omega workflow: the crew's agents are
 // registered as tools and joined with branch and loop edges.
 //
-//   input → prep → wait_ci → triage ─┬─ passing ───────────────────────→ gate ─┐
-//                    ↑               ├─ flaky-infra → rerun ⟲ wait_ci (once)    │
-//                    │               └─ code-break → fix → recheck_ci ─ green ─→ gate
-//                                                     ↑        │ red             │ rejected
-//                                                     └────────┴─ while attempts < MAX_ATTEMPTS ┘
+//   input → prep → wait_ci → triage ─┬─ passing ───────────────────────→ review → gate ─┐
+//                    ↑               ├─ flaky-infra → rerun ⟲ wait_ci (once)             │
+//                    │               └─ code-break → fix → recheck_ci ─ green ─→ review → gate
+//                                                     ↑        │ red         │ rejected  │ rejected
+//                                                     └────────┴─────────────┴─ while attempts < MAX_ATTEMPTS ┘
 //   (a refused or npm-failed Fixer attempt is tried again inside fix while attempts and budget remain)
+//   review: a second, read-only Tirion session judges the Fixer's change; base jobs and
+//   jobs without a pushed fix go straight on. approved/skipped → gate; rejected → fix,
+//   or needs-human when no attempts or budget remain. It never uses MAX_FIXES.
 //   needs-human, no-ci, timeout, base-broken, gave-up, budget, config-error, waiting, passed → out
 //
 // A loop pass re-runs its body nodes with their original upstream input, so
@@ -36,12 +39,28 @@ import { readJson, writeJsonAtomic } from './state.mjs';
 export const DEFAULT_MAX_ATTEMPTS = 3;
 export const WORKFLOW_ID = 'night-shift-upgrade';
 /** The main path, for "step N of M" on resume (rerun counts as wait_ci). */
-export const PIPELINE = ['prep', 'wait_ci', 'triage', 'fix', 'recheck_ci', 'gate'];
+export const PIPELINE = ['prep', 'wait_ci', 'triage', 'fix', 'recheck_ci', 'review', 'gate'];
 const DEFAULT_RETRY = { maxAttempts: 3, backoffMs: 10_000, backoffFactor: 3, maxIntervalMs: 30_000 };
 
 export const isBase = (job) => job?.base === true;
 export const jobStatePath = (job) => (isBase(job) ? baseStatePath(job.repo) : upgradeStatePath(job.repo, job.upstreamPr));
 const short = (sha) => String(sha ?? '').slice(0, 7);
+const LOG_TEXT_MAX = 200;
+/** One line of at most 200 characters for the night log. */
+const clip = (text) => {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > LOG_TEXT_MAX ? `${flat.slice(0, LOG_TEXT_MAX - 1)}…` : flat;
+};
+const REVIEW_STATUSES = new Set(['approved', 'rejected', 'skipped']);
+
+/** A Reviewer result as saved in state (never trusts its shape). */
+function normalizeReview(r) {
+  const status = REVIEW_STATUSES.has(r?.status) ? r.status : 'skipped';
+  const reasons = Array.isArray(r?.reasons) ? r.reasons.map((x) => String(x ?? '').trim()).filter(Boolean) : [];
+  if (status === 'rejected' && reasons.length === 0) return { status: 'skipped', reasons: ['a reject without reasons'], summary: '', costUsd: null };
+  if (status === 'skipped' && reasons.length === 0) reasons.push(String(r?.reason ?? 'no reason given'));
+  return { status, reasons, summary: String(r?.summary ?? '').trim(), costUsd: typeof r?.costUsd === 'number' ? r.costUsd : null };
+}
 
 async function patchState(job, fields) {
   const file = jobStatePath(job);
@@ -112,7 +131,7 @@ export function createSteps(deps) {
       case 'passing': {
         const fixed = (state.attempts ?? []).some((a) => a.status === 'pushed');
         if (isBase(job) && !fixed) return end(job, 'healthy', 'the base CI passes as it is');
-        return { job, route: 'gate' };
+        return { job, route: 'review' };
       }
       case 'flaky-infra':
         if (!state.reruns?.[state.headSha]) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
@@ -219,6 +238,42 @@ export function createSteps(deps) {
       return next;
     },
 
+    // A second, read-only Tirion session judges the Fixer's change. It can send
+    // the job back to the Fixer, never stop it: anything odd is 'skipped'.
+    async review({ job }) {
+      const state = await readJson(jobStatePath(job), {});
+      const pushed = (state.attempts ?? []).some((a) => a.status === 'pushed');
+      if (isBase(job) || !pushed || !ops.review) return { job, route: 'gate' };
+      const sha = state.headSha;
+      let r;
+      if (state.review?.sha === sha && REVIEW_STATUSES.has(state.review.status)) {
+        // Saved before a restart: never review the same head twice.
+        r = normalizeReview(state.review);
+        logger('reviewer', `${label(job)}: ${short(sha)} already reviewed (${r.status}), not reviewing again`);
+      } else {
+        logger('reviewer', `${label(job)}: reviewing ${short(sha)}`);
+        try {
+          r = normalizeReview(await ops.review(job, state));
+        } catch (err) {
+          r = normalizeReview({ status: 'skipped', reasons: [`the Reviewer failed: ${err?.message ?? err}`] });
+        }
+        const latest = await readJson(jobStatePath(job), {});
+        const saved = { sha, ...r, at: new Date().toISOString() };
+        const totalCostUsd = r.costUsd !== null ? Math.round(((latest.totalCostUsd ?? 0) + r.costUsd) * 100) / 100 : latest.totalCostUsd;
+        await patchState(job, { review: saved, reviews: [...(latest.reviews ?? []), saved], ...(totalCostUsd !== undefined ? { totalCostUsd } : {}) });
+        if (r.status === 'approved') logger('reviewer', `${label(job)}: approved: ${clip(r.summary || 'no summary')}`);
+        else if (r.status === 'rejected') logger('reviewer', `${label(job)}: rejected: ${clip(r.reasons.join('; '))}`);
+        else logger('reviewer', `${label(job)}: skipped (${clip(r.reasons[0])}), going on to the gate`);
+      }
+      if (r.status !== 'rejected') return { job, route: 'gate' };
+      const why = `a reviewer rejected the fix: ${r.reasons.join('; ')}`;
+      const after = await patchState(job, { ci: { ...(state.ci ?? {}), reviewReasons: r.reasons } });
+      const noBudget = deps.budget && !deps.budget.allowed();
+      // Out of attempts or budget: a human decides, and the PR stays a draft (the gate never runs).
+      if ((after.fixAttempts ?? 0) >= maxAttempts || noBudget) return end(job, 'needs-human', why);
+      return fixOrEnd(job, after, why);
+    },
+
     async gate({ job }) {
       const state = await readJson(jobStatePath(job), {});
       const g = await ops.gate(job, state.ci);
@@ -239,7 +294,7 @@ export function createSteps(deps) {
 
 /**
  * A step's {job}: the run input at prep, else the previous tool result's
- * content. A step fed by two edges (gate after triage and after recheck_ci)
+ * content. A step fed by two edges (review after triage and after recheck_ci)
  * gets a join, {inputs: [...]}; the newest one counts.
  */
 export function stepInput(input) {
@@ -289,7 +344,7 @@ export function createUpgradeWorkflow(deps) {
       workflowEdge('prep', 'wait_ci', { kind: 'branch', condition: is('wait') }),
       workflowEdge('prep', 'out', { kind: 'fallback' }),
       workflowEdge('wait_ci', 'triage'),
-      workflowEdge('triage', 'gate', { kind: 'branch', condition: is('gate') }),
+      workflowEdge('triage', 'review', { kind: 'branch', condition: is('review') }),
       workflowEdge('triage', 'rerun', { kind: 'branch', condition: is('rerun') }),
       workflowEdge('triage', 'fix', { kind: 'branch', condition: is('fix') }),
       workflowEdge('triage', 'out', { kind: 'fallback' }),
@@ -299,8 +354,11 @@ export function createUpgradeWorkflow(deps) {
       workflowEdge('fix', 'recheck_ci', { kind: 'branch', condition: is('wait') }),
       workflowEdge('fix', 'out', { kind: 'fallback' }),
       loopEdge('recheck_ci', 'fix', 'fix', passes),
-      workflowEdge('recheck_ci', 'gate', { kind: 'branch', condition: is('gate') }),
+      workflowEdge('recheck_ci', 'review', { kind: 'branch', condition: is('review') }),
       workflowEdge('recheck_ci', 'out', { kind: 'fallback' }),
+      workflowEdge('review', 'gate', { kind: 'branch', condition: is('gate') }),
+      loopEdge('review', 'fix', 'fix', passes),
+      workflowEdge('review', 'out', { kind: 'fallback' }),
       loopEdge('gate', 'fix', 'fix', passes),
       workflowEdge('gate', 'out', { kind: 'fallback' }),
     ],

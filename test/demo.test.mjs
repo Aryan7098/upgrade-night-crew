@@ -87,7 +87,7 @@ describe('demo: pull the plug', () => {
     // Restart: the real night loop resumes from the checkpoint and finishes.
     const second = await spawnDemo({ killDuringCi: false });
     assert.equal(second.code, 0, `${second.stderr}\n${second.stdout}`);
-    assert.match(second.stdout, /picked up again from step 2 of 6 \(demo#1@[0-9a-f]{7}\): wait_ci/);
+    assert.match(second.stdout, /picked up again from step 2 of 7 \(demo#1@[0-9a-f]{7}\): wait_ci/);
 
     const log = await fs.readFile(path.join(runsDir, localDate(), 'night.log'), 'utf8');
     assert.equal(log.split('\n').filter((l) => l.includes('pushed night-shift/pr-1')).length, 1, 'prep did not run again');

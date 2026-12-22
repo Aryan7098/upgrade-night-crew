@@ -415,7 +415,23 @@ function beforeLines(state) {
   return lines.length === 1 ? [`**Before:** ${lines[0]}`] : ['**Before:**', ...bullets(lines)];
 }
 
-function summaryLines({ state, fixes, policy, head, ci, sonar }) {
+/**
+ * The Reviewer's line for the PR comment, or null when Tirion changed nothing:
+ * "Reviewed by a second Tirion session: approved, <summary>" or "Not reviewed: <why>".
+ */
+export function reviewLine({ state, fixes, head, base = false }) {
+  if (fixes.length === 0) return null;
+  const saved = state?.review;
+  let line;
+  if (base) line = "Not reviewed: the base check's CI fixes go straight to the gate";
+  else if (!saved || saved.sha !== head) line = `Not reviewed: no review was saved for \`${short(head)}\``;
+  else if (saved.status === 'approved') line = `Reviewed by a second Tirion session: approved, ${saved.summary || 'no summary given'}`;
+  else line = `Not reviewed: ${(saved.reasons ?? [])[0] ?? saved.status}`;
+  return noCrossRefs(line.replace(/\s+/g, ' ').trim());
+}
+
+function summaryLines({ state, fixes, policy, head, ci, sonar, base }) {
+  const reviewed = reviewLine({ state, fixes, head, base });
   const changed =
     fixes.length > 0
       ? fixes.map(({ sha, summary }) => `\`${short(sha)}\` ${summary}`)
@@ -428,6 +444,7 @@ function summaryLines({ state, fixes, policy, head, ci, sonar }) {
     '**What Tirion changed:**',
     ...bullets(changed),
     ...(policy.files.length > 0 ? [`- files: ${policy.files.map((f) => `\`${f}\``).join(', ')} (${policy.changedLines} lines)`] : []),
+    ...(reviewed ? ['', reviewed] : []),
     '',
     `**CI:** all checks passed on \`${short(head)}\`${runs}.`,
     `**SonarQube Cloud:** quality gate OK${conditions}.`,
@@ -556,7 +573,7 @@ export async function gate(job, ci, options = {}) {
   const needsHuman = breaking?.needsHuman ?? null;
   const needsHumanReason = breaking?.reason ?? '';
   const fixes = await fixCommits(ctx.git, dir, tip, head);
-  const summary = summaryLines({ state, fixes, policy, head, ci, sonar });
+  const summary = summaryLines({ state, fixes, policy, head, ci, sonar, base });
 
   if (needsHuman) {
     ctx.logger('gate', `${label}: everything passed, but it ${needsHuman}: stays a draft for a human`);

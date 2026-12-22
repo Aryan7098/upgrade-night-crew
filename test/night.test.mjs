@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { FixerConfigError, interpretRun } from '../src/agents/fixer.mjs';
+import { buildTask, FixerConfigError, interpretRun } from '../src/agents/fixer.mjs';
 import { baseStatePath, upgradeStatePath } from '../src/agents/prep.mjs';
 import { report } from '../src/agents/reporter.mjs';
 import { localDate, log, shiftDate } from '../src/log.mjs';
@@ -83,7 +83,7 @@ describe('night: pull the plug', () => {
     assert.ok(!existsSync(checkpointPath()), 'checkpoint cleared');
 
     const nightLog = await fs.readFile(path.join(dir, 'runs', localDate(), 'night.log'), 'utf8');
-    assert.match(nightLog, /picked up again from step 2 of 6 \(demo#1@ccccccc\): wait_ci/);
+    assert.match(nightLog, /picked up again from step 2 of 7 \(demo#1@ccccccc\): wait_ci/);
     assert.match(nightLog, /shift started/);
   });
 });
@@ -125,6 +125,12 @@ function stubOps(script) {
       return script.gate?.(job) ?? { status: 'passed', reasons: [], issues: [], prUrl: 'u' };
     },
   };
+  if (script.review) {
+    ops.review = async (job, state) => {
+      calls.push(`review ${job.base ? 'base' : 'upgrade'} ${String(state.headSha).slice(0, 3)}`);
+      return script.review(job, state);
+    };
+  }
   return { ops, calls };
 }
 
@@ -561,6 +567,163 @@ describe('night: routes', () => {
     assert.equal((await readLedger()).find((e) => e.id === JOB.id)?.status, 'passed');
   });
 
+  // ---- the Reviewer: a second, read-only Tirion session between CI and the gate
+  const REASON = 'src/index.js: the catch swallows the ESM error, so the failure is hidden';
+  const approved = { status: 'approved', reasons: [], summary: 'Loads chai with a dynamic import.', costUsd: 0.1 };
+  const rejected = { status: 'rejected', reasons: [REASON], summary: 'Hides the failure.', costUsd: 0.1 };
+  // The upgrade is red until the Fixer pushes; the n-th push is n repeated.
+  function reviewedNight(reviewOf, extra = {}) {
+    let pushes = 0;
+    const prompts = [];
+    const stub = stubOps({
+      ci: (job, sha) => (job.base || sha !== 'd'.repeat(40) ? green() : red('TypeError: x')),
+      fix: async (job) => {
+        const state = await readJson(upgradeStatePath('demo', 1), {});
+        prompts.push(buildTask({ job, ci: state.ci, attempt: (state.fixAttempts ?? 0) + 1, originalCi: state.originalCi ?? state.ci }));
+        pushes += 1;
+        return counted(job, { status: 'pushed', sha: `${pushes}`.repeat(40) });
+      },
+      review: (job, state) => reviewOf(state, stub.calls.filter((c) => c.startsWith('review')).length),
+      ...extra,
+    });
+    return { ...stub, prompts };
+  }
+
+  it('review: approved goes on to the gate; saved in state, logged, no MAX_FIXES budget used, cost added', async () => {
+    const { ops, calls } = reviewedNight(() => approved);
+    const { code, logs } = await night(ops);
+    assert.equal(code, 0);
+    assert.deepEqual(calls.slice(-4), ['fix upgrade', 'wait upgrade 111 []', 'review upgrade 111', 'gate upgrade']);
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'passed');
+    const state = await readJson(upgradeStatePath('demo', 1));
+    assert.deepEqual({ ...state.review, at: 'x' }, { sha: '1'.repeat(40), status: 'approved', reasons: [], summary: 'Loads chai with a dynamic import.', costUsd: 0.1, at: 'x' });
+    assert.equal(state.totalCostUsd, 0.1);
+    assert.equal((await readJson(nightPath())).fixesUsed, 1, 'only the Fixer used the budget');
+    assert.ok(logs.includes('reviewer demo#1: reviewing 1111111'), logs.join('\n'));
+    assert.ok(logs.includes('reviewer demo#1: approved: Loads chai with a dynamic import.'));
+  });
+
+  it('review: rejected, a new fix, then approved ends as passed; the second Fixer prompt has the reasons; the report says so', async () => {
+    const { ops, calls, prompts } = reviewedNight((state, n) => (n === 1 ? rejected : approved));
+    const reporter = async (args) => report({ ...args, generate: null, repoNames: ['demo'], learned: { fixes: [], lessons: [] } });
+    const { code, logs } = await night(ops, { reporter });
+    assert.equal(code, 0);
+    assert.deepEqual(calls.slice(-7), ['fix upgrade', 'wait upgrade 111 []', 'review upgrade 111', 'fix upgrade', 'wait upgrade 222 []', 'review upgrade 222', 'gate upgrade']);
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'passed');
+    assert.ok(prompts[1].includes(`A reviewer rejected the previous attempt:\n- ${REASON}`), prompts[1]);
+    assert.ok(!prompts[0].includes('A reviewer rejected'));
+    assert.ok(logs.includes(`reviewer demo#1: rejected: ${REASON}`), logs.join('\n'));
+    const state = await readJson(upgradeStatePath('demo', 1));
+    assert.deepEqual(state.reviews.map((r) => r.status), ['rejected', 'approved']);
+    assert.equal(state.totalCostUsd, 0.2);
+    const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
+    assert.match(text, /Reviewer \(a second Tirion session\): 1 approved, 1 rejected, 0 skipped\./);
+    assert.match(text, /demo#1@ccccccc: rejected, then fixed and approved/);
+  });
+
+  it('review: rejected on the last attempt ends as needs-human, and the gate never marks it ready', async () => {
+    const { ops, calls } = reviewedNight(() => rejected);
+    const { code } = await night(ops, { maxAttempts: 2 });
+    assert.equal(code, 0);
+    assert.ok(!calls.includes('gate upgrade'), calls.join(' | '));
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 2);
+    const entry = (await readLedger()).find((e) => e.id === JOB.id);
+    assert.equal(entry.status, 'needs-human');
+    assert.equal(entry.reason, `a reviewer rejected the fix: ${REASON}`);
+  });
+
+  it('review: rejected with no MAX_FIXES budget left ends as needs-human', async () => {
+    const { ops, calls } = reviewedNight(() => rejected);
+    await night(ops, { maxFixes: 1 });
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 1);
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'needs-human');
+  });
+
+  it('review: skipped (refused, timeout, exit 75, bad json), a thrown error or a malformed result still reach the gate', async () => {
+    const cases = [
+      [() => ({ status: 'skipped', reasons: ['Tirion was refused a permission: permission: grep, denied under fail-on-ask'], costUsd: 0.05 }), /^reviewer demo#1: skipped \(Tirion was refused a permission: permission: grep/],
+      [() => ({ status: 'skipped', reasons: ['Tirion ran out of time'] }), /skipped \(Tirion ran out of time\), going on to the gate$/],
+      [() => ({ status: 'skipped', reasons: ['Tirion unavailable: tirion exited 75 (provider unavailable)'] }), /skipped \(Tirion unavailable: tirion exited 75/],
+      [() => ({ status: 'skipped', reasons: ['no valid verdict json block in the reply'] }), /skipped \(no valid verdict json block/],
+      [() => { throw new Error('boom'); }, /skipped \(the Reviewer failed: boom\), going on to the gate$/],
+      [() => ({ status: 'rejected', reasons: [] }), /skipped \(a reject without reasons\)/],
+      [() => undefined, /skipped \(no reason given\)/],
+    ];
+    for (const [reviewOf, line] of cases) {
+      await fs.rm(path.join(dir, 'state'), { recursive: true, force: true });
+      await fs.rm(path.join(dir, 'runs'), { recursive: true, force: true });
+      const { ops, calls } = reviewedNight(reviewOf);
+      const { code, logs } = await night(ops);
+      assert.equal(code, 0);
+      assert.deepEqual(calls.slice(-2), ['review upgrade 111', 'gate upgrade'], String(line));
+      assert.ok(logs.some((l) => line.test(l)), `${line}\n${logs.join('\n')}`);
+      assert.equal((await readJson(upgradeStatePath('demo', 1))).review.status, 'skipped');
+    }
+  });
+
+  it('review: a base job and an upgrade that passed without a fix never call the Reviewer', async () => {
+    const fixed = 'f'.repeat(40);
+    const { ops, calls } = stubOps({
+      ci: (job, sha) => (job.base && sha !== fixed ? red('TypeError: boom') : green()),
+      fix: async () => {
+        const file = baseStatePath('demo');
+        await writeJsonAtomic(file, { ...(await readJson(file, {})), fixAttempts: 1, attempts: [{ attempt: 1, status: 'pushed', sha: fixed }] });
+        return { status: 'pushed', sha: fixed };
+      },
+      review: () => assert.fail('the Reviewer must not run'),
+    });
+    const { code } = await night(ops);
+    assert.equal(code, 0);
+    assert.ok(calls.includes('gate base') && calls.includes('gate upgrade'), calls.join(' | '));
+    assert.ok(!calls.some((c) => c.startsWith('review')), calls.join(' | '));
+  });
+
+  it('review: a kill right after the review is saved does not review again on resume', async () => {
+    let snapshot = null;
+    const { ops, calls } = reviewedNight(() => approved);
+    const review = ops.review;
+    ops.review = async (job, state) => {
+      snapshot ??= await readJson(checkpointPath());
+      return review(job, state);
+    };
+    await night(ops);
+    assert.deepEqual(snapshot.checkpoint.nextNodeIds, ['review']);
+    // As if killed there: the review is saved in state, the checkpoint still says review.
+    await writeJsonAtomic(checkpointPath(), snapshot);
+    await fs.rm(ledgerPath(), { force: true });
+    await fs.rm(nightPath(), { force: true });
+
+    const { code, logs } = await night(ops);
+    assert.equal(code, 0);
+    assert.ok(logs.includes('night picked up again from step 6 of 7 (demo#1@ccccccc): review'), logs.join('\n'));
+    assert.equal(calls.filter((c) => c.startsWith('review')).length, 1, 'reviewed once');
+    assert.ok(logs.includes('reviewer demo#1: 1111111 already reviewed (approved), not reviewing again'));
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'passed');
+  });
+
+  it('an old checkpoint from a workflow without the review step starts the job again instead of crashing', async () => {
+    let snapshot = null;
+    const { ops, calls } = stubOps({ ci: () => green([777]), fix: () => ({ status: 'gave-up' }) });
+    ops.waitForCi = async (job, sha, { runIds, onRunIds }) => {
+      if (!job.base && runIds.length === 0) {
+        await onRunIds([777]);
+        snapshot ??= await readJson(checkpointPath());
+      }
+      return green([777]);
+    };
+    await night(ops);
+    await writeJsonAtomic(checkpointPath(), { ...snapshot, checkpoint: { ...snapshot.checkpoint, graphFingerprint: 'an-older-graph' } });
+    await fs.rm(ledgerPath(), { force: true });
+    await fs.rm(nightPath(), { force: true });
+
+    const { code, logs } = await night(ops);
+    assert.equal(code, 0);
+    assert.ok(logs.some((l) => l.startsWith('night the checkpoint of demo#1@ccccccc is from an older workflow')), logs.join('\n'));
+    assert.equal(calls.filter((c) => c === 'prep demo#1@ccccccc').length, 2, 'the job started again');
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'passed');
+    assert.ok(!existsSync(checkpointPath()));
+  });
+
   it('keeps watch until SHIFT_END: heartbeat, re-scout, then the Reporter', async () => {
     let t = Date.parse('2026-12-21T23:00:00');
     const { ops, calls } = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
@@ -669,7 +832,7 @@ describe('night: shift date', () => {
     });
     assert.equal(code, 0);
     const nightLog = await fs.readFile(path.join(dir, 'runs', '2026-12-21', 'night.log'), 'utf8');
-    assert.match(nightLog, /^00:10  night +picked up again from step 2 of 6 \(demo#1@ccccccc\): wait_ci$/m);
+    assert.match(nightLog, /^00:10  night +picked up again from step 2 of 7 \(demo#1@ccccccc\): wait_ci$/m);
     assert.match(nightLog, /^00:15  night +heartbeat:/m);
     assert.ok(existsSync(path.join(dir, 'runs', '2026-12-21', 'morning-report.md')));
     assert.ok(!existsSync(path.join(dir, 'runs', '2026-12-22')), 'the restart keeps the shift folder');
@@ -689,10 +852,13 @@ describe('night pieces', () => {
 
   it('the workflow validates, and progressOf names the step a resume goes to', () => {
     const { workflow } = createUpgradeWorkflow({ ops: {} });
-    assert.deepEqual(workflow.nodes.map((n) => n.id), ['input', 'prep', 'wait_ci', 'triage', 'rerun', 'fix', 'recheck_ci', 'gate', 'out']);
+    assert.deepEqual(workflow.nodes.map((n) => n.id), ['input', 'prep', 'wait_ci', 'triage', 'rerun', 'fix', 'recheck_ci', 'review', 'gate', 'out']);
     assert.ok(workflow.edges.some((e) => e.loop && e.source === 'gate' && e.target === 'fix'));
-    assert.deepEqual(progressOf({ nextNodeIds: ['wait_ci'] }), { step: 2, total: 6, node: 'wait_ci' });
-    assert.deepEqual(progressOf({ nextNodeIds: ['rerun'] }), { step: 2, total: 6, node: 'rerun' });
-    assert.deepEqual(progressOf({ nextNodeIds: ['gate'] }), { step: 6, total: 6, node: 'gate' });
+    assert.ok(workflow.edges.some((e) => e.loop && e.source === 'review' && e.target === 'fix'));
+    assert.ok(!workflow.edges.some((e) => e.target === 'gate' && e.source !== 'review'), 'everything reaches the gate through review');
+    assert.deepEqual(progressOf({ nextNodeIds: ['wait_ci'] }), { step: 2, total: 7, node: 'wait_ci' });
+    assert.deepEqual(progressOf({ nextNodeIds: ['rerun'] }), { step: 2, total: 7, node: 'rerun' });
+    assert.deepEqual(progressOf({ nextNodeIds: ['review'] }), { step: 6, total: 7, node: 'review' });
+    assert.deepEqual(progressOf({ nextNodeIds: ['gate'] }), { step: 7, total: 7, node: 'gate' });
   });
 });
