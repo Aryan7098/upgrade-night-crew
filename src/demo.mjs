@@ -6,8 +6,10 @@
 // which renamed its export `greet` -> `sayHello`, so the fixture's own
 // `node --test` suite fails. Prep builds the local branch night-shift/pr-1,
 // "CI" copies that commit to a temp dir and runs the fixture's own node --test
-// there (nothing is downloaded), the Fixer still calls the real Tirion, and the
-// Gatekeeper runs the diff policy and logs "SonarQube: skipped in demo mode".
+// there (nothing is downloaded), the Fixer and the Reviewer (a second,
+// read-only session) still call the real Tirion, and the Gatekeeper runs the
+// diff policy and logs "SonarQube: skipped in demo mode". The morning report
+// says "local tests" and never claims a SonarQube check.
 //
 // There is a pause (DEMO_STEP_DELAY_MS, default 3000 ms) before every step, so
 // there is time to press Ctrl+C while the crew is waiting on CI and start
@@ -26,11 +28,13 @@ import { excerptFromLog } from './agents/ciwatch.mjs';
 import { runAttempt } from './agents/fixer.mjs';
 import { checkDiffPolicy, DEFAULT_MAX_DIFF_LINES, prepTip } from './agents/gatekeeper.mjs';
 import { report } from './agents/reporter.mjs';
+import { review } from './agents/reviewer.mjs';
 import { createGit } from './git.mjs';
 import { localDate, log, runsDir } from './log.mjs';
 import { rememberFix } from './memory.mjs';
 import { handleSignals, nightPath, runNight } from './night.mjs';
 import { queuePath, readJson, stateDir, writeJsonAtomic } from './state.mjs';
+import { jobStatePath } from './workflow.mjs';
 
 const SHORT_SHA = 7;
 const DEFAULT_STEP_DELAY_MS = 3000;
@@ -300,6 +304,23 @@ export function demoOps({ paths, git, logger = log, pauseMs = stepDelayMs(), tir
       });
     },
 
+    // The real Reviewer: a second, read-only Tirion session on the Fixer's commit,
+    // between the local tests and the gate (the workflow's review step).
+    async review(job, state) {
+      await pause();
+      return review(job, {
+        target,
+        git,
+        gh: demoGh,
+        logger,
+        state,
+        statePath: jobStatePath(job),
+        cloneDir: paths.repo,
+        workRoot: paths.work,
+        ...(tirion ? { tirion } : {}),
+      });
+    },
+
     async gate(job, ci) {
       await pause();
       const label = `${target.name}#${job.upstreamPr}`;
@@ -366,11 +387,64 @@ export async function runDemo(options = {}) {
     logger,
     now,
     sleep: options.sleep,
-    shiftEndAt: now() + SHIFT_MS,
+    shiftEndAt: options.shiftEndAt ?? now() + SHIFT_MS,
     stopWhenIdle: true,
     retry: options.retry,
-    reporter: async (args) => report({ ...args, repoNames: [DEMO_TARGET.name] }),
+    ...(options.shiftId ? { shiftId: options.shiftId } : {}),
+    ...(options.shouldStop ? { shouldStop: options.shouldStop } : {}),
+    ...(options.endTime ? { endTime: options.endTime } : {}),
+    ...(options.control ? { control: options.control } : {}),
+    ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
+    reporter: async (args) => report({ ...args, repoNames: [DEMO_TARGET.name], demo: true }),
   });
+}
+
+/**
+ * Before a crew demo shift: a new shift (night.json has another shiftId) gets a
+ * fresh demo, so every Discord `start` runs the demo job again; the same shift
+ * (crew restarted after a kill) keeps everything and resumes from its
+ * checkpoint. Only for crew's own folder (state-demo/crew): every entry there
+ * but crew.json and runs/ (earlier reports) is removed. Resolves true when it reset.
+ *
+ * It deletes only inside state-demo/: when stateDir() is anywhere else (state/,
+ * or whatever NIGHT_SHIFT_STATE_DIR says) it throws and deletes nothing. Tests
+ * pass a temp folder explicitly as `dir`.
+ */
+export async function prepareDemoShift(shiftId, { keep = ['crew.json', 'runs'], dir: explicitDir = undefined } = {}) {
+  const dir = explicitDir === undefined ? stateDir() : path.resolve(explicitDir);
+  if (explicitDir === undefined && !insideDemoState(dir)) {
+    throw new Error(`refusing to reset the demo in ${dir}: the demo crew only deletes inside ${demoStateRoot()}`);
+  }
+  const meta = await readJson(path.join(dir, 'night.json'), null);
+  if (meta?.shiftId === shiftId) return false;
+  const { readdirSync } = await import('node:fs');
+  let names = [];
+  try {
+    names = readdirSync(dir);
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  for (const name of names) if (!keep.includes(name)) rmSync(path.join(dir, name), { recursive: true, force: true });
+  return true;
+}
+
+/** state-demo/ in the project folder. */
+export const demoStateRoot = () => path.resolve('state-demo');
+
+/** True only for a folder strictly inside state-demo/ (case-insensitive on Windows). */
+export function insideDemoState(dir, root = demoStateRoot()) {
+  const norm = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+  const rel = path.relative(norm(root), norm(dir));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/**
+ * The shift `npm run crew -- --demo` runs: the local demo job, same options as
+ * crew's real shift. `resetDir` (tests only) is the folder prepareDemoShift may clear.
+ */
+export async function runDemoShift({ targets: _targets, shiftId, shiftEndAt, shouldStop, sleep: sleepFn, resetDir = undefined, ...rest } = {}) {
+  await prepareDemoShift(shiftId, resetDir === undefined ? {} : { dir: resetDir });
+  return runDemo({ shiftId, shiftEndAt, shouldStop, sleep: sleepFn, ...rest });
 }
 
 /** `npm run demo` / `night-shift demo`: state and logs live under state-demo/. */

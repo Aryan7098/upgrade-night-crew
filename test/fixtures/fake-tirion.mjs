@@ -17,6 +17,7 @@
 //   lockfile    adds a dependency to package.json, hand-edits package-lock.json and src/index.js, exit 0
 //   cost-line   like fix, but no cost in result-json: only on the stderr summary line
 //   demo-fix    updates the demo fixture's src/welcome.js to greet-lib 2's sayHello
+//               (as the Reviewer, recognised by --deny-tool: approves)
 //   exit-<n>    prints a result-json saying it could not finish, exits n
 //   review-approve       Reviewer: approves, exit 0
 //   review-reject        Reviewer: rejects with a reason naming a file, exit 0
@@ -121,6 +122,9 @@ if (mode === 'fix') {
   edit('src/index.js', (text) => `${text}// cost-line edit\n`);
   print(result({ changed: true, summary: 'Small fix.', usage: { session: { turns: 3 } } }));
   process.stderr.write('tirion: done · 3 turns · 41k tokens · $0.19, session $0.19\n');
+} else if (mode === 'demo-fix' && args.includes('--deny-tool')) {
+  // The demo's Reviewer runs with the same TIRION_ARGS; only the Reviewer's profile denies tools.
+  print(verdict({ verdict: 'approve', reasons: [], summary: 'Uses sayHello, the renamed greet-lib 2 export; tests unchanged.' }));
 } else if (mode === 'demo-fix') {
   edit('src/welcome.js', (text) => text.replace("import { greet } from 'greet-lib';", "import { sayHello } from 'greet-lib';").replace('return greet(name);', 'return sayHello(name);'));
   print(result({ changed: true, summary: 'greet-lib 2 renamed greet to sayHello; updated the import and call.' }));

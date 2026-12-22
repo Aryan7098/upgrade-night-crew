@@ -47,6 +47,7 @@ import { createGit } from './git.mjs';
 import { createGitHub, GitHubError } from './github.mjs';
 import { localDate, log, setShiftDate } from './log.mjs';
 import { createSonar } from './sonar.mjs';
+import { guardCrewWrites, guardGitPush } from './targets.mjs';
 import {
   appendLedger,
   clearCheckpoint,
@@ -114,11 +115,17 @@ export function roundRobin(queue, repoOrder = []) {
   return ordered;
 }
 
-/** The real agents, in the shape workflow.mjs expects. */
-export function realOps(targets) {
-  const gh = createGitHub();
-  const git = createGit();
-  const sonar = createSonar();
+/**
+ * The real agents, in the shape workflow.mjs expects. deps (tests): gh, git,
+ * sonar, tirion ({command, args} for the Fixer and the Reviewer). GitHub and git
+ * are guarded: only night-shift/ branches are pushed and only the crew's own
+ * night-shift PRs are written to, for forks and own repos alike (targets.mjs).
+ */
+export function realOps(targets, deps = {}) {
+  const gh = guardCrewWrites(deps.gh ?? createGitHub(), targets);
+  const git = guardGitPush(deps.git ?? createGit());
+  const sonar = deps.sonar ?? createSonar();
+  const tirion = deps.tirion ? { tirion: deps.tirion } : {};
   const targetOf = (job) => {
     const target = targets.find((t) => t.name === job.repo);
     if (!target) throw new Error(`unknown target ${job.repo}`);
@@ -142,7 +149,7 @@ export function realOps(targets) {
         throw err;
       }
     },
-    fix: (job) => runAttempt(targetOf(job), isBase(job) ? 'base' : String(job.upstreamPr), { gh, git }),
+    fix: (job) => runAttempt(targetOf(job), isBase(job) ? 'base' : String(job.upstreamPr), { gh, git, ...tirion }),
     // In the workflow: 30 s polls for 4 min. A re-check asks SonarQube once and never sleeps.
     gate: (job, ci, { recheck = false } = {}) =>
       gate(job, ci, {
@@ -170,14 +177,18 @@ export function realOps(targets) {
       return sonarAnalysis({ sonar, projectKey: targetOf(job).sonarProjectKey, pullRequest: state.pr, headSha: state.gate?.headSha ?? state.headSha });
     },
     // Never throws: anything that goes wrong is 'skipped'.
-    review: (job, state) => review(job, { target: targetOf(job), git, state, statePath: jobStatePath(job) }),
+    review: (job, state) => review(job, { target: targetOf(job), git, gh, state, statePath: jobStatePath(job), ...tirion }),
   };
 }
 
 /**
  * Run the night. Resolves the exit code (0, or 2 on a Fixer config error).
  * options: targets, ops, logger, now, sleep, shiftEndAt, watchMs, heartbeatMs,
- * maxFixes, maxAttempts, retry, reporter.
+ * maxFixes, maxAttempts, retry, reporter, and from crew.mjs: shiftId (a new
+ * id starts a new shift, the saved one resumes it), shouldStop() (truthy,
+ * or a reason string: finish the current job, write the report, end),
+ * endTime() (crew's current end time, see syncEnd), control (gets syncEnd) and
+ * startedAt (when the user started the shift; default now).
  */
 export async function runNight(options = {}) {
   const previousPin = setShiftDate(null);
@@ -209,19 +220,53 @@ async function runShift(options, hooks = {}) {
   // The shift date is fixed here, before the first log line, and never changes.
   const saved = await loadCheckpoint();
   let meta = await readJson(nightPath(), null);
-  const freshNight = !meta || now() >= meta.shiftEndAt;
+  // A shift started from Discord (crew.mjs) passes its own shiftId: it is the same
+  // shift (resumed after a kill) exactly when night.json carries that id.
+  const freshNight = options.shiftId ? !meta || meta.shiftId !== options.shiftId : !meta || now() >= meta.shiftEndAt;
+  const stopAsked = () => {
+    const why = options.shouldStop?.();
+    return why ? (typeof why === 'string' ? why : 'stop requested') : null;
+  };
   const shiftDate = (typeof saved?.shiftDate === 'string' && saved.shiftDate) || (freshNight ? localDate(new Date(now())) : meta.night);
-  const saveMeta = async (fields) => {
+  // Writes go one after another and each writes the latest meta, so crew
+  // changing the end time beside a budget update can never lose either.
+  let metaWrites = Promise.resolve();
+  const saveMeta = (fields) => {
     meta = { ...meta, ...fields };
-    await writeJsonAtomic(nightPath(), meta);
+    const write = metaWrites.then(() => writeJsonAtomic(nightPath(), meta));
+    metaWrites = write.catch(() => {});
+    return write;
   };
   if (freshNight) {
     const shiftEndAt = options.shiftEndAt ?? shiftEndAfter(now(), options.shiftEnd ?? config.shiftEnd);
-    meta = { night: shiftDate, shiftEndAt, scouted: false, fixesUsed: 0 };
+    // The shift's two choices: which repos and when it ends (HH:MM).
+    const until = new Date(shiftEndAt).toTimeString().slice(0, 5);
+    // startedAt: the report covers only what happened from here on (a resume keeps it).
+    // crew passes the moment the user started the shift (its `start` came before this).
+    meta = { night: shiftDate, startedAt: options.startedAt ?? now(), shiftEndAt, scouted: false, fixesUsed: 0, repos: targets.map((t) => t.name), until, ...(options.shiftId ? { shiftId: options.shiftId } : {}) };
     await writeJsonAtomic(nightPath(), meta);
   } else if (meta.night !== shiftDate) {
     await saveMeta({ night: shiftDate });
   }
+  /**
+   * crew's `until`: the end time lives in crew.json (options.endTime() returns
+   * {shiftEndAt, until, endChanges}); this copies it into meta and night.json.
+   * crew calls it through options.control right after a change, and the loop
+   * pulls it too, so a resume after a kill takes crew.json's time.
+   */
+  const syncEnd = async () => {
+    const want = options.endTime?.();
+    if (!want || !Number.isFinite(want.shiftEndAt)) return;
+    // Already in meta: a write of it may still be on its way to night.json; wait for it.
+    if (want.shiftEndAt === meta.shiftEndAt) return metaWrites;
+    const endChanges = want.endChanges ?? [];
+    await saveMeta({ shiftEndAt: want.shiftEndAt, until: want.until ?? new Date(want.shiftEndAt).toTimeString().slice(0, 5), endChanges, endChanged: endChanges.length > 0 });
+  };
+  if (options.control) options.control.syncEnd = syncEnd;
+  await syncEnd();
+  // A changed end time that has passed: no new job starts, the running one finishes.
+  // (Without a change, `npm run night` keeps running its first queue as before.)
+  const pastChangedEnd = () => meta.endChanged === true && now() >= meta.shiftEndAt;
   setShiftDate(shiftDate);
   logger('night', `shift started, ends ${new Date(meta.shiftEndAt).toTimeString().slice(0, 5)}, ${targets.length} repos, Tirion ${meta.fixesUsed}/${maxFixes}`);
 
@@ -271,6 +316,9 @@ async function runShift(options, hooks = {}) {
         folder: shiftDate,
         ledger,
         logger,
+        // Only this shift: its own repos and what happened since it started.
+        ...(Array.isArray(meta.repos) ? { repoNames: meta.repos } : {}),
+        ...(meta.startedAt !== undefined ? { startedAt: meta.startedAt } : {}),
         endedAt: stopped?.at ?? now(),
         ...(stopped ? { stopped } : {}),
       });
@@ -279,8 +327,19 @@ async function runShift(options, hooks = {}) {
     }
     if (stopped) logger('night', `shift stopped at ${new Date(stopped.at).toTimeString().slice(0, 5)}: ${stopped.reason}`);
     else logger('night', 'shift ended');
+    try {
+      await saveMeta({ endedAt: stopped?.at ?? now(), ...(stopped ? { stopped } : {}) });
+    } catch (err) {
+      logger('night', `could not mark the shift ended in night.json: ${err?.message ?? err}`);
+    }
   }
   hooks.morning = morning;
+  /** A stop asked for (crew's "stop"): the current job has finished; one last re-check, then the report. */
+  const stopOnRequest = async (why) => {
+    await recheckWaiting({ force: true, refix: false });
+    await morning(why);
+    return 0;
+  };
   const stopEarly = async () => {
     await morning();
     return EXIT_CONFIG_ERROR;
@@ -437,7 +496,12 @@ async function runShift(options, hooks = {}) {
     }
     return 'ok';
   }
-  for (const target of targets) if ((await checkBaseOf(target)) === 'stop') return stopEarly();
+  for (const target of targets) {
+    if (stopAsked()) return stopOnRequest(stopAsked());
+    await syncEnd();
+    if (pastChangedEnd()) break;
+    if ((await checkBaseOf(target)) === 'stop') return stopEarly();
+  }
 
   // 3. Scout and run the queue.
   async function scoutAll() {
@@ -459,6 +523,9 @@ async function runShift(options, hooks = {}) {
     const queue = await readJson(queuePath(), []);
     for (const job of roundRobin(Array.isArray(queue) ? queue : [], targets.map((t) => t.name))) {
       if (done.has(job.id) || waitForWatch.has(job.id) || !healthy.has(job.repo) || skippedRepos.has(job.repo)) continue;
+      if (stopAsked()) return 'requested';
+      await syncEnd();
+      if (pastChangedEnd()) return 'ended';
       const first = noCiRepo(job.repo);
       if (first) {
         skippedRepos.add(job.repo);
@@ -471,11 +538,14 @@ async function runShift(options, hooks = {}) {
     }
     return 'ok';
   }
-  if (!meta.scouted) {
+  if (stopAsked()) return stopOnRequest(stopAsked());
+  if (!meta.scouted && !pastChangedEnd()) {
     await scoutAll();
     await saveMeta({ scouted: true });
   }
-  if ((await runQueue()) === 'stop') return stopEarly();
+  const queued = await runQueue();
+  if (queued === 'stop') return stopEarly();
+  if (queued === 'requested' || stopAsked()) return stopOnRequest(stopAsked());
 
   // 4. Keep watch until the shift ends (demo mode stops once the queue is empty).
 
@@ -554,14 +624,24 @@ async function runShift(options, hooks = {}) {
     }
     if (notYet > 0) notes.push(`${notYet} not analysed yet`);
     logger('night', `re-checked ${waiting.length} waiting gate${waiting.length === 1 ? '' : 's'}: ${notes.join('; ')}`);
-    for (const job of toFix) if ((await runJob(job, { refix: true })) === 'stop') return 'stop';
+    for (const job of toFix) {
+      // A stop asked for: no new Fixer run; the last pass ledgers it from refixPending.
+      if (stopAsked() || pastChangedEnd()) break;
+      if ((await runJob(job, { refix: true })) === 'stop') return 'stop';
+    }
     return 'ok';
   }
   if (!options.stopWhenIdle) {
     let nextWatch = now() + watchMs;
     let nextBeat = now() + heartbeatMs;
+    // The end time can move (crew's `until`): it is synced before every check of the condition.
+    await syncEnd();
     while (now() < meta.shiftEndAt) {
+      if (stopAsked()) return stopOnRequest(stopAsked());
+      // crew wakes this sleep after an end time change; the next pass uses the new end.
       await sleep(Math.max(0, Math.min(nextWatch, nextBeat, meta.shiftEndAt) - now()));
+      if (stopAsked()) return stopOnRequest(stopAsked());
+      await syncEnd();
       if (now() >= nextBeat) {
         const entries = [...done.values()];
         const waiting = entries.filter((e) => e.status === 'waiting').length;
@@ -576,10 +656,14 @@ async function runShift(options, hooks = {}) {
         }
         await scoutAll();
         // Deferred jobs have no ledger entry, so the queue runs them again here.
-        if ((await runQueue()) === 'stop') return stopEarly();
+        const watched = await runQueue();
+        if (watched === 'stop') return stopEarly();
+        if (watched === 'requested') return stopOnRequest(stopAsked());
+        if (watched === 'ended') continue;
         if ((await recheckWaiting()) === 'stop') return stopEarly();
         nextWatch += watchMs;
       }
+      await syncEnd();
     }
   }
 

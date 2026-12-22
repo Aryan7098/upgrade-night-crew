@@ -9,8 +9,10 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-const RENAME_RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
-const RENAME_ATTEMPTS = 8;
+// A short lock (antivirus, indexer, another reader) shows up on Windows as one of these.
+const LOCK_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+export const LOCK_RETRY_MS = 60_000;
+const LOCK_PAUSE_MAX_MS = 1000;
 
 /** Directory that holds queue, ledger and checkpoint. Overridable for tests. */
 export function stateDir() {
@@ -23,19 +25,26 @@ export const queuePath = () => path.join(stateDir(), 'queue.json');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// On Windows a rename can fail briefly while another process (a reader, an
-// antivirus scan) has the target open. Retry a few times before giving up.
-async function renameWithRetry(from, to) {
-  for (let attempt = 1; ; attempt++) {
+/**
+ * Run `fn`, retrying while it fails with a lock error (EPERM, EACCES, EBUSY):
+ * a growing pause (25 ms, doubling, at most 1 s) for about LOCK_RETRY_MS in
+ * total, then the last error is thrown. Any other error is thrown at once.
+ */
+export async function retryLocked(fn) {
+  let waited = 0;
+  for (let attempt = 0; ; attempt++) {
     try {
-      await fs.rename(from, to);
-      return;
+      return await fn();
     } catch (err) {
-      if (!RENAME_RETRY_CODES.has(err.code) || attempt >= RENAME_ATTEMPTS) throw err;
-      await sleep(attempt * 25);
+      if (!LOCK_CODES.has(err?.code) || waited >= LOCK_RETRY_MS) throw err;
+      const pause = Math.min(LOCK_PAUSE_MAX_MS, 25 * 2 ** attempt, LOCK_RETRY_MS - waited);
+      await sleep(pause);
+      waited += pause;
     }
   }
 }
+
+const renameWithRetry = (from, to) => retryLocked(() => fs.rename(from, to));
 
 /** Write `value` as JSON to `file` atomically (temp file + fsync + rename). */
 export async function writeJsonAtomic(file, value) {
@@ -61,7 +70,7 @@ export async function writeJsonAtomic(file, value) {
 export async function readJson(file, fallback = null) {
   let text;
   try {
-    text = await fs.readFile(file, 'utf8');
+    text = await retryLocked(() => fs.readFile(file, 'utf8'));
   } catch (err) {
     if (err.code === 'ENOENT') return fallback;
     throw err;
@@ -77,7 +86,8 @@ export async function appendLedger(entry) {
   const file = ledgerPath();
   await fs.mkdir(path.dirname(file), { recursive: true });
   const line = JSON.stringify({ ...entry, at: entry.at ?? new Date().toISOString() });
-  const handle = await fs.open(file, 'a');
+  // Only the opens are retried: the line is written once, so it can never be added twice.
+  const handle = await retryLocked(() => fs.open(file, 'a'));
   try {
     // If a previous process was killed mid-append, the file may not end with a
     // newline; start on a fresh line so the torn line cannot swallow this one.
@@ -85,7 +95,7 @@ export async function appendLedger(entry) {
     let prefix = '';
     if (size > 0) {
       const last = Buffer.alloc(1);
-      const reader = await fs.open(file, 'r');
+      const reader = await retryLocked(() => fs.open(file, 'r'));
       try {
         await reader.read(last, 0, 1, size - 1);
       } finally {
@@ -104,7 +114,7 @@ export async function appendLedger(entry) {
 export async function readLedger() {
   let text;
   try {
-    text = await fs.readFile(ledgerPath(), 'utf8');
+    text = await retryLocked(() => fs.readFile(ledgerPath(), 'utf8'));
   } catch (err) {
     if (err.code === 'ENOENT') return [];
     throw err;

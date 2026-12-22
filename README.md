@@ -1,8 +1,56 @@
 # Upgrade Night Crew (Night Shift)
 
-Dependabot opens upgrade PRs; some go red because a major version broke the code, and they sit there. This project runs overnight on a list of repos. For each red Dependabot (or Renovate) PR it works out why CI is red, asks Tirion to fix real code breaks on a copy of the PR in your fork, checks the fix on the project's own GitHub Actions CI and the SonarQube Cloud quality gate, and in the morning writes a report of what is ready, what needs a person and what failed.
+Dependabot opens upgrade PRs; some go red because a major version broke the code, and they sit there. This project runs overnight on a list of repos. For each red Dependabot (or Renovate) PR it works out why CI is red, asks Tirion to fix real code breaks on a copy of the PR on a `night-shift/` branch (in your fork, or in your own repo), checks the fix on the project's own GitHub Actions CI and the SonarQube Cloud quality gate, and when the shift ends writes a report of what is ready, what needs a person and what failed.
 
 Built for the WeMakeDevs Night Shift hackathon. The design notes are in [planning/SPEC.md](planning/SPEC.md).
+
+## Try it in 2 minutes
+
+Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncode/tirion) CLI signed in (`tirion auth login`). No GitHub token, SonarQube account or `.env` is needed.
+
+```
+git clone https://github.com/Aryan7098/upgrade-night-crew.git
+cd upgrade-night-crew
+npm ci
+npm run demo
+```
+
+The demo runs the real workflow and night loop on a local fixture repo: a "Dependabot PR" bumps `greet-lib` 1 → 2, which renamed `greet` to `sayHello`, so the fixture's own tests fail. You see, one log line at a time (with a short pause before each step):
+
+1. `shift started`, the base check (`demo#base`), and the Scout queuing `demo#1`.
+2. Prep pushing the local branch `night-shift/pr-1`, the local tests failing (`1 failed of 1 jobs (node --test)`) and Triage calling it a `code-break` (`does not provide an export named 'greet'`).
+3. The Fixer: `handing the upgrade to Tirion`. **Press Ctrl+C now**, while Tirion is working. The log says `process stopped (SIGINT)`.
+4. Run `npm run demo` again. It says `picked up again from step 4 of 7 (demo#1@…): fix`: the interrupted Tirion attempt runs again, and nothing that had finished (the push, the test run, the triage) is repeated.
+5. The local tests pass on Tirion's commit, the Reviewer (a second, read-only Tirion session) approves it, the Gatekeeper checks the diff policy and logs `SonarQube: skipped in demo mode`, and the job is ready.
+6. `Demo done. Morning report: state-demo/runs/<date>/morning-report.md` (and `.html`). The report says the fix was proven by **local tests** and that **SonarQube was skipped in demo mode**.
+
+Everything lives in `state-demo/`; delete it to run the demo from scratch.
+
+### What the demo does not cover
+
+- GitHub: no forks, pull requests, labels, comments or GitHub Actions. "CI" is the fixture's own `node --test` in a temp folder.
+- SonarQube Cloud: no quality gate runs, so the demo never claims one passed.
+- The Scout against real repos, flaky-CI re-runs, a base CI that Tirion repairs, `npm` lockfile regeneration, GitHub rate limits and the 30-minute watch loop (the demo ends as soon as its one job is done).
+- `npm run review` (lessons from closed PRs).
+
+## Try it from Discord
+
+The same demo, started from a Discord channel. It needs only the `DISCORD_` settings: no GitHub token and no SonarQube.
+
+1. [Discord Developer Portal](https://discord.com/developers/applications): New Application → Bot → Reset Token. Under Privileged Gateway Intents, turn on **Message Content Intent**.
+2. Open this link, replacing `YOUR_APPLICATION_ID` with your application id (Developer Portal → General Information), then add the bot to your server:
+   `https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot&permissions=68608`
+   The permissions `68608` are View Channel, Send Messages and Read Message History, and nothing else.
+3. In Discord, turn on Developer Mode (Settings → Advanced), then right-click to copy the channel id, the server id and your own user id.
+4. Copy `.env.example` to `.env` and fill in `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `DISCORD_GUILD_ID` (used only to read the channel name) and `DISCORD_ALLOWED_USER_IDS` (comma separated; empty means nobody).
+5. `npm run crew -- --demo`. It checks the setup and says what is wrong (a missing setting, a rejected token, no access to the channel, a bot whose role may not send messages there, empty message text when Message Content Intent is off). The Send Messages check is read-only: it works it out from the bot's roles and the channel's permission overrides, and posts nothing. When everything is fine it prints `crew is listening in #<channel>`.
+6. Type `start` in the channel. Crew posts that the shift started, one line when the demo PR is ready, and the full report when the job is done. `status`, `stop` and `help` work too.
+
+Crew is self-hosted: each person runs their own bot with their own Tirion sign-in, and each bot listens to one channel only.
+
+Watch our crew: read-only server at [https://discord.gg/UYjBf4PzJB](https://discord.gg/UYjBf4PzJB).
+
+The demo crew keeps its state in `state-demo/crew/`, and every `start` runs a fresh demo job. Kill it (Ctrl+C) during a shift and run `npm run crew -- --demo` again: it resumes the unfinished shift by itself, as the normal crew does.
 
 ## The crew
 
@@ -23,20 +71,20 @@ Scout → Prep → CI Watcher → Triage → Fixer (Tirion) → Reviewer (Tirion
 
 `npm run review` (`src/review.mjs`) reads night-shift PRs on the forks that were closed without merging and stores the closing comment as a lesson for that repo; the Fixer gets those lessons, and hints from fixes that passed in other repos, in its prompt.
 
-## Targets
+## Use it on your own repos
 
-`targets.json` lists the repos, each with its upstream, the fork under `Aryan7098`, the default branch and the SonarQube Cloud project key:
+1. **Forks or your own repos.** A target is one of two kinds:
+   - **A fork**, for someone else's repo: fork it to your account and open the fork's Actions tab once to enable workflows (GitHub turns them off on forks). The crew reads the red Dependabot PRs on the upstream repo and works on copies of them in your fork, after syncing the fork's default branch with upstream.
+   - **Your own repo**, where Dependabot opens its PRs directly: set `upstream` and `fork` to the same repo. There is no fork to sync, so that step is skipped.
 
-barrelsby, passport-saml, leasot, client_js, pino-caller, mercurius-federation, awesome-typescript-examples.
+   For both kinds the crew writes only `night-shift/` branches and its own `[night-shift]` PRs. It never pushes to the default branch, and it never pushes to, edits, labels, closes or comments on the Dependabot PR or its branch; it only reads them. In your own repo, `night-shift/pr-<n>` gets its own merge commit, so its CI runs are separate from the Dependabot PR's. These rules are enforced in code: any other write to GitHub or any other push is refused before it is sent.
+2. **`targets.json`.** One entry per repo: `name`, `upstream` (`owner/repo`), `fork` (`you/repo`, or the same as `upstream` for your own repo), `defaultBranch` and `sonarProjectKey`. [`targets.example.json`](targets.example.json) has one of each kind: `barrelsby` as a fork, `my-app` as your own repo. The checked-in `targets.json` lists the author's forks (barrelsby, passport-saml, leasot, client_js, pino-caller, mercurius-federation, awesome-typescript-examples); replace them with yours.
+3. **SonarQube Cloud.** Import each fork or own repo into your organization with Automatic Analysis on, and put each project key in `targets.json`. Create a token under My Account → Security.
+4. **Discord bot** (optional, for `npm run crew`): steps 1 to 3 of "Try it from Discord".
+5. **`.env`.** Copy `.env.example` to `.env` and fill in `GITHUB_TOKEN` (a fine-grained token for the forks; the permissions are listed in the file), `SONAR_TOKEN`, `SONAR_ORG` and, for Discord, the `DISCORD_` settings. `SHIFT_END` (local `HH:MM`), `MAX_FIXES` and `MAX_DIFF_LINES` have defaults. No token is ever passed to Tirion, and `.env` is gitignored.
+6. **`npm run check`.** Read-only: for Node.js, git, Tirion, each `.env` setting, GitHub access to each fork, Actions on it, each SonarQube project and Discord (reading the channel, and whether the bot's role may send messages there, worked out without posting) it prints `OK` or exactly what to fix. It never prints a secret, and it exits with code 1 while anything needs fixing.
 
-## Setup
-
-Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncode/tirion) CLI signed in (`tirion auth login`). Each target needs a fork with GitHub Actions enabled and a SonarQube Cloud project with Automatic Analysis.
-
-1. `npm install`
-2. Copy `.env.example` to `.env` and fill in `GITHUB_TOKEN` (fine-grained token for the forks; the needed permissions are listed in the file), `SONAR_TOKEN` and `SONAR_ORG`. `SHIFT_END` (local `HH:MM`), `MAX_FIXES` and `MAX_DIFF_LINES` have defaults. No token is ever passed to Tirion, and `.env` is gitignored.
-3. Check `targets.json`.
-4. `npm test`
+Then `npm run night`, or `npm run crew` and `start` in Discord.
 
 ## Running it
 
@@ -44,6 +92,27 @@ Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncod
 - `npm run demo`: the same workflow on a local fixture repo, with no GitHub or SonarQube account (it still calls the real Tirion). State lives in `state-demo/`.
 - `npx night-shift scan <owner/repo>`: read-only; lists a repo's red Dependabot PRs with a triage of each.
 - `npm run review`: learn from closed, unmerged night-shift PRs.
+- `npm run crew`: Discord control (below); `npm run crew -- --demo` runs the demo job instead.
+- `npm run check`: the read-only setup check.
+- `npm test`: the test suite (on Windows PowerShell with scripts disabled, `npm.cmd test`).
+
+## Discord control
+
+Type a command in one Discord channel, log off, and the morning report arrives in the same channel. Crew reads and posts through Omega's Discord connector (`createDiscordTools`), every 10 s; it needs no webhook and no public URL. The connector's channel records carry no permissions, so the read-only Send Messages check uses four small read-only Omega tools of crew's own (the bot user, the channel's overrides, the bot's roles, the server's roles), run through the same Omega runtime. Setup: "Try it from Discord" above, then `npm run crew` for the real repos.
+
+Commands (from allowed users only; bots are ignored):
+
+- `start [repo ...] [until <time>]`: no repos means every repo in `targets.json`, no time means `SHIFT_END`. The time can be written `6`, `06`, `6:30`, `06:30`, `6.30`, `18:45`, `6am`, `6 am`, `6:30am` or `6:30 PM`; without am/pm it is 24-hour time, so `6` is 06:00. The reply names the exact end, e.g. "ends Wed 23 Dec, 06:30". An unknown repo or a bad time gets the valid choices back and starts nothing. One shift at a time.
+- `status`: the current job, the counts, waiting gates and the end time.
+- `stop`: the current job finishes, the report is written and the shift ends.
+- `until <time>`: moves the end of the running shift, earlier or later, to the next time the clock shows that time (written as for `start`). It must be at least 10 minutes away. An earlier end lets the current job finish first. The reply gives the old and new end time and when the report will now come, and the report says when it changed. Anything else (`25:00`, `6:75`, `13pm`, `morning`) gets examples back and changes nothing. With no shift running, use `start until <time>`.
+- `report`: during a shift, "Progress so far" from the saved state; with no shift running, the last full report again, titled "Last report".
+- `repos`: each repo in `targets.json` and what it is doing in this shift (waiting, base check, working, done, skipped), or just the names when no shift is running.
+- `help`
+
+All commands also work with `npm run crew -- --demo`.
+
+Crew posts when the shift starts, one line per PR that is ready or needs a human, and the full report (under 2000 characters) when the shift ends. The report greets by the local time the shift really ended or stopped: 05:00-11:59 "Good morning", 12:00-16:59 "Good afternoon", 17:00-21:59 "Good evening", otherwise "Hello"; reports say "Shift 16:19 → 17:00". The file is still called `morning-report.md`. Every report (markdown, HTML, Discord) names only the checks that really ran. Message text is only compared with these commands and repo names; it never reaches a prompt, a shell or a path. Omega asks for approval before each post, and crew approves only `discord_send_message` to the configured channel; the delete tool is never created. The token is never logged and never passed to Tirion. If crew is killed, starting it again resumes the unfinished shift, never handles a message twice and never posts the report twice. On the very first start, older messages are ignored. If Discord is down or rate limited, crew logs it once and tries again later; the shift does not wait for it. Reading and posting are paused apart: if Discord lets the bot read but refuses its posts (for a 403, crew says the bot's role needs Send Messages in the channel), crew logs that once, keeps reading commands, waits longer between post attempts (up to 5 minutes), and posts everything that is waiting once posting works again. `npm run night` works as before.
 
 ## How a night runs
 
@@ -88,5 +157,5 @@ Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncod
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer.
 - **Claude Code**: planning and review of the work ([planning/](planning/)).
-- **Omega** (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`): the workflow, checkpoints, running Tirion as a subagent, and the crew's memory.
+- **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.

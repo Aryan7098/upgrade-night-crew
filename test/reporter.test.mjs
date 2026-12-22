@@ -136,7 +136,7 @@ describe('morning report facts', () => {
     assert.equal(facts.learned.lessons.length, 1);
 
     const text = renderTemplate(facts);
-    assert.match(text, /^Good morning\. Night shift \d\d:\d\d → \d\d:\d\d \(9h 05m\), 3 repos, 5 red Dependabot PRs\./);
+    assert.match(text, /^(?:Good (?:morning|afternoon|evening)|Hello)\. Shift \d\d:\d\d → \d\d:\d\d \(9h 05m\), 3 repos, 5 red Dependabot PRs\./);
     assert.match(text, /3 code breaks handed to Tirion: 2 fixed and proven on CI \+ SonarQube gate · 1 gave up \(see below\)/);
     assert.match(text, /1 base fix \(1 by Tirion\); 1 PR went green from the base fix alone\./);
     assert.match(text, /SonarQube sent 1 fix back; the Gatekeeper rejected 1 change by diff policy\./);
