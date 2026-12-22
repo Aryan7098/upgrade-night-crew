@@ -206,7 +206,10 @@ export async function runChecks(options = {}) {
       const check = await checkDiscordSetup(discord, config);
       if (!check.ok) for (const problem of check.problems) fix('Discord', problem);
       else if (check.pending) warn('Discord', check.warnings[0] ?? 'Discord is not reachable right now: try again later');
-      else ok('Discord', `the bot can read #${check.channelName}`);
+      else {
+        for (const warning of check.warnings) warn('Discord', warning);
+        ok('Discord', `the bot can read and post in #${check.channelName} (checked from its roles; nothing was posted)`);
+      }
     }
   }
   return results;

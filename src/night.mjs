@@ -187,7 +187,8 @@ export function realOps(targets, deps = {}) {
  * maxFixes, maxAttempts, retry, reporter, and from crew.mjs: shiftId (a new
  * id starts a new shift, the saved one resumes it), shouldStop() (truthy,
  * or a reason string: finish the current job, write the report, end),
- * endTime() (crew's current end time, see syncEnd) and control (gets syncEnd).
+ * endTime() (crew's current end time, see syncEnd), control (gets syncEnd) and
+ * startedAt (when the user started the shift; default now).
  */
 export async function runNight(options = {}) {
   const previousPin = setShiftDate(null);
@@ -240,7 +241,9 @@ async function runShift(options, hooks = {}) {
     const shiftEndAt = options.shiftEndAt ?? shiftEndAfter(now(), options.shiftEnd ?? config.shiftEnd);
     // The shift's two choices: which repos and when it ends (HH:MM).
     const until = new Date(shiftEndAt).toTimeString().slice(0, 5);
-    meta = { night: shiftDate, shiftEndAt, scouted: false, fixesUsed: 0, repos: targets.map((t) => t.name), until, ...(options.shiftId ? { shiftId: options.shiftId } : {}) };
+    // startedAt: the report covers only what happened from here on (a resume keeps it).
+    // crew passes the moment the user started the shift (its `start` came before this).
+    meta = { night: shiftDate, startedAt: options.startedAt ?? now(), shiftEndAt, scouted: false, fixesUsed: 0, repos: targets.map((t) => t.name), until, ...(options.shiftId ? { shiftId: options.shiftId } : {}) };
     await writeJsonAtomic(nightPath(), meta);
   } else if (meta.night !== shiftDate) {
     await saveMeta({ night: shiftDate });
@@ -253,7 +256,9 @@ async function runShift(options, hooks = {}) {
    */
   const syncEnd = async () => {
     const want = options.endTime?.();
-    if (!want || !Number.isFinite(want.shiftEndAt) || want.shiftEndAt === meta.shiftEndAt) return;
+    if (!want || !Number.isFinite(want.shiftEndAt)) return;
+    // Already in meta: a write of it may still be on its way to night.json; wait for it.
+    if (want.shiftEndAt === meta.shiftEndAt) return metaWrites;
     const endChanges = want.endChanges ?? [];
     await saveMeta({ shiftEndAt: want.shiftEndAt, until: want.until ?? new Date(want.shiftEndAt).toTimeString().slice(0, 5), endChanges, endChanged: endChanges.length > 0 });
   };
@@ -311,6 +316,9 @@ async function runShift(options, hooks = {}) {
         folder: shiftDate,
         ledger,
         logger,
+        // Only this shift: its own repos and what happened since it started.
+        ...(Array.isArray(meta.repos) ? { repoNames: meta.repos } : {}),
+        ...(meta.startedAt !== undefined ? { startedAt: meta.startedAt } : {}),
         endedAt: stopped?.at ?? now(),
         ...(stopped ? { stopped } : {}),
       });

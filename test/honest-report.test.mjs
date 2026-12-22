@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { computeFacts, renderHtml, renderTemplate, report } from '../src/agents/reporter.mjs';
 import { renderDiscordReport } from '../src/crew.mjs';
+import { useTempDirs } from './helpers/crew.mjs';
+
+const tmp = useTempDirs('night-crew-honest-');
 
 const NIGHT = '2026-12-22';
 const ledger = [
@@ -54,23 +56,18 @@ describe('reports claim only the checks that ran', () => {
   });
 
   it('model prose that mentions SonarQube in a demo is replaced by the template', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'night-crew-honest-'));
-    try {
-      const out = await report({
-        ...base,
-        logEvents: [fixerLine, demoGate],
-        demo: true,
-        runsDir: dir,
-        logger: () => {},
-        generate: async () => ({ text: 'Good morning. 1 fix passed CI and the SonarQube quality gate.' }),
-      });
-      assert.equal(out.usedTemplate, true);
-      const md = await fs.readFile(path.join(dir, NIGHT, 'morning-report.md'), 'utf8');
-      const html = await fs.readFile(path.join(dir, NIGHT, 'morning-report.html'), 'utf8');
-      assertNoSonarClaim(md);
-      assertNoSonarClaim(html);
-    } finally {
-      await fs.rm(dir, { recursive: true, force: true });
-    }
+    const out = await report({
+      ...base,
+      logEvents: [fixerLine, demoGate],
+      demo: true,
+      runsDir: tmp.dir,
+      logger: () => {},
+      generate: async () => ({ text: 'Good morning. 1 fix passed CI and the SonarQube quality gate.' }),
+    });
+    assert.equal(out.usedTemplate, true);
+    const md = await fs.readFile(path.join(tmp.dir, NIGHT, 'morning-report.md'), 'utf8');
+    const html = await fs.readFile(path.join(tmp.dir, NIGHT, 'morning-report.html'), 'utf8');
+    assertNoSonarClaim(md);
+    assertNoSonarClaim(html);
   });
 });

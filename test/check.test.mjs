@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { formatResults, runChecks } from '../src/check.mjs';
+import { BOT_ROLE, CHANNEL, fakeDiscord, GUILD, jsonReply as reply, permString } from './helpers/crew.mjs';
 
 const GH_TOKEN = 'github_pat_check_test_0123456789abcdef';
 const SONAR = 'sonar-check-test-token-abcdef0123';
 const BOT = 'MTIz.check-test-bot-token.abcdefghijkl';
-const CHANNEL = '111111111111111111';
-const GUILD = '222222222222222222';
 const ENV = {
   GITHUB_TOKEN: GH_TOKEN,
   SONAR_TOKEN: SONAR,
@@ -27,7 +26,7 @@ const TARGETS = [
 /** A fake GitHub, SonarQube Cloud and Discord behind one fetch. `over` changes answers by URL part. */
 function fakeFetch(over = {}) {
   const requests = [];
-  const reply = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body) });
+  const discord = fakeDiscord();
   const fetch = async (url, init = {}) => {
     requests.push({ url: String(url), method: init.method ?? 'GET' });
     for (const [part, answer] of Object.entries(over)) if (String(url).includes(part)) return reply(...answer);
@@ -39,13 +38,10 @@ function fakeFetch(over = {}) {
       if (repo) return reply(200, { full_name: `${repo[1]}/${repo[2]}`, fork: true, parent: { full_name: `up/${repo[2]}` }, permissions: { push: true } });
     }
     if (u.host === 'sonarcloud.io') return reply(200, { component: { key: u.searchParams.get('component') } });
-    if (u.host === 'discord.com') {
-      if (u.pathname.endsWith('/channels')) return reply(200, [{ id: CHANNEL, name: 'night-shift', type: 0 }]);
-      return reply(200, [{ id: '9000', content: 'hi', timestamp: 't', author: { id: '1', username: 'u', bot: false } }]);
-    }
+    if (u.host === 'discord.com') return discord.fetch(String(url), { headers: {}, ...init });
     return reply(404, { message: 'unknown' });
   };
-  return { fetch, requests };
+  return { fetch, requests, discord };
 }
 
 const goodExec = async (command, args) => ({ code: 0, stdout: command === 'git' ? 'git version 2.47.0\n' : args[0] === '--version' ? 'tirion 1.2.3\n' : 'signed in as someone@example.test\n' });
@@ -118,5 +114,27 @@ describe('npm run check', () => {
     assert.match(find(noAccess, 'Discord')[0].detail, /no access to channel/);
     const empty = await runChecks({ env: ENV, targets: [], fetch: fakeFetch({ '/messages': [200, [{ id: '9', content: '', timestamp: 't', author: { id: '1', username: 'u', bot: false } }]] }).fetch, exec: goodExec, nodeVersion: '24.1.0' });
     assert.match(find(empty, 'Discord')[0].detail, /Message Content Intent/);
+  });
+
+  it('Discord: a channel override that denies Send Messages is a FIX, found without posting anything', async () => {
+    const faked = fakeFetch();
+    faked.discord.overwrites = [{ id: BOT_ROLE, type: 0, allow: '0', deny: permString('SEND_MESSAGES') }];
+    const results = await runChecks({ env: ENV, targets: [], fetch: faked.fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    const discord = find(results, 'Discord')[0];
+    assert.equal(discord.status, 'fix');
+    assert.match(discord.detail, /cannot post in #night-shift: the bot's role needs the Send Messages permission/);
+    assert.ok(faked.requests.every((r) => r.method === 'GET'), 'read-only: nothing posted');
+
+    // A member override for the bot gives it back.
+    faked.discord.overwrites.push({ id: faked.discord.botId, type: 1, allow: permString('SEND_MESSAGES'), deny: '0' });
+    const fixed = await runChecks({ env: ENV, targets: [], fetch: faked.fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.equal(find(fixed, 'Discord')[0].status, 'ok');
+    assert.ok(faked.requests.every((r) => r.method === 'GET'));
+  });
+
+  it('Discord: when the permission lookup fails, a WARN, not a FIX', async () => {
+    const results = await runChecks({ env: ENV, targets: [], fetch: fakeFetch({ [`/guilds/${GUILD}/roles`]: [500, {}] }).fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.match(find(results, 'Discord').map((r) => `${r.status} ${r.detail}`).join('\n'), /^warn Could not check whether the bot may post in #night-shift \(Discord answered HTTP 500\)/m);
+    assert.ok(!find(results, 'Discord').some((r) => r.status === 'fix'));
   });
 });

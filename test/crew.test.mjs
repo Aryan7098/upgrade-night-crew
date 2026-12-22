@@ -1,124 +1,20 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
-
+import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { applyDemoEnv, createCrew, crewPath, crewSettings, parseCommand, renderDiscordReport, STOP_REASON } from '../src/crew.mjs';
 import { DEMO_TARGET, prepareDemoShift, runDemoShift } from '../src/demo.mjs';
+import { isReportOpening } from '../src/agents/reporter.mjs';
 import { createDiscord } from '../src/discord.mjs';
 import { redact, registerSecret } from '../src/env.mjs';
 import { localDate, log } from '../src/log.mjs';
 import { nightPath, runNight } from '../src/night.mjs';
 import { appendLedger, queuePath, readJson, writeJsonAtomic } from '../src/state.mjs';
+import { ALICE, BOT, CHANNEL, ENV, fakeDiscord, GUILD, newCrew, posts, started, STRANGER, THREE_REPOS as TARGETS, TOKEN, useTempDirs } from './helpers/crew.mjs';
 
-const TOKEN = 'MTIzNDU2Nzg5.fake-bot-token.abcdefghijklmnop';
-const CHANNEL = '111111111111111111';
-const GUILD = '222222222222222222';
-const ALICE = '333333333333333333';
-const STRANGER = '444444444444444444';
-const BOT = '555555555555555555';
-const TARGETS = [
-  { name: 'barrelsby', fork: 'me/barrelsby', defaultBranch: 'master' },
-  { name: 'leasot', fork: 'me/leasot', defaultBranch: 'main' },
-  { name: 'pino-caller', fork: 'me/pino-caller', defaultBranch: 'master' },
-];
-const ENV = {
-  DISCORD_BOT_TOKEN: TOKEN,
-  DISCORD_CHANNEL_ID: CHANNEL,
-  DISCORD_GUILD_ID: GUILD,
-  DISCORD_ALLOWED_USER_IDS: ALICE,
-  GITHUB_TOKEN: 'ghp_not_a_real_token_123',
-  SHIFT_END: '06:30',
-};
-
-let dir;
-beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'night-crew-crew-'));
-  process.env.NIGHT_SHIFT_STATE_DIR = path.join(dir, 'state');
-  process.env.NIGHT_SHIFT_RUNS_DIR = path.join(dir, 'runs');
-  process.env.NIGHT_SHIFT_QUIET = '1';
-});
-afterEach(async () => {
-  delete process.env.NIGHT_SHIFT_STATE_DIR;
-  delete process.env.NIGHT_SHIFT_RUNS_DIR;
-  delete process.env.NIGHT_SHIFT_QUIET;
-  await fs.rm(dir, { recursive: true, force: true });
-});
-
-// ---------------------------------------------------------------------------
-// A fake Discord behind fetch: one channel, one server, a switch for outages.
-
-function fakeDiscord() {
-  const server = {
-    messages: [], // oldest first
-    posted: [],
-    requests: [],
-    mode: 'ok', // ok | down | 401 | 403 | 404 | 429 | 503
-    listMode: 'ok',
-    nextId: 1000n,
-    channelName: 'night-shift',
-    say(content, author = ALICE, extra = {}) {
-      server.nextId += 1n;
-      const id = `9${String(server.nextId).padStart(17, '0')}`;
-      server.messages.push({ id, content, timestamp: new Date().toISOString(), author: { id: author, username: 'someone', bot: author === BOT }, attachments: [], ...extra });
-      return id;
-    },
-  };
-  const reply = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body) });
-  server.fetch = async (url, init) => {
-    server.requests.push({ url, method: init.method, auth: init.headers.Authorization });
-    const u = new URL(url);
-    const isList = u.pathname.endsWith('/channels') && u.pathname.includes('/guilds/');
-    const mode = isList && server.listMode !== 'ok' ? server.listMode : server.mode;
-    if (mode === 'down') throw new TypeError('fetch failed');
-    if (mode !== 'ok') return reply(Number(mode), { message: 'nope', code: 50001, retry_after: 1 });
-    if (isList) return reply(200, [{ id: CHANNEL, name: server.channelName, type: 0 }, { id: '666666666666666666', name: 'general', type: 0 }]);
-    const m = /\/channels\/(\d+)\/messages$/.exec(u.pathname);
-    if (!m) return reply(404, { message: 'unknown', code: 0 });
-    if (init.method === 'POST') {
-      const body = JSON.parse(init.body);
-      server.posted.push({ channelId: m[1], content: body.content });
-      const id = server.say(body.content, BOT);
-      return reply(200, server.messages.find((x) => x.id === id));
-    }
-    const limit = Number(u.searchParams.get('limit') ?? 25);
-    return reply(200, server.messages.toReversed().slice(0, limit));
-  };
-  return server;
-}
-
-function newCrew(server, extra = {}) {
-  const logs = [];
-  const runs = [];
-  let t = extra.startAt ?? Date.parse('2026-12-22T22:00:00');
-  const clock = {
-    now: () => t,
-    advance: (ms) => {
-      t += ms;
-    },
-  };
-  const runShift =
-    extra.runShift ??
-    ((opts) =>
-      new Promise((resolve) => {
-        runs.push({ ...opts, finish: resolve });
-      }));
-  const crew = createCrew({
-    config: crewSettings({ ...ENV, ...extra.env }),
-    targets: TARGETS,
-    fetch: server.fetch,
-    runShift,
-    now: clock.now,
-    logger: (agent, message) => {
-      logs.push(`${agent} ${message}`);
-      log(agent, message);
-    },
-  });
-  return { crew, logs, runs, clock };
-}
+useTempDirs('night-crew-crew-');
 
 /** What a finished crew shift leaves in state/: night.json, ledger, a job state file. */
 async function finishedShift(shiftId, { ready = 1, human = 1, failed = 1, ended = Date.now() } = {}) {
@@ -142,14 +38,6 @@ async function finishedShift(shiftId, { ready = 1, human = 1, failed = 1, ended 
   const start = new Date(ended - (7 * 60 + 30) * 60_000).toISOString();
   await fs.writeFile(path.join(runDir, 'night.log.jsonl'), `${JSON.stringify({ ts: start, agent: 'night', message: 'shift started' })}\n`);
 }
-
-async function started(server, crew) {
-  const check = await crew.setup();
-  assert.equal(check.ok, true, JSON.stringify(check));
-  await crew.tick(); // the first poll only notes where the channel is
-}
-
-const posts = (server) => server.posted.map((p) => p.content);
 
 // ---------------------------------------------------------------------------
 
@@ -175,7 +63,7 @@ describe('crew: commands', () => {
     const server = fakeDiscord();
     server.say('start from yesterday'); // history: ignored on the very first start
     const { crew, runs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     assert.equal(runs.length, 0, 'an old message is not a command');
 
     const id = server.say('start leasot barrelsby until 05:15');
@@ -189,13 +77,13 @@ describe('crew: commands', () => {
     assert.deepEqual(saved.shift.repos, ['barrelsby', 'leasot']);
     assert.equal(saved.shift.until, '05:15');
     assert.match(posts(server).at(-1), /Shift started on 2 repos \(barrelsby, leasot\), ends \w{3} \d{1,2} \w{3}, 05:15\./);
-    assert.ok(server.posted.every((p) => p.channelId === CHANNEL));
+    assert.ok(server.sent.every((p) => p.channelId === CHANNEL));
   });
 
   it('start with nothing after it takes every repo and SHIFT_END', async () => {
     const server = fakeDiscord();
     const { crew, runs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('start');
     await crew.tick();
     assert.deepEqual(runs[0].targets.map((t) => t.name), TARGETS.map((t) => t.name));
@@ -218,7 +106,7 @@ describe('crew: commands', () => {
       startAt: Date.now(),
       runShift: (opts) => runNight({ ...opts, ops, maxFixes: 25, retry: { maxAttempts: 1 }, reporter: async () => {}, logger: (a, m) => nightLogs.push(`${a} ${m}`) }),
     });
-    await started(server, crew);
+    await started(crew);
     server.say('start pino-caller');
     await crew.tick();
     // The shift now sleeps until its end time; stop wakes it.
@@ -233,14 +121,14 @@ describe('crew: commands', () => {
     assert.equal(meta.stopped.reason, STOP_REASON);
     assert.ok(nightLogs.some((l) => l.includes(`shift stopped at`) && l.includes(STOP_REASON)), nightLogs.join('\n'));
     await crew.tick();
-    assert.ok(posts(server).some((p) => p.startsWith('Good morning.')), posts(server).join('\n---\n'));
-    assert.match(posts(server).find((p) => p.startsWith('Good morning.')), /Stopped early at \d\d:\d\d: stop asked in Discord/);
+    assert.ok(posts(server).some((p) => isReportOpening(p)), posts(server).join('\n---\n'));
+    assert.match(posts(server).find((p) => isReportOpening(p)), /Stopped early at \d\d:\d\d: stop asked in Discord/);
   });
 
   it('status, stop and help answer in the channel', async () => {
     const server = fakeDiscord();
     const { crew, runs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('status');
     await crew.tick();
     assert.match(posts(server).at(-1), /No shift is running/);
@@ -275,7 +163,7 @@ describe('crew: commands', () => {
   it('a stranger and a bot are ignored', async () => {
     const server = fakeDiscord();
     const { crew, runs, logs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('start', STRANGER);
     server.say('start', BOT);
     server.say('help', STRANGER);
@@ -289,7 +177,7 @@ describe('crew: commands', () => {
   it('an unknown repo gets the valid choices and starts nothing', async () => {
     const server = fakeDiscord();
     const { crew, runs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('start leasot nosuchrepo');
     await crew.tick();
     assert.equal(runs.length, 0);
@@ -303,7 +191,7 @@ describe('crew: commands', () => {
   it('a second start during a shift starts nothing', async () => {
     const server = fakeDiscord();
     const { crew, runs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('start leasot');
     await crew.tick();
     server.say('start barrelsby');
@@ -318,7 +206,7 @@ describe('crew: restarts, outages and the report', () => {
   it('kill and resume: the shift is picked up again, no message runs twice, the report goes out once', async () => {
     const server = fakeDiscord();
     const first = newCrew(server);
-    await started(server, first.crew);
+    await started(first.crew);
     server.say('start barrelsby leasot until 06:30');
     await first.crew.tick();
     assert.equal(first.runs.length, 1);
@@ -338,7 +226,7 @@ describe('crew: restarts, outages and the report', () => {
     second.runs[0].finish(0);
     await second.crew.shiftDone();
     await second.crew.tick();
-    const reports = posts(server).filter((p) => p.startsWith('Good morning.'));
+    const reports = posts(server).filter((p) => isReportOpening(p));
     assert.equal(reports.length, 1);
 
     // Killed again after the report: a third start posts nothing more and runs nothing.
@@ -347,20 +235,20 @@ describe('crew: restarts, outages and the report', () => {
     await third.crew.tick();
     await third.crew.tick();
     assert.equal(third.runs.length, 0);
-    assert.equal(posts(server).filter((p) => p.startsWith('Good morning.')).length, 1, 'never twice');
+    assert.equal(posts(server).filter((p) => isReportOpening(p)).length, 1, 'never twice');
   });
 
   it('a kill while the report was going out: the report found in the channel is not sent again', async () => {
     const server = fakeDiscord();
     const { crew, runs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('start');
     await crew.tick();
     await finishedShift(runs[0].shiftId);
     runs[0].finish(0);
     await crew.shiftDone();
     await crew.tick();
-    assert.equal(posts(server).filter((p) => p.startsWith('Good morning.')).length, 1);
+    assert.equal(posts(server).filter((p) => isReportOpening(p)).length, 1);
     // As if killed between the post and saving "sent".
     const saved = await readJson(crewPath());
     saved.shift.posted.report = 'sending';
@@ -368,14 +256,14 @@ describe('crew: restarts, outages and the report', () => {
     const again = newCrew(server);
     await again.crew.setup();
     await again.crew.tick();
-    assert.equal(posts(server).filter((p) => p.startsWith('Good morning.')).length, 1);
+    assert.equal(posts(server).filter((p) => isReportOpening(p)).length, 1);
     assert.equal((await readJson(crewPath())).shift.posted.report, 'sent');
   });
 
   it('Discord down during a shift: the shift goes on, it is logged once, the posts follow later', async () => {
     const server = fakeDiscord();
     const { crew, runs, logs, clock } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('start leasot');
     await crew.tick();
     server.mode = 'down';
@@ -393,22 +281,22 @@ describe('crew: restarts, outages and the report', () => {
     server.mode = '429';
     clock.advance(10 * 60_000);
     await crew.tick();
-    assert.equal(posts(server).filter((p) => p.startsWith('Good morning.')).length, 0);
+    assert.equal(posts(server).filter((p) => isReportOpening(p)).length, 0);
     server.mode = 'ok';
     clock.advance(10 * 60_000);
     await crew.tick();
     assert.ok(logs.some((l) => l.includes('Discord is reachable again')));
-    assert.equal(posts(server).filter((p) => p.startsWith('Good morning.')).length, 1);
+    assert.equal(posts(server).filter((p) => isReportOpening(p)).length, 1);
     assert.equal(posts(server).filter((p) => p.startsWith('✅ Ready for review: barrelsby#700')).length, 1);
     assert.equal(posts(server).filter((p) => p.startsWith('🙋 Needs a human: leasot#800')).length, 1);
     await crew.tick();
-    assert.equal(server.posted.filter((p) => p.content.startsWith('✅') || p.content.startsWith('🙋')).length, 2, 'each PR once');
+    assert.equal(server.posted.filter((p) => p.startsWith('✅') || p.startsWith('🙋')).length, 2, 'each PR once');
   });
 
   it('Discord down at start does not keep a resumed shift from running', async () => {
     const server = fakeDiscord();
     const first = newCrew(server);
-    await started(server, first.crew);
+    await started(first.crew);
     server.say('start');
     await first.crew.tick();
     server.mode = 'down';
@@ -422,14 +310,14 @@ describe('crew: restarts, outages and the report', () => {
   it('the report: ready PRs with links first, then needs a human, then failed, then hours, sessions and cost; under 2000', async () => {
     const server = fakeDiscord();
     const { crew, runs } = newCrew(server);
-    await started(server, crew);
+    await started(crew);
     server.say('start');
     await crew.tick();
     await finishedShift(runs[0].shiftId, { ready: 40, human: 40, failed: 40 });
     runs[0].finish(0);
     await crew.shiftDone();
     await crew.tick();
-    const report = posts(server).find((p) => p.startsWith('Good morning.'));
+    const report = posts(server).find((p) => isReportOpening(p));
     assert.ok(report.length < 2000, `${report.length} characters`);
     const ready = report.indexOf('Ready for review (40):');
     const human = report.indexOf('Needs a human (40):');
@@ -584,7 +472,7 @@ describe('crew --demo', () => {
     const all = posts(server);
     assert.match(all.find((p) => p.startsWith('🌙')), /Shift started on 1 repo \(demo\)/);
     assert.equal(all.filter((p) => /^✅ Ready for review: demo#1@[0-9a-f]{7}/.test(p)).length, 1, `${all.join('\n---\n')}\n${crewLogs.join('\n')}`);
-    const report = all.find((p) => p.startsWith('Good morning.'));
+    const report = all.find((p) => isReportOpening(p));
     assert.ok(report && !report.includes('could not be read'), `${all.join('\n---\n')}\n${crewLogs.join('\n')}`);
     assert.match(report, /Checked by: local tests \(demo mode\); SonarQube skipped in demo mode\./);
     assert.ok(!/SonarQube quality gate|CI and the SonarQube/.test(report), report);
@@ -594,8 +482,8 @@ describe('crew --demo', () => {
     assert.deepEqual(ledger.map((e) => e.status), ['healthy', 'passed']);
     server.say('report');
     await crew.tick();
-    assert.match(posts(server).at(-1), /^Last report \(posted [^)]+\):\nGood morning\./);
-    assert.equal(posts(server).filter((p) => p.startsWith('Good morning.')).length, 1);
+    assert.match(posts(server).at(-1), /^Last report \(posted [^)]+\):\n(?:Good (?:morning|afternoon|evening)|Hello)\. Shift /);
+    assert.equal(posts(server).filter((p) => isReportOpening(p)).length, 1);
   });
 });
 
@@ -609,7 +497,7 @@ describe('crew: the token and the approval', () => {
     await crew.tick();
     server.mode = 'ok';
     const again = newCrew(server);
-    await started(server, again.crew);
+    await started(again.crew);
     server.say('start');
     await again.crew.tick();
     registerSecret(TOKEN);
@@ -633,7 +521,7 @@ describe('crew: the token and the approval', () => {
     const refused = await discord.send('hello elsewhere', { to: '666666666666666666' });
     assert.equal(refused.ok, false);
     assert.equal(refused.kind, 'refused');
-    assert.deepEqual(server.posted.map((p) => p.channelId), [CHANNEL], 'the refused post never reached Discord');
+    assert.deepEqual(server.sent.map((p) => p.channelId), [CHANNEL], 'the refused post never reached Discord');
     assert.ok(!server.requests.some((r) => r.method === 'DELETE'));
   });
 });

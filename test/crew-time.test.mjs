@@ -1,34 +1,15 @@
 // Discord times: one parser (parseClock) for `start ... until <time>` and `until <time>`.
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 
-import { createCrew, crewPath, crewSettings, endLabel, parseClock, parseCommand } from '../src/crew.mjs';
+import { crewPath, endLabel, parseClock, parseCommand } from '../src/crew.mjs';
 import { readJson } from '../src/state.mjs';
+import { BOT, fakeDiscord, newCrew, started, STRANGER, talk, useTempDirs } from './helpers/crew.mjs';
 
-const CHANNEL = '111111111111111111';
-const ALICE = '333333333333333333';
-const STRANGER = '444444444444444444';
-const BOT = '555555555555555555';
-const ENV = { DISCORD_BOT_TOKEN: 'MTIz.fake-bot-token.abcdefghijkl', DISCORD_CHANNEL_ID: CHANNEL, DISCORD_GUILD_ID: '222222222222222222', DISCORD_ALLOWED_USER_IDS: ALICE, GITHUB_TOKEN: 'x', SHIFT_END: '06:30' };
 const NAMES = ['barrelsby', 'leasot'];
 const TARGETS = NAMES.map((name) => ({ name, fork: `me/${name}`, defaultBranch: 'main' }));
 
-let dir;
-beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'night-crew-time-'));
-  process.env.NIGHT_SHIFT_STATE_DIR = path.join(dir, 'state');
-  process.env.NIGHT_SHIFT_RUNS_DIR = path.join(dir, 'runs');
-  process.env.NIGHT_SHIFT_QUIET = '1';
-});
-afterEach(async () => {
-  delete process.env.NIGHT_SHIFT_STATE_DIR;
-  delete process.env.NIGHT_SHIFT_RUNS_DIR;
-  delete process.env.NIGHT_SHIFT_QUIET;
-  await fs.rm(dir, { recursive: true, force: true });
-});
+useTempDirs('night-crew-time-');
 
 const ACCEPTED = {
   6: [6, 0],
@@ -91,49 +72,11 @@ describe('parseClock: every accepted way to write a time', () => {
 
 // ---------------------------------------------------------------------------
 
-function fakeDiscord() {
-  const server = { messages: [], posted: [], nextId: 1000n };
-  server.say = (content, author = ALICE) => {
-    server.nextId += 1n;
-    const id = `9${String(server.nextId).padStart(17, '0')}`;
-    server.messages.push({ id, content, timestamp: 't', author: { id: author, username: 'u', bot: author === BOT }, attachments: [] });
-    return id;
-  };
-  const reply = (status, body) => ({ status, ok: status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body) });
-  server.fetch = async (url, init) => {
-    const u = new URL(url);
-    if (u.pathname.includes('/guilds/')) return reply(200, [{ id: CHANNEL, name: 'night-shift', type: 0 }]);
-    if (init.method === 'POST') {
-      const body = JSON.parse(init.body);
-      server.posted.push(body.content);
-      const id = server.say(body.content, BOT);
-      return reply(200, server.messages.find((m) => m.id === id));
-    }
-    return reply(200, server.messages.toReversed().slice(0, Number(u.searchParams.get('limit') ?? 25)));
-  };
-  return server;
-}
-
 async function crewAt(startText) {
   const server = fakeDiscord();
-  let t = Date.parse(startText);
-  const runs = [];
-  const crew = createCrew({
-    config: crewSettings(ENV),
-    targets: TARGETS,
-    fetch: server.fetch,
-    now: () => t,
-    logger: () => {},
-    runShift: (opts) => new Promise((resolve) => runs.push({ ...opts, finish: resolve })),
-  });
-  assert.equal((await crew.setup()).ok, true);
-  await crew.tick();
-  const say = async (text, who) => {
-    server.say(text, who);
-    await crew.tick();
-    return server.posted.at(-1);
-  };
-  return { server, crew, runs, say, advance: (ms) => (t += ms) };
+  const { crew, runs, clock } = newCrew(server, { startAt: Date.parse(startText), targets: TARGETS, logger: () => {} });
+  await started(crew);
+  return { server, crew, runs, say: talk(server, crew), advance: clock.advance };
 }
 
 describe('crew replies with the exact end that was understood', () => {
@@ -141,16 +84,16 @@ describe('crew replies with the exact end that was understood', () => {
     const { say, runs } = await crewAt('2026-12-22T10:00:00');
     assert.match(await say('start leasot until 6:30 PM'), /Shift started on 1 repo \(leasot\), ends Tue 22 Dec, 18:30\./);
     assert.equal(runs[0].shiftEndAt, Date.parse('2026-12-22T18:30:00'));
-    assert.equal(await say('until 6 am'), 'End time changed from 18:30 to 06:00: ends Wed 23 Dec, 06:00.');
+    assert.equal(await say('until 6 am'), 'End time changed from 18:30 to 06:00: ends Wed 23 Dec, 06:00. The full report now comes here when the shift ends (Wed 23 Dec, 06:00).');
     assert.equal((await readJson(crewPath())).shift.shiftEndAt, Date.parse('2026-12-23T06:00:00'));
   });
 
   it('start until 6 at 23:00 means 06:00 tomorrow (24-hour time); 6.30 and 12am past midnight', async () => {
     const { say } = await crewAt('2026-12-22T23:00:00');
     assert.match(await say('start until 6'), /ends Wed 23 Dec, 06:00\./);
-    assert.equal(await say('until 6.30'), 'End time changed from 06:00 to 06:30: ends Wed 23 Dec, 06:30.');
-    assert.equal(await say('until 12am'), 'End time changed from 06:30 to 00:00: ends Wed 23 Dec, 00:00. The current job finishes first, then the report follows here.');
-    assert.equal(await say('until 18:45'), 'End time changed from 00:00 to 18:45: ends Wed 23 Dec, 18:45.');
+    assert.equal(await say('until 6.30'), 'End time changed from 06:00 to 06:30: ends Wed 23 Dec, 06:30. The full report now comes here when the shift ends (Wed 23 Dec, 06:30).');
+    assert.equal(await say('until 12am'), 'End time changed from 06:30 to 00:00: ends Wed 23 Dec, 00:00. The current job finishes first, then the full report follows here.');
+    assert.equal(await say('until 18:45'), 'End time changed from 00:00 to 18:45: ends Wed 23 Dec, 18:45. The full report now comes here when the shift ends (Wed 23 Dec, 18:45).');
   });
 
   it('rejected times get examples and change nothing, for start and until', async () => {

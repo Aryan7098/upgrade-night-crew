@@ -20,7 +20,7 @@
 // its message id in one atomic write, so a restart never runs a message twice.
 // A restart resumes an unfinished shift by itself (night.mjs resumes its own
 // checkpoint). The report is marked "sending" before it goes out; after a kill
-// in between, crew looks in the channel for its "Good morning" before sending
+// in between, crew looks in the channel for its report (any greeting) before sending
 // again, so it is never posted twice.
 //
 // Discord runs beside the shift, never in its way: a failed call is logged once,
@@ -30,9 +30,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { computeFacts, loadLogEvents, loadStateFiles } from './agents/reporter.mjs';
+import { computeFacts, greetingFor, isReportOpening, loadLogEvents, loadStateFiles } from './agents/reporter.mjs';
 import { DEMO_TARGET, runDemoShift } from './demo.mjs';
-import { createDiscord } from './discord.mjs';
+import { channelPermissions, createDiscord, PERMISSIONS } from './discord.mjs';
 import { loadEnv, registerSecret, settings } from './env.mjs';
 import { localDate, log, runsDir } from './log.mjs';
 import { handleSignals, nightPath, runNight, shiftEndAfter } from './night.mjs';
@@ -199,17 +199,17 @@ export function endTimeProblem(nowMs, endMs) {
 }
 
 /**
- * The "Good morning" report from computeFacts() (ledger, log, state files),
+ * The end-of-shift report ("Good morning", "Good evening", ...) from computeFacts() (ledger, log, state files),
  * under `limit` characters: ready PRs with links, what needs a human, what
  * failed, then hours, Tirion sessions and cost. A section that does not fit
  * ends with "…and N more". kind 'progress' is the mid-shift "Progress so far":
- * it never starts with "Good morning", so it is never taken for the morning report.
+ * it never starts with a greeting, so it is never taken for the end-of-shift report.
  */
 export function renderDiscordReport(facts, { limit = DISCORD_LIMIT - 1, folder = facts.night, reportPath = `runs/${folder}/morning-report.md`, kind = 'morning', until = null } = {}) {
   const shift = facts.shift ?? { text: '0h 00m' };
   const repos = `${facts.repoCount} repo${facts.repoCount === 1 ? '' : 's'}`;
   const progress = kind === 'progress';
-  const head = [progress ? `${PROGRESS_TITLE}: shift started ${shift.startTime || '?'}, ends ${until || '?'}, ${repos}.` : `Good morning. Night shift ${shift.startTime || '?'} → ${shift.endTime || '?'}, ${repos}.`];
+  const head = [progress ? `${PROGRESS_TITLE}: shift started ${shift.startTime || '?'}, ends ${until || '?'}, ${repos}.` : `${facts.greeting ?? 'Hello'}. Shift ${shift.startTime || '?'} → ${shift.endTime || '?'}, ${repos}.`];
   if (facts.stopped) head.push(`Stopped early at ${facts.stopped.time || '?'}: ${cut(facts.stopped.reason, 160)}`);
   for (const c of facts.endTimeChanges ?? []) head.push(`End time changed from ${c.from} to ${c.to} at ${c.at}.`);
   // Only the checks that really ran.
@@ -324,7 +324,7 @@ export async function shiftFacts(shift, { demo = false, at = null } = {}) {
   const endedAt = at ?? meta.endedAt ?? meta.shiftEndAt;
   const date = localDate(new Date(endedAt));
   const [ledger, logEvents, states] = await Promise.all([readLedger(), loadLogEvents(meta.night, date), loadStateFiles()]);
-  return computeFacts({ night: meta.night, date, ledger, logEvents, states, repoNames: meta.repos ?? shift.repos, endedAt, stopped: meta.stopped ?? null, demo });
+  return computeFacts({ night: meta.night, date, ledger, logEvents, states, repoNames: meta.repos ?? shift.repos, endedAt, stopped: meta.stopped ?? null, demo, startedAt: meta.startedAt ?? null });
 }
 
 // ---------------------------------------------------------------------------
@@ -370,15 +370,56 @@ export async function checkDiscordSetup(discord, config) {
     problems.push(`Channel ${config.channelId} is not in server ${config.guildId}: check DISCORD_CHANNEL_ID and DISCORD_GUILD_ID.`);
     return { ok: false, problems, warnings };
   }
-  return { ok: true, pending: false, problems, warnings, channelName: channel?.name ?? config.channelId };
+  const channelName = channel?.name ?? config.channelId;
+  // Read-only: nothing is posted to find out whether posting works.
+  const send = await checkSendPermission(discord, config, channelName);
+  if (send.problem) {
+    problems.push(send.problem);
+    return { ok: false, problems, warnings };
+  }
+  if (send.warning) warnings.push(send.warning);
+  return { ok: true, pending: false, problems, warnings, channelName };
+}
+
+/** The plain-words fix for a bot that may not post in the channel. */
+export const sendPermissionHelp = (channelName) =>
+  `the bot's role needs the Send Messages permission in #${channelName} (Server Settings → Roles → the bot's role → Send Messages, and nothing denying it under the channel's Edit Channel → Permissions)`;
+
+/**
+ * Can the bot post in the channel? Computed from its roles and the channel's
+ * overwrites (read-only, nothing is posted). Resolves {ok}, {problem} when
+ * Send Messages is missing, or {warning} when the check itself could not run.
+ */
+export async function checkSendPermission(discord, config, channelName = config.channelId) {
+  const couldNot = (res) => ({ ok: true, warning: `Could not check whether the bot may post in #${channelName} (Discord ${res.status ? `answered HTTP ${res.status}` : res.kind}); crew finds out at its first post.` });
+  const me = await discord.botUser();
+  if (!me.ok || !me.content?.id) return couldNot(me);
+  const channel = await discord.getChannel(config.channelId);
+  if (!channel.ok) return couldNot(channel);
+  const member = await discord.getMember(config.guildId, me.content.id);
+  if (!member.ok) return couldNot(member);
+  const roles = await discord.listRoles(config.guildId);
+  if (!roles.ok) return couldNot(roles);
+  const perms = channelPermissions({
+    guildId: channel.content.guildId || config.guildId,
+    userId: me.content.id,
+    memberRoles: member.content.roles ?? [],
+    roles: roles.content.roles ?? [],
+    overwrites: channel.content.permissionOverwrites ?? [],
+  });
+  const has = (bit) => (perms & bit) === bit;
+  if (!has(PERMISSIONS.VIEW_CHANNEL) || !has(PERMISSIONS.SEND_MESSAGES)) {
+    return { ok: false, problem: `The bot cannot post in #${channelName}: ${sendPermissionHelp(channelName)}. Nothing was posted to check this.` };
+  }
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
 // The crew
 
 /** The real shift: night.mjs with the chosen repos and end time. */
-function defaultRunShift({ targets, shiftEndAt, shiftId, shouldStop, sleep, endTime, control }) {
-  return runNight({ targets, shiftEndAt, shiftId, shouldStop, sleep, endTime, control });
+function defaultRunShift({ targets, shiftEndAt, shiftId, shouldStop, sleep, endTime, control, startedAt }) {
+  return runNight({ targets, shiftEndAt, shiftId, shouldStop, sleep, endTime, control, startedAt });
 }
 
 /**
@@ -402,9 +443,11 @@ export function createCrew(options) {
   let control = {};
   const replies = [];
   const wakers = new Set();
-  let failures = 0;
-  let retryAt = 0;
-  let outage = false;
+  // Reading and posting fail apart (a bot can read a channel it may not post in):
+  // each has its own growing pause and logs its outage once.
+  const reading = { what: 'reading', failures: 0, retryAt: 0, outage: false, logged: false };
+  const posting = { what: 'posting', failures: 0, retryAt: 0, outage: false, logged: false };
+  let channelName = config.channelId;
   let intentWarned = false;
   let listening = false;
   const strangers = new Set();
@@ -429,29 +472,39 @@ export function createCrew(options) {
 
   // --- Discord health: one log line per outage, then a growing pause ---------
   const describe = (res) => (res.status ? `answered HTTP ${res.status}` : res.kind === 'unavailable' ? 'is not reachable' : `failed (${res.kind})`);
-  function failed(res, what) {
-    failures += 1;
-    const wait = Math.min(POLL_MS * 2 ** failures, MAX_BACKOFF_MS);
-    retryAt = now() + wait;
-    if (!outage) logger('crew', `Discord ${describe(res)} while ${what}: the shift goes on, trying again in ${Math.round(wait / 1000)} s`);
-    outage = true;
+  function failed(res, what, health = reading) {
+    health.failures += 1;
+    const wait = Math.min(POLL_MS * 2 ** health.failures, MAX_BACKOFF_MS);
+    health.retryAt = now() + wait;
+    const again = `trying again in ${Math.round(wait / 1000)} s`;
+    if (!health.outage) {
+      // Discord unreachable for both: the reading line already said so.
+      const sameOutage = health === posting && !res.status && reading.outage;
+      if (health === posting && res.status === 403) {
+        logger('crew', `Discord refused a post (HTTP 403) while ${what}: ${sendPermissionHelp(channelName)}. Commands are still read and the shift goes on; ${again}`);
+        health.logged = true;
+      } else if (!sameOutage) {
+        const goesOn = health === posting ? 'commands are still read and the shift goes on' : 'the shift goes on';
+        logger('crew', `Discord ${describe(res)} while ${what}: ${goesOn}, ${again}`);
+        health.logged = true;
+      }
+    }
+    health.outage = true;
     return false;
   }
-  function reachable() {
-    if (outage) logger('crew', 'Discord is reachable again');
-    outage = false;
-    failures = 0;
-    retryAt = 0;
+  function reachable(health = reading) {
+    if (health.outage && health.logged) logger('crew', health === posting ? 'Discord accepts posts again' : 'Discord is reachable again');
+    Object.assign(health, { outage: false, logged: false, failures: 0, retryAt: 0 });
     return true;
   }
   async function send(text, what) {
     const res = await discord.send(text);
-    if (res.ok) return reachable();
+    if (res.ok) return reachable(posting);
     if (res.kind === 'refused') {
       logger('crew', `Omega refused a Discord post (${res.error})`);
       return false;
     }
-    return failed(res, what);
+    return failed(res, what, posting);
   }
 
   // --- The shift ----------------------------------------------------------------
@@ -479,6 +532,7 @@ export function createCrew(options) {
           targets: chosen,
           shiftEndAt: shift.shiftEndAt,
           shiftId: shift.id,
+          startedAt: shift.startedAt,
           shouldStop: () => (state.shift?.id === shift.id && state.shift.stopRequested ? STOP_REASON : null),
           // crew.json holds the end time; the night follows it, also after a kill.
           endTime: () => (state.shift?.id === shift.id ? { shiftEndAt: state.shift.shiftEndAt, until: state.shift.until, endChanges: state.shift.endChanges ?? [] } : null),
@@ -605,7 +659,9 @@ export function createCrew(options) {
       logger('crew', `end time changed from ${from} to ${to} at ${change.at} (user ${author.id})`);
       // A sleeping night loop wakes and sleeps again until the new end.
       for (const wake of [...wakers]) wake();
-      replies.push(`End time changed from ${from} to ${to}: ends ${endLabel(newEnd)}.${earlier ? ' The current job finishes first, then the report follows here.' : ''}`);
+      replies.push(
+        `End time changed from ${from} to ${to}: ends ${endLabel(newEnd)}. ${earlier ? 'The current job finishes first, then the full report follows here.' : `The full report now comes here when the shift ends (${endLabel(newEnd)}).`}`,
+      );
       return undefined;
     }
     if (command.kind === 'report') {
@@ -677,7 +733,7 @@ export function createCrew(options) {
   /**
    * `report`: during a shift "Progress so far" from the saved state; else the
    * last morning report again, titled "Last report". Neither starts with
-   * "Good morning", so neither is taken for the morning report.
+   * a greeting, so neither is taken for the end-of-shift report.
    */
   async function reportReply() {
     const shift = state.shift;
@@ -724,7 +780,7 @@ export function createCrew(options) {
     const shift = state.shift;
     if (!shift) return true;
     if (!shift.posted.started) {
-      const text = `🌙 Shift started on ${shift.repos.length} repo${shift.repos.length === 1 ? '' : 's'} (${shift.repos.join(', ')}), ends ${endLabel(shift.shiftEndAt)}. I will post each PR that is ready or needs a human, and the report in the morning.`;
+      const text = `🌙 Shift started on ${shift.repos.length} repo${shift.repos.length === 1 ? '' : 's'} (${shift.repos.join(', ')}), ends ${endLabel(shift.shiftEndAt)}. I will post each PR that is ready or needs a human, and the full report when the shift ends (${endLabel(shift.shiftEndAt)}).`;
       if (!(await send(cut(text, DISCORD_LIMIT), 'posting the shift start'))) return false;
       await setShift({ posted: { ...state.shift.posted, started: true } });
     }
@@ -749,7 +805,7 @@ export function createCrew(options) {
     const facts = await shiftFacts(shift, { demo: config.demo === true });
     const reportPath = facts ? path.relative(process.cwd(), path.join(runsDir(), facts.night, 'morning-report.md')).replaceAll('\\', '/') : '';
     // A little room is left so `report` can repost it under a "Last report" title.
-    const text = facts ? renderDiscordReport(facts, { reportPath, limit: DISCORD_LIMIT - 1 - LAST_REPORT_ROOM }) : `Good morning. The shift ${shift.id} ended, but its saved state could not be read: see runs/.`;
+    const text = facts ? renderDiscordReport(facts, { reportPath, limit: DISCORD_LIMIT - 1 - LAST_REPORT_ROOM }) : `${greetingFor(shift.endedAt ?? now())}. The shift ${shift.id} ended, but its saved state could not be read: see runs/.`;
     // "sent" and the text for `report`, in one write.
     const markSent = async () => {
       state = { ...state, shift: { ...state.shift, posted: { ...state.shift.posted, report: 'sent' } }, lastReport: { shiftId: shift.id, text, at: now(), date: localDate(new Date(now())) } };
@@ -757,10 +813,11 @@ export function createCrew(options) {
     };
     if (shift.posted.report === 'sending') {
       // A kill or a lost answer while it went out: is it in the channel already?
-      // Only a post starting with "Good morning" counts (never "Progress so far" or "Last report").
+      // Only a post opening with a report greeting counts (any of them, also the old "Good morning";
+      // never "Progress so far" or "Last report").
       const res = await discord.read({ limit: 50 });
       if (!res.ok) return failed(res, 'checking for the report');
-      const there = (res.content?.messages ?? []).some((m) => m.author?.bot && String(m.content).startsWith('Good morning') && newer(m.id, shift.startMessageId));
+      const there = (res.content?.messages ?? []).some((m) => m.author?.bot && isReportOpening(m.content) && newer(m.id, shift.startMessageId));
       if (there) {
         await markSent();
         logger('crew', 'the morning report was already in Discord, not sending it again');
@@ -770,7 +827,7 @@ export function createCrew(options) {
     await markReport('sending');
     const res = await discord.send(text);
     if (res.ok) {
-      reachable();
+      reachable(posting);
       await markSent();
       logger('crew', `posted the morning report to Discord (${text.length} characters)`);
       return true;
@@ -781,7 +838,7 @@ export function createCrew(options) {
       logger('crew', `Omega refused the report post (${res.error})`);
       return false;
     }
-    return failed(res, 'posting the report');
+    return failed(res, 'posting the report', posting);
   }
 
   return {
@@ -809,23 +866,28 @@ export function createCrew(options) {
       const result = await checkDiscordSetup(discord, config);
       if (result.unreachable) failed(result.unreachable, 'checking the setup');
       if (!result.ok || result.pending) return result;
-      const { channelName } = result;
+      channelName = result.channelName;
       if (!listening) logger('crew', `crew is listening in #${channelName}`);
       listening = true;
       reachable();
       return result;
     },
 
-    /** One poll: commands first, then replies, then the shift's posts. Never throws for Discord. */
+    /**
+     * One poll: commands first, then replies, then the shift's posts. Reading and
+     * posting pause apart, so commands are still read while posts are refused.
+     * Resolves true when both went through. Never throws for Discord.
+     */
     async tick() {
-      if (now() < retryAt) return false;
       if (!listening) {
+        if (now() < reading.retryAt) return false;
         const check = await this.checkDiscord();
         if (!check.ok || check.pending) return false;
       }
-      if (!(await readCommands())) return false;
-      if (!(await flushReplies())) return false;
-      return postShiftNews();
+      const read = now() >= reading.retryAt ? await readCommands() : false;
+      if (now() < posting.retryAt) return false;
+      const posted = (await flushReplies()) && (await postShiftNews());
+      return read && posted;
     },
 
     /**

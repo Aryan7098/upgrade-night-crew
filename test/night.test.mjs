@@ -264,7 +264,7 @@ describe('night: routes', () => {
     assert.match(reports[0].stopped.reason, /^config error on demo#base@.+: error: cli: --output-schema is not supported$/);
     assert.equal(typeof reports[0].stopped.at, 'number');
     const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
-    assert.match(text, /^The night stopped early at \d\d:\d\d: config error on demo#base@.+: error: cli: --output-schema is not supported$/m);
+    assert.match(text, /^The shift stopped early at \d\d:\d\d: config error on demo#base@.+: error: cli: --output-schema is not supported$/m);
     assert.match(logs.at(-1), /^night shift stopped at \d\d:\d\d: config error on demo#base@/);
   });
 

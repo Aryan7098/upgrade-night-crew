@@ -79,7 +79,6 @@ export function formatLine(agent, message, d = new Date()) {
 export function log(agent, message, data = undefined) {
   const now = new Date();
   const dir = runDayDir(now);
-  mkdirSync(dir, { recursive: true });
 
   // No secret value (GITHUB_TOKEN, DISCORD_BOT_TOKEN, ...) ever reaches a log file or the console.
   const record = { ts: localIso(now), agent: redact(agent), message: redact(message) };
@@ -88,8 +87,14 @@ export function log(agent, message, data = undefined) {
   const jsonPath = path.join(dir, 'night.log.jsonl');
   const textPath = path.join(dir, 'night.log');
   const line = formatLine(record.agent, record.message, now);
-  appendFileSync(jsonPath, `${JSON.stringify(record)}\n`, 'utf8');
-  appendFileSync(textPath, `${line}\n`, 'utf8');
+  try {
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(jsonPath, `${JSON.stringify(record)}\n`, 'utf8');
+    appendFileSync(textPath, `${line}\n`, 'utf8');
+  } catch (err) {
+    // A locked or unwritable log file must never stop a shift: say so and go on.
+    console.error(redact(`could not write the night log (${err?.code ?? err?.message ?? err}): ${line}`));
+  }
   if (process.env.NIGHT_SHIFT_QUIET !== '1') console.log(line);
   return { jsonPath, textPath };
 }

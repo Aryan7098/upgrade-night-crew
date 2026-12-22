@@ -1,96 +1,20 @@
 // The `until`, `report` and `repos` Discord commands (src/crew.mjs).
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 
-import { computeFacts, renderTemplate } from '../src/agents/reporter.mjs';
-import { createCrew, crewPath, crewSettings, endTimeProblem, HELP_TEXT, parseCommand, renderDiscordReport } from '../src/crew.mjs';
+import { computeFacts, isReportOpening, renderTemplate } from '../src/agents/reporter.mjs';
+import { crewPath, endLabel, endTimeProblem, HELP_TEXT, parseCommand, renderDiscordReport } from '../src/crew.mjs';
 import { log } from '../src/log.mjs';
 import { nightPath, runNight } from '../src/night.mjs';
 import { appendLedger, checkpointPath, ledgerPath, queuePath, readJson, readLedger, writeJsonAtomic } from '../src/state.mjs';
+import { BOT, fakeDiscord, last, newCrew, pause, started, STRANGER, THREE_REPOS as TARGETS, useTempDirs, waitFor } from './helpers/crew.mjs';
 
-const TOKEN = 'MTIzNDU2Nzg5.fake-bot-token.abcdefghijklmnop';
-const CHANNEL = '111111111111111111';
-const GUILD = '222222222222222222';
-const ALICE = '333333333333333333';
-const STRANGER = '444444444444444444';
-const BOT = '555555555555555555';
-const TARGETS = [
-  { name: 'barrelsby', fork: 'me/barrelsby', defaultBranch: 'master' },
-  { name: 'leasot', fork: 'me/leasot', defaultBranch: 'main' },
-  { name: 'pino-caller', fork: 'me/pino-caller', defaultBranch: 'master' },
-];
-const ENV = { DISCORD_BOT_TOKEN: TOKEN, DISCORD_CHANNEL_ID: CHANNEL, DISCORD_GUILD_ID: GUILD, DISCORD_ALLOWED_USER_IDS: ALICE, GITHUB_TOKEN: 'x', SHIFT_END: '06:30' };
+useTempDirs('night-crew-cmds-');
 const NIGHT = '2026-12-22';
 const at = (text) => Date.parse(text);
 const LATER = new Date(at('2026-12-23T03:00:00')).toISOString();
 
-let dir;
-beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'night-crew-cmds-'));
-  process.env.NIGHT_SHIFT_STATE_DIR = path.join(dir, 'state');
-  process.env.NIGHT_SHIFT_RUNS_DIR = path.join(dir, 'runs');
-  process.env.NIGHT_SHIFT_QUIET = '1';
-});
-afterEach(async () => {
-  delete process.env.NIGHT_SHIFT_STATE_DIR;
-  delete process.env.NIGHT_SHIFT_RUNS_DIR;
-  delete process.env.NIGHT_SHIFT_QUIET;
-  await fs.rm(dir, { recursive: true, force: true });
-});
-
-function fakeDiscord() {
-  const server = {
-    messages: [],
-    posted: [],
-    nextId: 1000n,
-    say(content, author = ALICE) {
-      server.nextId += 1n;
-      const id = `9${String(server.nextId).padStart(17, '0')}`;
-      server.messages.push({ id, content, timestamp: 't', author: { id: author, username: 'u', bot: author === BOT }, attachments: [] });
-      return id;
-    },
-  };
-  const reply = (status, body) => ({ status, ok: status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body) });
-  server.fetch = async (url, init) => {
-    const u = new URL(url);
-    if (u.pathname.includes('/guilds/')) return reply(200, [{ id: CHANNEL, name: 'night-shift', type: 0 }]);
-    if (init.method === 'POST') {
-      const body = JSON.parse(init.body);
-      server.posted.push(body.content);
-      const id = server.say(body.content, BOT);
-      return reply(200, server.messages.find((m) => m.id === id));
-    }
-    return reply(200, server.messages.toReversed().slice(0, Number(u.searchParams.get('limit') ?? 25)));
-  };
-  return server;
-}
-
-function newCrew(server, { startAt = at('2026-12-22T22:00:00'), makeShift } = {}) {
-  let t = startAt;
-  const clock = { now: () => t, advance: (ms) => (t += ms) };
-  const runs = [];
-  const runShift = makeShift ? makeShift(clock) : (opts) => new Promise((resolve) => runs.push({ ...opts, finish: resolve }));
-  const crew = createCrew({ config: crewSettings(ENV), targets: TARGETS, fetch: server.fetch, runShift, now: clock.now, logger: (a, m) => log(a, m) });
-  return { crew, runs, clock };
-}
-
-async function started(crew) {
-  assert.equal((await crew.setup()).ok, true);
-  await crew.tick();
-}
-
-async function waitFor(cond, ms = 10_000) {
-  const end = Date.now() + ms;
-  while (!(await cond())) {
-    if (Date.now() > end) throw new Error('timed out waiting');
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-const last = (server) => server.posted.at(-1);
 const job = (n) => ({ id: `barrelsby#${n}@${'d'.repeat(7)}`, repo: 'barrelsby', upstreamPr: n, title: `bump ${n}`, packages: [], headSha: 'd'.repeat(40) });
 
 /** Stub agents for the real night loop; the first queued job can be held in its CI wait. */
@@ -128,6 +52,12 @@ const nightShift = (ops) => (clock) => (opts) =>
 
 const ended = async () => Boolean((await readJson(nightPath(), null))?.endedAt);
 
+/** After a test, also a failed one: move the clock past any end so the shift finishes and the process can exit. */
+async function endShift(crew, clock) {
+  clock.advance(48 * 60 * 60_000);
+  await crew.shiftDone();
+}
+
 describe('crew: until', () => {
   it('parses strictly; help lists the new commands; too far is refused', () => {
     const names = TARGETS.map((t) => t.name);
@@ -164,7 +94,7 @@ describe('crew: until', () => {
     await crew.tick();
     server.say('until 00:30');
     await crew.tick();
-    assert.equal(last(server), 'End time changed from 06:00 to 00:30: ends Wed 23 Dec, 00:30. The current job finishes first, then the report follows here.');
+    assert.equal(last(server), 'End time changed from 06:00 to 00:30: ends Wed 23 Dec, 00:30. The current job finishes first, then the full report follows here.');
     let saved = await readJson(crewPath());
     assert.equal(saved.shift.shiftEndAt, at('2026-12-23T00:30:00'));
     assert.equal(saved.shift.until, '00:30');
@@ -173,7 +103,7 @@ describe('crew: until', () => {
     assert.match(last(server), /23:35 is only 5 minutes away: the end must be at least 10 minutes from now\. Nothing was changed\./);
     server.say('until 23:29');
     await crew.tick();
-    assert.equal(last(server), 'End time changed from 00:30 to 23:29: ends Wed 23 Dec, 23:29.');
+    assert.equal(last(server), 'End time changed from 00:30 to 23:29: ends Wed 23 Dec, 23:29. The full report now comes here when the shift ends (Wed 23 Dec, 23:29).');
     saved = await readJson(crewPath());
     assert.equal(saved.shift.shiftEndAt, at('2026-12-23T23:29:00'));
     assert.deepEqual(saved.shift.endChanges.map((c) => `${c.from}>${c.to}@${c.at}`), ['06:00>00:30@23:30', '00:30>23:29@23:30']);
@@ -216,7 +146,7 @@ describe('crew: until', () => {
     await waitFor(() => s.state.waiting);
     server.say('until 22:15');
     await crew.tick();
-    assert.equal(last(server), 'End time changed from 06:30 to 22:15: ends Tue 22 Dec, 22:15. The current job finishes first, then the report follows here.');
+    assert.equal(last(server), 'End time changed from 06:30 to 22:15: ends Tue 22 Dec, 22:15. The current job finishes first, then the full report follows here.');
     const meta = await readJson(nightPath());
     assert.equal(meta.shiftEndAt, at('2026-12-22T22:15:00'), 'night.json at once');
     clock.advance(20 * 60_000);
@@ -239,7 +169,7 @@ describe('crew: until', () => {
     await waitFor(() => s.state.waiting);
     server.say('until 08:00');
     await crew.tick();
-    assert.equal(last(server), 'End time changed from 06:30 to 08:00: ends Wed 23 Dec, 08:00.');
+    assert.equal(last(server), 'End time changed from 06:30 to 08:00: ends Wed 23 Dec, 08:00. The full report now comes here when the shift ends (Wed 23 Dec, 08:00).');
     assert.equal((await readJson(nightPath())).until, '08:00');
     s.release();
     await waitFor(() => s.calls.includes(`prep ${queue[1].id}`));
@@ -255,41 +185,124 @@ describe('crew: until', () => {
     const server = fakeDiscord();
     const s = stubOps([]);
     const { crew, clock } = newCrew(server, { makeShift: nightShift(s.ops) });
-    await started(crew);
-    server.say('start barrelsby');
-    await crew.tick();
-    await waitFor(async () => (await readJson(nightPath(), null))?.scouted === true);
-    await pause(60);
-    server.say('until 07:00');
-    await crew.tick();
-    assert.equal((await readJson(nightPath())).shiftEndAt, at('2026-12-23T07:00:00'));
-    clock.advance((8 * 60 + 40) * 60_000); // 06:40
-    await pause(150);
-    assert.equal(await ended(), false);
-    clock.advance(25 * 60_000);
-    await crew.shiftDone();
-    assert.ok(await ended());
+    try {
+      await started(crew);
+      server.say('start barrelsby');
+      await crew.tick();
+      await waitFor(async () => (await readJson(nightPath(), null))?.scouted === true);
+      await pause(60);
+      server.say('until 07:00');
+      await crew.tick();
+      assert.equal((await readJson(nightPath())).shiftEndAt, at('2026-12-23T07:00:00'));
+      clock.advance((8 * 60 + 40) * 60_000); // 06:40
+      await pause(150);
+      assert.equal(await ended(), false);
+      clock.advance(25 * 60_000);
+      await crew.shiftDone();
+      assert.ok(await ended());
+    } finally {
+      await endShift(crew, clock);
+    }
+  });
+
+  it('syncEnd waits for a night.json write of the same end time that is still on its way', async (t) => {
+    const t0 = at('2026-12-22T22:00:00');
+    const want = { shiftEndAt: t0 + 60 * 60_000, until: '23:00', endChanges: [] };
+    const control = {};
+    let wake = null;
+    let stop = false;
+    const s = stubOps([]);
+    const night = runNight({
+      targets: [TARGETS[0]],
+      ops: s.ops,
+      now: () => t0,
+      shiftEndAt: want.shiftEndAt,
+      endTime: () => want,
+      control,
+      shouldStop: () => (stop ? 'test over' : null),
+      sleep: () =>
+        new Promise((resolve) => {
+          wake = resolve;
+        }),
+      maxFixes: 25,
+      retry: { maxAttempts: 1 },
+      reporter: async () => {},
+      logger: () => {},
+    });
+    let gateOpen;
+    const gate = new Promise((resolve) => {
+      gateOpen = resolve;
+    });
+    try {
+      await waitFor(() => wake !== null);
+      // From here every night.json rename waits for the gate.
+      let renameStarted;
+      const started_ = new Promise((resolve) => {
+        renameStarted = resolve;
+      });
+      const rename = fs.rename.bind(fs);
+      t.mock.method(fs, 'rename', async (from, to) => {
+        if (String(to).endsWith('night.json')) {
+          renameStarted();
+          await gate;
+        }
+        return rename(from, to);
+      });
+      // The loop's own syncEnd takes the new end into meta and starts writing it.
+      want.shiftEndAt = t0 + 2 * 60 * 60_000;
+      want.until = '00:00';
+      const w = wake;
+      wake = null;
+      w();
+      await started_;
+      // crew's syncEnd now finds the same end in meta: it must wait for that write.
+      let done = false;
+      const crewSync = control.syncEnd().then(() => {
+        done = true;
+      });
+      await pause(20);
+      assert.equal(done, false, 'returned before night.json was saved');
+      gateOpen();
+      await crewSync;
+      assert.equal((await readJson(nightPath())).shiftEndAt, want.shiftEndAt);
+    } finally {
+      // The loop checks shouldStop right before every sleep; one already sleeping is woken.
+      gateOpen();
+      stop = true;
+      wake?.();
+      await night;
+    }
   });
 
   it('while the loop sleeps: an earlier end ends the shift then, and the reports say so', async () => {
+    // The report keeps log lines from the shift's start on, and log lines carry the real
+    // time, so this clock starts at the real time (on a whole minute).
+    const t0 = Math.floor(Date.now() / 60_000) * 60_000;
+    const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
+    const planned = t0 + 8 * 60 * 60_000;
+    const earlier = t0 + 60 * 60_000;
     const server = fakeDiscord();
     const s = stubOps([]);
-    const { crew, clock } = newCrew(server, { makeShift: nightShift(s.ops) });
-    await started(crew);
-    server.say('start barrelsby');
-    await crew.tick();
-    await waitFor(async () => (await readJson(nightPath(), null))?.scouted === true);
-    await pause(60);
-    server.say('until 23:00');
-    await crew.tick();
-    assert.equal(last(server), 'End time changed from 06:30 to 23:00: ends Tue 22 Dec, 23:00. The current job finishes first, then the report follows here.');
-    clock.advance(61 * 60_000);
-    await crew.shiftDone();
-    const meta = await readJson(nightPath());
-    assert.ok(meta.endedAt >= at('2026-12-22T23:00:00') && meta.endedAt < at('2026-12-23T06:30:00'));
-    await crew.tick();
-    const morning = server.posted.find((p) => p.startsWith('Good morning.'));
-    assert.match(morning, /End time changed from 06:30 to 23:00 at 22:00\./);
+    const { crew, clock } = newCrew(server, { startAt: t0, makeShift: nightShift(s.ops) });
+    try {
+      await started(crew);
+      server.say(`start barrelsby until ${hhmm(planned)}`);
+      await crew.tick();
+      await waitFor(async () => (await readJson(nightPath(), null))?.scouted === true);
+      await pause(60);
+      server.say(`until ${hhmm(earlier)}`);
+      await crew.tick();
+      assert.equal(last(server), `End time changed from ${hhmm(planned)} to ${hhmm(earlier)}: ends ${endLabel(earlier)}. The current job finishes first, then the full report follows here.`);
+      clock.advance(61 * 60_000);
+      await crew.shiftDone();
+      const meta = await readJson(nightPath());
+      assert.ok(meta.endedAt >= earlier && meta.endedAt < planned);
+      await crew.tick();
+      const morning = server.posted.find((p) => isReportOpening(p));
+      assert.match(morning, new RegExp(`End time changed from ${hhmm(planned)} to ${hhmm(earlier)} at ${hhmm(t0)}\\.`));
+    } finally {
+      await endShift(crew, clock);
+    }
   });
 
   it('the markdown report shows the change too', () => {
@@ -320,7 +333,7 @@ describe('crew: report', () => {
     assert.match(progress, /^Progress so far: shift started [^,]+, ends 06:30, 1 repo\./);
     assert.match(progress, /Ready for review \(1\):\n- barrelsby#700@abc https:\/\/github\.com\/me\/barrelsby\/pull\/10/);
     assert.match(progress, /Hours so far:/);
-    assert.ok(!progress.includes('Good morning'));
+    assert.ok(!isReportOpening(progress));
 
     // The shift ends; crew is killed while the morning report goes out.
     await writeJsonAtomic(nightPath(), { ...(await readJson(nightPath())), endedAt: at('2026-12-23T06:30:00') });
@@ -332,13 +345,13 @@ describe('crew: report', () => {
     const second = newCrew(server);
     await second.crew.setup();
     await second.crew.tick();
-    assert.equal(server.posted.filter((p) => p.startsWith('Good morning.')).length, 1, 'the "Progress so far" post was not taken for it');
+    assert.equal(server.posted.filter((p) => isReportOpening(p)).length, 1, 'the "Progress so far" post was not taken for it');
 
     server.say('report');
     await second.crew.tick();
-    assert.match(last(server), /^Last report \(posted [^)]+\):\nGood morning\./);
+    assert.match(last(server), /^Last report \(posted [^)]+\):\n(?:Good (?:morning|afternoon|evening)|Hello)\. Shift /);
     assert.ok(last(server).length <= 2000);
-    assert.equal(server.posted.filter((p) => p.startsWith('Good morning.')).length, 1);
+    assert.equal(server.posted.filter((p) => isReportOpening(p)).length, 1);
   });
 });
 

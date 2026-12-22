@@ -252,8 +252,9 @@ export async function learnedOn(night, { store } = {}) {
   const days = new Set((Array.isArray(night) ? night : [night]).filter(Boolean));
   const records = (await listAll(s)).filter((r) => days.has(metaOf(r).night));
   return {
-    fixes: fixRecords(records).map((r) => metaOf(r)),
-    lessons: lessonRecords(records).map((r) => ({ ...metaOf(r), content: r.content })),
+    // `at`: when it was stored, so a report can keep only its own shift's items.
+    fixes: fixRecords(records).map((r) => ({ ...metaOf(r), at: r.createdAt })),
+    lessons: lessonRecords(records).map((r) => ({ ...metaOf(r), content: r.content, at: r.createdAt })),
   };
 }
 

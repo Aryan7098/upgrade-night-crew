@@ -150,8 +150,13 @@ const FIXER_HANDOFF = /^([\w.-]+#\S+) attempt \d+: handing (the upgrade|the base
  * optional repoNames for ordering. Returns a plain object, also used to check
  * any model prose.
  */
-export function computeFacts({ night, date, ledger = [], logEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null, stopped = null, demo = false } = {}) {
-  const entries = entriesForNight(ledger, night, date);
+export function computeFacts({ night, date, ledger = [], logEvents: allLogEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null, stopped = null, demo = false, startedAt = null } = {}) {
+  // startedAt (night.json): only what happened in this shift counts, not the whole date.
+  // Without it (an old night.json) everything of the night's dates counts, as before.
+  const since = startedAt === null || startedAt === undefined || !Number.isFinite(new Date(startedAt).getTime()) ? null : new Date(startedAt).getTime();
+  const inShift = (when) => since === null || !Number.isFinite(Date.parse(when)) || Date.parse(when) >= since;
+  const logEvents = allLogEvents.filter((e) => inShift(e.ts));
+  const entries = entriesForNight(ledger, night, date).filter((e) => inShift(e.at));
   const latest = new Map();
   for (const entry of entries) latest.set(entry.id, entry);
   const finalEntries = [...latest.values()];
@@ -176,12 +181,16 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   let policyRejected = 0;
   // crew's `until`: "end time changed from 06:00 to 07:00 at 23:40".
   const endTimeChanges = [];
+  // Repos the Scout looked at in this shift (or whose PRs the ledger shows were worked on).
+  const scouted = new Set();
 
   for (const event of logEvents) {
     const message = String(event.message ?? '');
     const change = event.agent === 'crew' ? END_CHANGE.exec(message) : null;
     if (change) endTimeChanges.push({ from: change[1], to: change[2], at: change[3] });
     if (event.agent === 'scout') {
+      const named = /^([\w.-]+)[:#]/.exec(message);
+      if (named) scouted.add(named[1]);
       const m = SCOUT_LINE.exec(message);
       if (m && !message.includes('skipped')) addRed(m[1], m[2]);
     } else if (event.agent === 'fixer') {
@@ -208,7 +217,10 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   for (const entry of finalEntries) {
     if (isBaseId(entry.id)) continue;
     const m = /^([\w.-]+)#(\d+)@/.exec(entry.id);
-    if (m) addRed(m[1], m[2]);
+    if (m) {
+      addRed(m[1], m[2]);
+      scouted.add(m[1]);
+    }
   }
 
   const baseFixRepos = new Set();
@@ -227,6 +239,7 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     const gaveUp = upgradeEntries.filter((e) => e.status === 'gave-up');
     return {
       name,
+      scouted: scouted.has(name),
       redPrs: [...(redByRepo.get(name) ?? [])].sort((a, b) => a - b),
       redPrCount: (redByRepo.get(name) ?? new Set()).size,
       baseFix,
@@ -299,9 +312,12 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   // skipped before Tirion started has no cost and is not one).
   let tirionSessions = 0;
   for (const id of new Set(finalEntries.map((e) => stateKeyOf(e.id)))) {
-    tirionSessions += (states[id]?.attempts ?? []).length;
-    tirionSessions += reviewsOf(states[id]).filter((r) => r && (r.status !== 'skipped' || typeof r.costUsd === 'number')).length;
-    for (const attempt of [...(states[id]?.attempts ?? []), ...reviewsOf(states[id])]) {
+    // A state file can outlive a shift: only this shift's attempts and reviews count.
+    const attempts = (states[id]?.attempts ?? []).filter((a) => inShift(a?.at));
+    const reviews = reviewsOf(states[id]).filter((r) => r && inShift(r.at));
+    tirionSessions += attempts.length;
+    tirionSessions += reviews.filter((r) => r.status !== 'skipped' || typeof r.costUsd === 'number').length;
+    for (const attempt of [...attempts, ...reviews]) {
       if (typeof attempt.costUsd === 'number' && Number.isFinite(attempt.costUsd)) {
         cost += attempt.costUsd;
         costKnown = true;
@@ -309,9 +325,9 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     }
   }
 
-  // Shift duration from the first and last log line (or endedAt for a report generated at SHIFT_END).
+  // Shift duration from startedAt (else the first log line) to endedAt (else the last log line).
   const times = logEvents.map((e) => Date.parse(e.ts)).filter((t) => Number.isFinite(t));
-  const startMs = times.length > 0 ? Math.min(...times) : Number.NaN;
+  const startMs = since ?? (times.length > 0 ? Math.min(...times) : Number.NaN);
   const endMs = endedAt !== null && endedAt !== undefined ? new Date(endedAt).getTime() : times.length > 0 ? Math.max(...times) : Number.NaN;
   const hasShift = Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs;
   const minutes = hasShift ? Math.round((endMs - startMs) / 60_000) : 0;
@@ -334,6 +350,8 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
       ? { demo: true, ci: 'local tests', proof: 'local tests (SonarQube skipped in demo mode)', sonar: 'SonarQube skipped in demo mode' }
       : { demo: false, ci: 'CI', proof: 'CI + SonarQube gate', sonar: 'SonarQube quality gate' },
     shift,
+    // From the real end of the shift: the stop time for an early stop (endedAt).
+    greeting: greetingFor(Number.isFinite(endMs) ? endMs : null),
     repos,
     repoCount: repos.length,
     redPrsTotal,
@@ -363,8 +381,9 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     tirionCostText: costKnown ? `$${(Math.round(cost * 100) / 100).toFixed(2)}` : 'unknown',
     ciMinutes: ciMinutesFrom(logEvents),
     learned: {
-      fixes: (learned?.fixes ?? []).map((f) => ({ package: f.package, from: f.from ?? null, to: f.to ?? null, repo: f.repo, summary: oneLine(f.summary, 160) })),
-      lessons: (learned?.lessons ?? []).map((l) => ({ repo: l.repo, pr: l.pr ?? null, content: oneLine(l.content, 200) })),
+      // This shift's items only, each repo + package + version bump once.
+      fixes: [...new Map((learned?.fixes ?? []).filter((f) => inShift(f?.at)).map((f) => [`${f.repo}|${f.package}|${f.from ?? ''}|${f.to ?? ''}`, f])).values()].map((f) => ({ package: f.package, from: f.from ?? null, to: f.to ?? null, repo: f.repo, summary: oneLine(f.summary, 160) })),
+      lessons: (learned?.lessons ?? []).filter((l) => inShift(l?.at)).map((l) => ({ repo: l.repo, pr: l.pr ?? null, content: oneLine(l.content, 200) })),
     },
   };
   facts.whatWentWrong = [
@@ -374,21 +393,48 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   return facts;
 }
 
+/**
+ * The report greeting from the local time the shift really ended (or stopped):
+ * 05:00-11:59 "Good morning", 12:00-16:59 "Good afternoon", 17:00-21:59
+ * "Good evening", otherwise (or an unknown time) "Hello". The one function for
+ * Discord, markdown and HTML.
+ */
+export function greetingFor(ms) {
+  const d = new Date(ms);
+  if (ms === null || ms === undefined || Number.isNaN(d.getTime())) return 'Hello';
+  const h = d.getHours();
+  if (h >= 5 && h < 12) return 'Good morning';
+  if (h >= 12 && h < 17) return 'Good afternoon';
+  if (h >= 17 && h < 22) return 'Good evening';
+  return 'Hello';
+}
+
+const REPORT_OPENING = /^(?:Good (?:morning|afternoon|evening)|Hello)\. /;
+
+/**
+ * True for the first line of a finished report, with any greeting greetingFor()
+ * gives (and the old "Good morning"). Never true for "Progress so far" or
+ * "Last report", which crew posts on request.
+ */
+export function isReportOpening(text) {
+  return REPORT_OPENING.test(String(text ?? ''));
+}
+
 /** The plain, honest template. Every number here comes from `facts`. */
 export function renderTemplate(facts) {
   const lines = [];
   const shift = facts.shift;
   lines.push(
-    `Good morning. Night shift ${shift.startTime || '?'} → ${shift.endTime || '?'} (${shift.text}), ${facts.repoCount} repos, ${facts.redPrsTotal} red Dependabot PR${facts.redPrsTotal === 1 ? '' : 's'}.`,
+    `${facts.greeting ?? 'Hello'}. Shift ${shift.startTime || '?'} → ${shift.endTime || '?'} (${shift.text}), ${facts.repoCount} repo${facts.repoCount === 1 ? '' : 's'}, ${facts.redPrsTotal} red Dependabot PR${facts.redPrsTotal === 1 ? '' : 's'}.`,
   );
-  if (facts.stopped) lines.push(`The night stopped early at ${facts.stopped.time || '?'}: ${facts.stopped.reason}`);
+  if (facts.stopped) lines.push(`The shift stopped early at ${facts.stopped.time || '?'}: ${facts.stopped.reason}`);
   for (const c of facts.endTimeChanges ?? []) lines.push(`The end time changed from ${c.from} to ${c.to} at ${c.at}.`);
   const checks = facts.checks ?? { demo: false, proof: 'CI + SonarQube gate' };
   if (checks.demo) lines.push('Demo mode: fixes were checked by local tests (node --test) and the diff policy; SonarQube skipped in demo mode.');
   lines.push('');
   for (const repo of facts.repos) {
     const bits = [];
-    bits.push(`${repo.redPrCount} red PR${repo.redPrCount === 1 ? '' : 's'}`);
+    bits.push(repo.scouted === false ? 'not checked this shift' : `${repo.redPrCount} red PR${repo.redPrCount === 1 ? '' : 's'}`);
     if (repo.baseFix) {
       const why = repo.baseNeedsHuman ? ` (needs a human: ${repo.baseNeedsHuman}${repo.basePrUrl ? `, ${repo.basePrUrl}` : ''})` : repo.basePrUrl ? ` (${repo.basePrUrl})` : '';
       bits.push(`base CI fixed${why}`);
@@ -477,7 +523,7 @@ export function renderHtml(markdown, facts) {
     if (line === '') continue;
     const heading = /^(Needs you|What went wrong|Learned tonight):$/.test(line);
     if (heading) body.push(`<h2>${escapeHtml(line)}</h2>`);
-    else if (line.startsWith('Good morning.')) body.push(`<p class="lead">${escapeHtml(line)}</p>`);
+    else if (isReportOpening(line)) body.push(`<p class="lead">${escapeHtml(line)}</p>`);
     else if (line.startsWith('  ')) body.push(`<p class="repo">${escapeHtml(line.trim())}</p>`);
     else body.push(`<p>${escapeHtml(line.replace(/^#+\s*/, ''))}</p>`);
   }
@@ -560,7 +606,11 @@ export async function report(options = {}) {
   const night = options.night ?? (await inferNight(date, ledger));
   const logEvents = options.logEvents ?? (await loadLogEvents(night, date));
   const states = options.states ?? (await loadStateFiles());
-  const repoNames = options.repoNames ?? (await readTargets());
+  // The shift's own record, when it is this night's: its repos and when it started.
+  const meta = await readJson(path.join(stateDir(), 'night.json'), null);
+  const own = meta?.night === night ? meta : null;
+  const repoNames = options.repoNames ?? (Array.isArray(own?.repos) ? own.repos : await readTargets());
+  const startedAt = options.startedAt ?? own?.startedAt ?? null;
   let learned = options.learned;
   if (!learned) {
     try {
@@ -570,7 +620,7 @@ export async function report(options = {}) {
       learned = { fixes: [], lessons: [] };
     }
   }
-  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null, demo: options.demo === true });
+  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null, demo: options.demo === true, startedAt });
 
   let text = null;
   let why = '';

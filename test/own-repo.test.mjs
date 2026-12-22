@@ -6,9 +6,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, promises as fs, readFileSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { syncFork } from '../src/agents/prep.mjs';
@@ -18,6 +17,7 @@ import { realOps, runNight } from '../src/night.mjs';
 import { createSonar } from '../src/sonar.mjs';
 import { readLedger } from '../src/state.mjs';
 import { CrewGuardError, guardCrewWrites, guardGitPush, isOwnRepo } from '../src/targets.mjs';
+import { useTempDirs } from './helpers/crew.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url));
 const fakeTirion = fileURLToPath(new URL('./fixtures/fake-tirion.mjs', import.meta.url));
@@ -26,18 +26,7 @@ const TARGET = { name: 'my-app', upstream: REPO, fork: REPO, defaultBranch: 'mai
 const BOT_BRANCH = 'dependabot/npm_and_yarn/greet-lib-2.0.0';
 const BOT_TITLE = 'Bump greet-lib from 1.0.0 to 2.0.0';
 
-let dir;
-beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'night-crew-own-'));
-  process.env.NIGHT_SHIFT_STATE_DIR = path.join(dir, 'state');
-  process.env.NIGHT_SHIFT_RUNS_DIR = path.join(dir, 'runs');
-  process.env.NIGHT_SHIFT_WORK_DIR = path.join(dir, 'work');
-  process.env.NIGHT_SHIFT_QUIET = '1';
-});
-afterEach(async () => {
-  for (const key of ['NIGHT_SHIFT_STATE_DIR', 'NIGHT_SHIFT_RUNS_DIR', 'NIGHT_SHIFT_WORK_DIR', 'NIGHT_SHIFT_QUIET']) delete process.env[key];
-  await fs.rm(dir, { recursive: true, force: true });
-});
+const tmp = useTempDirs('night-crew-own-', { work: true });
 
 const sh = (args, cwd) =>
   execFileSync('git', args, {
@@ -48,6 +37,7 @@ const sh = (args, cwd) =>
 
 /** The "GitHub" repo as a local bare repo: main, the bot's branch, and refs/pull/1/head. */
 function makeRepo() {
+  const { dir } = tmp;
   const bare = path.join(dir, 'my-app.git');
   const seed = path.join(dir, 'seed');
   sh(['init', '--quiet', '--bare', bare], dir);

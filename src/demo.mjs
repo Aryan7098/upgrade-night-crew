@@ -394,6 +394,7 @@ export async function runDemo(options = {}) {
     ...(options.shouldStop ? { shouldStop: options.shouldStop } : {}),
     ...(options.endTime ? { endTime: options.endTime } : {}),
     ...(options.control ? { control: options.control } : {}),
+    ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
     reporter: async (args) => report({ ...args, repoNames: [DEMO_TARGET.name], demo: true }),
   });
 }
