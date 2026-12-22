@@ -149,7 +149,7 @@ const FIXER_HANDOFF = /^([\w.-]+#\S+) attempt \d+: handing (the upgrade|the base
  * optional repoNames for ordering. Returns a plain object, also used to check
  * any model prose.
  */
-export function computeFacts({ night, date, ledger = [], logEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null } = {}) {
+export function computeFacts({ night, date, ledger = [], logEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null, stopped = null } = {}) {
   const entries = entriesForNight(ledger, night, date);
   const latest = new Map();
   for (const entry of entries) latest.set(entry.id, entry);
@@ -321,6 +321,8 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     stops,
     resumes,
     timeline: timelineItems.sort((a, b) => a.ms - b.ms).map((item) => item.line),
+    // The night stopped early (config error, unexpected error): when and why.
+    stopped: stopped ? { time: hhmm(stopped.at), reason: oneLine(stopped.reason, 300) } : null,
     tirionCostUsd: Math.round(cost * 100) / 100,
     tirionCostKnown: costKnown,
     tirionCostText: costKnown ? `$${(Math.round(cost * 100) / 100).toFixed(2)}` : 'unknown',
@@ -344,6 +346,7 @@ export function renderTemplate(facts) {
   lines.push(
     `Good morning. Night shift ${shift.startTime || '?'} → ${shift.endTime || '?'} (${shift.text}), ${facts.repoCount} repos, ${facts.redPrsTotal} red Dependabot PR${facts.redPrsTotal === 1 ? '' : 's'}.`,
   );
+  if (facts.stopped) lines.push(`The night stopped early at ${facts.stopped.time || '?'}: ${facts.stopped.reason}`);
   lines.push('');
   for (const repo of facts.repos) {
     const bits = [];
@@ -524,7 +527,7 @@ export async function report(options = {}) {
       learned = { fixes: [], lessons: [] };
     }
   }
-  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null });
+  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null });
 
   let text = null;
   let why = '';

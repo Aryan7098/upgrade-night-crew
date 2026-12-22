@@ -3,7 +3,9 @@
 // gate(job, ci):
 //   1. diff policy on what the Fixer changed: the branch head against the
 //      commit Prep made (the merge of the upstream PR head), so the bot's own
-//      bump is not judged
+//      bump is not judged; package-lock.json changes pass only from the
+//      Fixer's npm commits (Night-Shift-Lockfile: npm, lockfile only), and
+//      their lines don't count toward MAX_DIFF_LINES
 //   2. CI on the branch head must be "success"
 //   3. SonarQube Cloud quality gate for the fork PR, polled every 2 min for 30 min
 //   4. pass: mark the PR ready, label night-shift:ready, comment a summary
@@ -26,7 +28,7 @@ import { noCrossRefs } from '../refs.mjs';
 import { createSonar, formatCondition, formatIssue, toIssue } from '../sonar.mjs';
 import { readJson, writeJsonAtomic } from '../state.mjs';
 import { waitForCi } from './ciwatch.mjs';
-import { baseDependency, compareRef, fixCommits, loadJob, syncPrBody } from './fixer.mjs';
+import { baseDependency, compareRef, fixCommits, jobTrailer, loadJob, LOCKFILE_TRAILER, NPM_LOCKFILE, syncPrBody } from './fixer.mjs';
 import { BASE_BRANCH, clone, upgradeBranch, workDir } from './prep.mjs';
 import { findTarget } from './scout.mjs';
 import { keyLine } from './triage.mjs';
@@ -182,15 +184,50 @@ function coverageReasons(file) {
 }
 
 /**
+ * Lockfiles whose every change in the commits came from the Fixer's npm run:
+ * commits with the "Night-Shift-Lockfile: npm" and this job's trailer that
+ * touch package-lock.json only. A lockfile any other commit touches is a hand
+ * edit and is left out. `commits`: [{sha, message, files}].
+ */
+export function npmLockfiles(commits, tag) {
+  const byNpm = new Set();
+  const byHand = new Set();
+  for (const { message = '', files = [] } of commits) {
+    const locks = files.filter((file) => LOCKFILE.test(file));
+    if (locks.length === 0) continue;
+    const lines = String(message).split('\n').map((line) => line.trim());
+    const fromNpm = lines.includes(LOCKFILE_TRAILER) && lines.includes(tag) && files.every((file) => file === NPM_LOCKFILE);
+    for (const file of locks) (fromNpm ? byNpm : byHand).add(file);
+  }
+  return [...byNpm].filter((file) => !byHand.has(file));
+}
+
+/** `git log --format=%x1e%H%x1f%B%x1f --name-only` as [{sha, message, files}]. */
+export function parseCommitFiles(text) {
+  return String(text ?? '')
+    .split('\x1e')
+    .map((entry) => entry.split('\x1f'))
+    .filter(([sha]) => sha?.trim())
+    .map(([sha, message = '', files = '']) => ({
+      sha: sha.trim(),
+      message: message.replace(/\r/g, ''),
+      files: files.split('\n').map((file) => file.trim()).filter(Boolean),
+    }));
+}
+
+/**
  * Check the Fixer's diff. Returns {ok, reasons, changedLines, files}.
  * diff: `git diff -M --unified=0 <prep tip> <head>`; before/after: package.json
- * at those commits; packages: the job's bumped packages.
+ * at those commits; packages: the job's bumped packages; npmLockfiles: lockfiles
+ * only the Fixer's npm commits changed (accepted, and their lines don't count).
  */
-export function checkDiffPolicy({ diff, before = '', after = '', packages = [], maxLines = DEFAULT_MAX_DIFF_LINES }) {
+export function checkDiffPolicy({ diff, before = '', after = '', packages = [], maxLines = DEFAULT_MAX_DIFF_LINES, npmLockfiles: fromNpm = [] }) {
   const files = parseDiff(diff);
   const reasons = [...bumpReasons(packages, before, after)];
-  const added = files.flatMap((f) => f.added);
-  const removed = files.flatMap((f) => f.removed);
+  const npmMade = new Set(fromNpm);
+  const judged = files.filter((f) => !npmMade.has(f.path));
+  const added = judged.flatMap((f) => f.added);
+  const removed = judged.flatMap((f) => f.removed);
 
   for (const file of files) {
     const gone = file.status === 'D' || (file.status === 'R' && !isTestFile(file.path));
@@ -212,7 +249,7 @@ export function checkDiffPolicy({ diff, before = '', after = '', packages = [], 
     if (extra > 0) reasons.push(`adds ${extra} ${name} to silence errors instead of fixing them`);
   }
 
-  const locks = files.filter((f) => LOCKFILE.test(f.path)).map((f) => f.path);
+  const locks = judged.filter((f) => LOCKFILE.test(f.path)).map((f) => f.path);
   if (locks.length > 0) reasons.push(`edits ${locks.join(', ')} by hand: lockfile changes must come from the package manager`);
   const outside = files.map((f) => f.path).filter((p) => !LOCKFILE.test(p) && !isAllowedFile(p));
   if (outside.length > 0) reasons.push(`changes files outside src, lib, tests, spec, config and .github/workflows: ${outside.join(', ')}`);
@@ -455,7 +492,9 @@ export async function gate(job, ci, options = {}) {
   // 1. Diff policy: only what the Fixer changed on top of Prep's commit.
   const tip = await prepTip(ctx.git, dir, fromRef, head);
   const diff = (await ctx.git(['diff', '--no-color', '-M', '--unified=0', tip, head], { cwd: dir })).stdout;
+  const commits = parseCommitFiles((await ctx.git(['log', '--no-merges', '--format=%x1e%H%x1f%B%x1f', '--name-only', `${tip}..${head}`], { cwd: dir })).stdout);
   const policy = checkDiffPolicy({
+    npmLockfiles: npmLockfiles(commits, jobTrailer(job)),
     diff,
     before: await fileAt(ctx.git, dir, tip, 'package.json'),
     after: await fileAt(ctx.git, dir, head, 'package.json'),

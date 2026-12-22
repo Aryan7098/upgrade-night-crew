@@ -13,6 +13,8 @@
 //   base-fix    bumps actions/setup-node to v5 in the workflow, exit 0
 //   permission  asks to use the shell; fail-on-ask ends the run, exit 1
 //   protected   asks to edit protected content (.npmrc...); fail-on-ask refuses it, exit 1
+//   grep-refused  edits src/index.js, then grep in the npm cache is refused (barrelsby#727), exit 1
+//   lockfile    adds a dependency to package.json, hand-edits package-lock.json and src/index.js, exit 0
 //   cost-line   like fix, but no cost in result-json: only on the stderr summary line
 //   demo-fix    updates the demo fixture's src/welcome.js to greet-lib 2's sayHello
 //   exit-<n>    prints a result-json saying it could not finish, exits n
@@ -91,6 +93,17 @@ if (mode === 'fix') {
   process.stderr.write('permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.\n');
   process.stderr.write('permission: denied once: the selected --prompt-permission-mode denied this request; choose allow-and-record or auto-approve-ask to allow eligible requests; the permission was applied\n');
   process.exitCode = 1;
+} else if (mode === 'grep-refused') {
+  // The exact line of barrelsby#727 at 01:08 on 2026-12-22.
+  appendFileSync(path.join(dir, 'src', 'index.js'), '// half-done edit before the refusal\n');
+  print(result({ changed: false, summary: '', prose: 'I need to check the chai types in the npm cache.', block: 'none' }));
+  process.stderr.write('permission: grep, denied under fail-on-ask: reads outside this workspace\n');
+  process.exitCode = 1;
+} else if (mode === 'lockfile') {
+  edit('package.json', (text) => `${JSON.stringify({ ...JSON.parse(text), dependencies: { 'left-pad': '^1.3.0' } }, null, 2)}\n`);
+  edit('package-lock.json', (text) => `${JSON.stringify({ ...JSON.parse(text), handEdited: true }, null, 2)}\n`);
+  appendFileSync(path.join(dir, 'src', 'index.js'), "const leftPad = require('left-pad');\n");
+  print(result({ changed: true, summary: 'Use left-pad for the padding.' }));
 } else if (mode === 'cost-line') {
   edit('src/index.js', (text) => `${text}// cost-line edit\n`);
   print(result({ changed: true, summary: 'Small fix.', usage: { session: { turns: 3 } } }));

@@ -6,6 +6,7 @@
 //                    │               └─ code-break → fix → recheck_ci ─ green ─→ gate
 //                                                     ↑        │ red             │ rejected
 //                                                     └────────┴─ while attempts < MAX_ATTEMPTS ┘
+//   (a refused or npm-failed Fixer attempt is tried again inside fix while attempts and budget remain)
 //   needs-human, no-ci, timeout, base-broken, gave-up, budget, config-error, waiting, passed → out
 //
 // A loop pass re-runs its body nodes with their original upstream input, so
@@ -51,6 +52,13 @@ async function patchState(job, fields) {
 
 /** Thrown for a Tirion "retry-later" so the step's retry with backoff takes over. */
 export class RetryLaterError extends Error {}
+
+/** Fixer outcomes that push nothing but count as an attempt: tried again inside the fix step. */
+export const RETRY_IN_STEP = new Set(['refused', 'npm-failed']);
+const IN_STEP_ENDING = {
+  refused: 'Tirion was refused a permission',
+  'npm-failed': 'npm could not update package-lock.json',
+};
 
 /**
  * The step logic, separate from Omega so it can be read (and tested) on its own.
@@ -151,20 +159,47 @@ export function createSteps(deps) {
       return fixOrEnd(job, state, state.keyLine ?? 'flaky CI that could not be re-run');
     },
 
+    // One Fixer attempt; a refused or npm-failed one is tried again right here
+    // while attempts and budget remain, then the job gives up.
     async fix({ job }) {
-      if (deps.budget && !deps.budget.allowed()) return end(job, 'budget', 'MAX_FIXES reached for tonight');
-      let r;
-      try {
-        r = await ops.fix(job);
-      } catch (err) {
-        if (err instanceof FixerConfigError) return end(job, 'config-error', err.reason);
-        throw err;
+      let tries = 0;
+      let last = null;
+      for (;;) {
+        if (deps.budget && !deps.budget.allowed()) {
+          if (!last) return end(job, 'budget', 'MAX_FIXES reached for tonight');
+          return end(job, 'gave-up', `${last}; MAX_FIXES reached for tonight`);
+        }
+        let r;
+        try {
+          r = await ops.fix(job);
+        } catch (err) {
+          if (err instanceof FixerConfigError) return end(job, 'config-error', err.reason);
+          throw err;
+        }
+        if (r.status === 'retry-later') {
+          // Tirion never ran: no MAX_FIXES budget used. night.mjs defers the job
+          // (no ledger entry) when the step's retries run out.
+          await patchState(job, { tirionUnavailable: { at: new Date().toISOString(), reason: r.reason ?? '' } });
+          throw new RetryLaterError(`Tirion unavailable: ${r.reason}`);
+        }
+        await deps.budget?.use?.();
+        const state = await readJson(jobStatePath(job), {});
+        if (state.tirionUnavailable) {
+          const { tirionUnavailable: _gone, ...rest } = state;
+          await writeJsonAtomic(jobStatePath(job), rest);
+        }
+        tries += 1;
+        if (RETRY_IN_STEP.has(r.status)) {
+          const done = Math.max(state.fixAttempts ?? 0, tries);
+          last = `${IN_STEP_ENDING[r.status]} on attempt ${done} of ${maxAttempts}: ${r.reason ?? ''}`.trim();
+          if (done >= maxAttempts) return end(job, 'gave-up', last);
+          logger('fixer', `${label(job)}: attempt ${done} ${r.status}, trying again (${done} of ${maxAttempts} attempts used)`);
+          continue;
+        }
+        if (r.status !== 'pushed') return end(job, r.status ?? 'gave-up', r.reason ?? '');
+        await patchState(job, { headSha: r.sha });
+        return { job, route: 'wait' };
       }
-      await deps.budget?.use?.();
-      if (r.status === 'retry-later') throw new RetryLaterError(`Tirion: ${r.reason}`);
-      if (r.status !== 'pushed') return end(job, r.status ?? 'gave-up', r.reason ?? '');
-      await patchState(job, { headSha: r.sha });
-      return { job, route: 'wait' };
     },
 
     async recheck_ci({ job }) {

@@ -7,7 +7,7 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { baseDependency, baseFixBody, dependsOnBaseLine, withoutNeedsHuman } from '../src/agents/fixer.mjs';
-import { beforeKeyLines, checkDiffPolicy, costLine, gate, parseDiff, READY_LABEL } from '../src/agents/gatekeeper.mjs';
+import { beforeKeyLines, checkDiffPolicy, costLine, gate, npmLockfiles, parseCommitFiles, parseDiff, READY_LABEL } from '../src/agents/gatekeeper.mjs';
 import { createGitHub } from '../src/github.mjs';
 import { createSonar } from '../src/sonar.mjs';
 import { writeJsonAtomic } from '../src/state.mjs';
@@ -128,12 +128,13 @@ const TIP = 'e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0';
 const GOOD_DIFF = fileDiff('src/index.ts', { removed: ["const chai = require('chai');"], added: ["const chai = await import('chai');"] });
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
 
-function stubGit({ diff = GOOD_DIFF, breaking = false } = {}) {
+function stubGit({ diff = GOOD_DIFF, breaking = false, commits = '' } = {}) {
   const calls = [];
   async function git(args) {
     calls.push(args.join(' '));
     const [cmd] = args;
     if (cmd === 'rev-parse') return ok(`${HEAD}\n`);
+    if (cmd === 'log' && args.includes('--name-only')) return ok(commits);
     if (cmd === 'log' && args.includes('--first-parent')) {
       return ok(`${HEAD}\tfix: make chai 6.3.0 work (night-shift attempt 1)\n${TIP}\tMerge commit 'FETCH_HEAD' into night-shift/pr-994\n`);
     }
@@ -174,7 +175,7 @@ after(() => rmSync(stateDir, { recursive: true, force: true }));
 let stateFiles = 0;
 const greenCi = { conclusion: 'success', failedJobs: [], logExcerpt: '', runIds: [555], headSha: HEAD };
 
-function setup(sonarRoutes, { comments = [], diff, breaking } = {}) {
+function setup(sonarRoutes, { comments = [], diff, breaking, commits } = {}) {
   const stub = stubFetch({
     [`${FORK}/pulls?state=open&head=${encodeURIComponent('Aryan7098:night-shift/pr-994')}`]: { body: prList },
     [`${FORK}/pulls/13`]: { body: {} },
@@ -184,7 +185,7 @@ function setup(sonarRoutes, { comments = [], diff, breaking } = {}) {
     [`${FORK}/issues/13/comments`]: { status: 201, body: { id: 1 } },
     ...sonarRoutes,
   });
-  const fakeGit = stubGit({ diff, breaking });
+  const fakeGit = stubGit({ diff, breaking, commits });
   let t = 0;
   const waits = [];
   const logs = [];
@@ -386,6 +387,55 @@ describe('gate', () => {
     assert.deepEqual(result.reasons, ['adds 1 .skip/.only/xit/xdescribe call', 'leaves 1 fewer it(/test( call than before']);
     assert.ok(!s.calls.some((c) => c.key.startsWith('/api/')));
     assert.match(s.comments()[0], /the change breaks the diff policy[\s\S]*- adds 1 \.skip/);
+  });
+
+  // `git log --format=%x1e%H%x1f%B%x1f --name-only` for the Fixer's commits.
+  const commitLog = (...commits) => commits.map(({ sha, message, files }) => `\x1e${sha}\x1f${message}\n\x1f\n\n${files.join('\n')}\n`).join('');
+  const FIX_COMMIT = { sha: 'a'.repeat(40), message: 'fix: make chai 6.3.0 work (night-shift attempt 1)\n\nUse left-pad.\n\nNight-Shift-Job: passport-saml#994', files: ['package.json', 'src/index.ts'] };
+  const NPM_COMMIT = {
+    sha: HEAD,
+    message: 'chore: update package-lock.json (night-shift attempt 1)\n\nRegenerated with npm.\n\nNight-Shift-Job: passport-saml#994\nNight-Shift-Lockfile: npm',
+    files: ['package-lock.json'],
+  };
+  // A big lockfile diff: 600 lines, more than MAX_DIFF_LINES on its own.
+  const LOCK_DIFF = diffOf(GOOD_DIFF, fileDiff('package-lock.json', { added: Array.from({ length: 600 }, (_, i) => `"x${i}": 1,`) }));
+
+  it('accepts a lockfile change from the npm commit, and its lines do not count toward the max diff size', async () => {
+    const s = setup({ [QG]: gateStatus('OK') }, { diff: LOCK_DIFF, commits: commitLog(NPM_COMMIT, FIX_COMMIT) });
+    const result = await gate(job, greenCi, s.options);
+    assert.equal(result.status, 'passed', result.reasons.join('; '));
+    assert.ok(s.gitCalls.some((c) => c.startsWith('log --no-merges') && c.endsWith(`${TIP}..${HEAD}`)), s.gitCalls.join('\n'));
+  });
+
+  it('rejects a hand-edited lockfile: no trailer, or the npm trailer on a commit that touches more than the lockfile', async () => {
+    const hand = { ...FIX_COMMIT, files: ['package.json', 'package-lock.json', 'src/index.ts'] };
+    const s = setup({ [QG]: gateStatus('OK') }, { diff: LOCK_DIFF, commits: commitLog(hand) });
+    const result = await gate(job, greenCi, s.options);
+    assert.equal(result.status, 'policy-rejected');
+    assert.deepEqual(result.reasons, ['edits package-lock.json by hand: lockfile changes must come from the package manager', 'changes 602 lines (max 400): a migration a human should own']);
+    assert.ok(!s.calls.some((c) => c.key.startsWith('/api/')));
+
+    const mixed = { ...NPM_COMMIT, files: ['package-lock.json', 'src/index.ts'] };
+    const t = setup({ [QG]: gateStatus('OK') }, { diff: LOCK_DIFF, commits: commitLog(mixed) });
+    const again = await gate(job, greenCi, t.options);
+    assert.equal(again.status, 'policy-rejected');
+    assert.match(again.reasons[0], /^edits package-lock\.json by hand/);
+  });
+
+  it('npmLockfiles: only npm commits of this job that touch only the lockfile, never one a hand edit also touched', () => {
+    const tag = 'Night-Shift-Job: passport-saml#994';
+    const parsed = parseCommitFiles(commitLog(NPM_COMMIT, FIX_COMMIT));
+    assert.deepEqual(parsed.map((c) => [c.sha, c.files]), [
+      [HEAD, ['package-lock.json']],
+      ['a'.repeat(40), ['package.json', 'src/index.ts']],
+    ]);
+    assert.deepEqual(npmLockfiles(parsed, tag), ['package-lock.json']);
+    assert.deepEqual(npmLockfiles(parsed, 'Night-Shift-Job: barrelsby#727'), [], "another job's trailer does not count");
+    const noTrailer = { ...NPM_COMMIT, message: NPM_COMMIT.message.replace('Night-Shift-Lockfile: npm', '') };
+    assert.deepEqual(npmLockfiles([noTrailer], tag), []);
+    const handAfter = { sha: 'b'.repeat(40), message: 'fix: tweak (night-shift attempt 2)\n\nNight-Shift-Job: passport-saml#994', files: ['package-lock.json'] };
+    assert.deepEqual(npmLockfiles([handAfter, ...parsed], tag), [], 'a later hand edit of the same lockfile');
+    assert.deepEqual(checkDiffPolicy({ diff: LOCK_DIFF, npmLockfiles: ['package-lock.json'] }).changedLines, 2);
   });
 
   it('red CI is ci-failed with its key line', async () => {

@@ -8,16 +8,20 @@
 //      LocalSandbox with inheritEnv:false, so no token reaches Tirion
 //   3. read result-json and the reply's last ```json block (the git diff decides
 //      what changed): exit 75/130/143 -> retry-later, exit 1 or no change -> gave-up,
-//      a CLI usage error, a missing tirion binary or a refused permission ->
-//      config-error (not an attempt); a refused edit of protected content
-//      (.npmrc, lockfiles...) is only this job's problem -> gave-up
-//   4. commit "fix: make <package> <to> work (night-shift attempt <n>)", push
+//      any refused permission (shell, network, outside the workspace, protected
+//      content, "needs a person") -> refused (an attempt; its edits are dropped),
+//      a CLI usage error or a missing tirion binary -> config-error (not an attempt)
+//   4. lockfiles Tirion edited are restored; when package.json's dependencies
+//      changed, npm regenerates package-lock.json (--package-lock-only, no scripts)
+//   5. commit "fix: make <package> <to> work (night-shift attempt <n>)", then the
+//      lockfile as its own commit (Night-Shift-Lockfile: npm), push both
 // A fix that drops a Node version (CI matrix or package.json engines) is not a
 // plain fix: it gets needsHuman in state and a line on top of the draft PR.
 //
 //   node src/agents/fixer.mjs <name> <upstreamPr|base>
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -85,52 +89,26 @@ function refusedPermissionLines(text) {
   }
   return lines;
 }
-// A refused edit of protected content (.npmrc, lockfiles, keys...) is about one job's fix, not the setup.
-const PROTECTED_REFUSAL = /protected content/i;
 // Follow-up lines that name no tool: "permission: denied once: ...", "error: non-interactive prompt requested permission".
 const GENERIC_REFUSAL = /^permission:\s*denied\b|non-interactive prompt requested permission/i;
 
 /**
- * The refused permission that is a setup problem (shell, network, outside the
- * workspace...), or null. Refusals of protected content are not one; the
- * generic follow-up lines only count when no specific refusal is there.
+ * The refused permission to report, or null: the first refusal that names a
+ * tool (shell, grep outside the workspace, protected content...), else the
+ * first generic follow-up line.
  */
 function refusedPermissionLine(texts) {
   const refused = texts.flatMap(refusedPermissionLines);
-  const specific = refused.filter((line) => !GENERIC_REFUSAL.test(line));
-  const setup = specific.find((line) => !PROTECTED_REFUSAL.test(line));
-  if (setup) return setup;
-  return specific.length === 0 ? (refused[0] ?? null) : null;
-}
-
-// "apply_patch .npmrc, package.json: ...", "Edit .npmrc", or quoted paths on a protected-content line.
-const PROTECTED_TARGETS = /\b(?:apply_patch|write_file|Edit)\s+(?:on\s+)?([^:;]+?)\s*:/g;
-const QUOTED = /["'`“]([^"'`”]+)["'`”]/g;
-const PATH_LIKE = /^[\w.@*~/\\-]+$/;
-
-/** "Tirion wanted to edit protected files (...); refused, a person must decide", or null. */
-function protectedRefusal(texts) {
-  const refused = texts.flatMap(refusedPermissionLines).filter((line) => PROTECTED_REFUSAL.test(line));
-  if (refused.length === 0) return null;
-  const paths = [];
-  const lines = texts.flatMap((text) => String(text ?? '').split(/\r?\n/)).filter((line) => /protected/i.test(line));
-  for (const line of lines) {
-    for (const match of [...line.matchAll(PROTECTED_TARGETS), ...line.matchAll(QUOTED)]) {
-      for (const part of match[1].split(',')) {
-        const file = part.trim();
-        if (file && PATH_LIKE.test(file) && /[./\\]/.test(file) && !paths.includes(file)) paths.push(file);
-      }
-    }
-  }
-  return `Tirion wanted to edit protected files${paths.length > 0 ? ` (${paths.join(', ')})` : ''}; refused, a person must decide`;
+  return refused.find((line) => !GENERIC_REFUSAL.test(line)) ?? refused[0] ?? null;
 }
 
 /**
  * The only tools Tirion may use in the Fixer (repeated --allow-tool): read,
  * search, edit and code-graph tools. No shell, no network, no delegation; the
  * Fixer does all git. --access workspace allows edits inside the -C worktree;
- * anything else asks, and fail-on-ask turns that into a loud config-error.
- * Every "permission:" line Tirion prints is copied into the night log.
+ * anything else asks, and fail-on-ask ends the run: status 'refused', a counted
+ * attempt whose edits are dropped. Every "permission:" line Tirion prints is
+ * copied into the night log.
  */
 export const TIRION_ALLOWED_TOOLS = Object.freeze([
   'list_dir',
@@ -171,6 +149,18 @@ export function permissionLines(stderr, stdout) {
 const COST_LINE = /^tirion:.*?\$(\d+(?:\.\d+)?),\s*session/m;
 export const NO_PROTECTED_RULE = 'Never edit .npmrc, .yarnrc*, CI secrets or other files that make npm run code or grant access; if the fix needs that, stop and say so.';
 export const NO_SHELL_RULE = 'You have no shell. Do not try to run git, npm or tests; only read and edit files. CI will test your change.';
+export const STAY_INSIDE_RULE =
+  'Only read and search inside this folder. Never look in the npm cache, home folder or any other path outside it: that ends your run.';
+export const NO_LOCKFILE_RULE = 'Never edit package-lock.json or any lockfile. Change package.json only; npm regenerates the lockfile after you finish.';
+// Lockfiles a package manager writes; Tirion's edits to them are undone.
+const LOCKFILE_NAMES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml']);
+const isLockfile = (file) => LOCKFILE_NAMES.has(path.posix.basename(String(file).replaceAll('\\', '/')));
+export const NPM_LOCKFILE = 'package-lock.json';
+export const LOCKFILE_TRAILER = 'Night-Shift-Lockfile: npm';
+export const NPM_LOCK_ARGS = Object.freeze(['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);
+const NPM_TIMEOUT_MS = 5 * 60_000;
+// package.json sections whose change makes npm rewrite the lockfile.
+const LOCK_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies', 'overrides'];
 const NOT_FOUND = /\bENOENT\b|command not found|is not recognized as an internal or external command|cannot find the file/i;
 
 const short = (sha) => String(sha).slice(0, 7);
@@ -225,14 +215,19 @@ function sonarText(issues) {
   return String(issues);
 }
 
-// Earlier attempts that gave up, with why, so the next one avoids the same dead end.
-function gaveUpSection(earlierAttempts, attempt) {
+// Earlier attempts that ended without a push, with why, so the next one avoids the same dead end.
+const EARLIER_ENDINGS = {
+  'gave-up': 'gave up',
+  refused: 'was refused a permission',
+  'npm-failed': 'npm could not update package-lock.json',
+};
+function earlierAttemptsSection(earlierAttempts, attempt) {
   if (attempt < 2 || !Array.isArray(earlierAttempts)) return [];
   const list = earlierAttempts
-    .filter((a) => a && a.status === 'gave-up' && (a.reason || a.summary))
-    .map((a) => `- attempt ${a.attempt}: ${String(a.reason || a.summary).trim()}`);
+    .filter((a) => a && EARLIER_ENDINGS[a.status] && (a.reason || a.summary))
+    .map((a) => `- attempt ${a.attempt} ${EARLIER_ENDINGS[a.status]}: ${String(a.reason || a.summary).trim()}`);
   if (list.length === 0) return [];
-  return ['Earlier attempts gave up (do not repeat what they tried):', ...list, ''];
+  return ['Earlier attempts (do not repeat what they tried):', ...list, ''];
 }
 
 function previousAttemptSection(ci, attempt) {
@@ -262,9 +257,11 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
       "Prefer updating .github/workflows (current actions/checkout and actions/setup-node major versions, Node versions that the package's engines field and its dependencies support). Don't change source code unless the log requires it.",
       '',
       ...lessonsSection(lessons),
-      ...gaveUpSection(earlierAttempts, attempt),
+      ...earlierAttemptsSection(earlierAttempts, attempt),
       ...previousAttemptSection(ci, attempt),
       NO_SHELL_RULE,
+      STAY_INSIDE_RULE,
+      NO_LOCKFILE_RULE,
       '',
       REPLY_INSTRUCTION,
     ].join('\n');
@@ -280,7 +277,7 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
     trimBytes(job.body, BODY_MAX_BYTES).trim() || '(none)',
     '',
     ...lessonsSection(lessons),
-    ...gaveUpSection(earlierAttempts, attempt),
+    ...earlierAttemptsSection(earlierAttempts, attempt),
     ...previousAttemptSection(ci, attempt),
     'Rules:',
     '- Keep the new version: never revert or pin back the bump.',
@@ -289,7 +286,9 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
     '- Keep every Node version the package supports (the CI matrix and package.json "engines"). Drop one only if the log shows that is the only way, and say so in your summary.',
     '- Change as little as possible.',
     `- ${NO_PROTECTED_RULE}`,
+    `- ${NO_LOCKFILE_RULE}`,
     `- ${NO_SHELL_RULE}`,
+    `- ${STAY_INSIDE_RULE}`,
     '',
     REPLY_INSTRUCTION,
   ].join('\n');
@@ -428,7 +427,8 @@ export async function fixCommits(git, dir, baseRev, headRev) {
   return stdout
     .split('\x1e')
     .map((entry) => entry.replace(/^\s+/, '').split('\x1f'))
-    .filter(([sha, subject]) => sha && subject?.includes('(night-shift attempt '))
+    // The lockfile commit is npm's, not a fix.
+    .filter(([sha, subject, body = '']) => sha && subject?.includes('(night-shift attempt ') && !body.includes(LOCKFILE_TRAILER))
     .map(([sha, subject, body = '']) => ({ sha, summary: shortSummary(withoutTrailer(body) || subject) }));
 }
 
@@ -461,26 +461,185 @@ export function shortSummary(text, max = SUMMARY_MAX_CHARS) {
   return `${trimSummaryTail(at > 0 ? cut.slice(0, at) : cut.slice(0, max - 1))}…`;
 }
 
-async function changedFiles(git, dir, sha) {
-  const { stdout } = await git(['diff', '--name-only', `${sha}^`, sha], { cwd: dir });
+async function changedFiles(git, dir, fromSha, sha) {
+  const { stdout } = await git(['diff', '--name-only', `${fromSha}^`, sha], { cwd: dir });
   return stdout.split('\n').map((f) => f.trim()).filter(Boolean);
 }
 
 /**
- * This job's commit for this attempt, or null: only commits in startRef..HEAD
- * (startRef = what Prep built the branch from, so inherited base commits are
- * out) whose subject has the attempt marker and whose trailer names this job.
+ * This job's commits for this attempt, or null: {fix, lockfile} where lockfile
+ * is npm's commit on top of the fix (null when there is none, e.g. a kill
+ * between the two). Only commits in startRef..HEAD (startRef = what Prep built
+ * the branch from, so inherited base commits are out) whose subject has the
+ * attempt marker and whose trailer names this job.
  */
 async function attemptCommit(git, wt, { attempt, tag, startRef }) {
   const { stdout } = await git(['log', '--format=%H%x1f%B%x1e', `${startRef}..HEAD`], { cwd: wt });
   const marker = attemptMarker(attempt);
+  let lockfile = null;
   for (const entry of stdout.split('\x1e')) {
     const [sha, message = ''] = entry.replace(/^\s+/, '').split('\x1f');
     if (!sha?.trim()) continue;
     const lines = message.split('\n').map((l) => l.trim());
-    if (lines[0].includes(marker) && lines.includes(tag)) return sha.trim();
+    if (!lines[0].includes(marker) || !lines.includes(tag)) continue;
+    if (lines.includes(LOCKFILE_TRAILER)) lockfile ??= sha.trim();
+    else return { fix: sha.trim(), lockfile };
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Lockfiles: never Tirion's, regenerated by npm when package.json's dependencies change
+
+const porcelainPath = (line) => {
+  const rest = line.slice(3);
+  const arrow = rest.indexOf(' -> ');
+  return (arrow === -1 ? rest : rest.slice(arrow + 4)).replace(/^"|"$/g, '');
+};
+
+/** Undo every lockfile change in the worktree (tracked: back to HEAD; new: deleted). Returns the paths. */
+async function restoreLockfiles({ git }, wt) {
+  const { stdout } = await git(['status', '--porcelain', '--untracked-files=all'], { cwd: wt });
+  const restored = [];
+  for (const line of stdout.split('\n').filter((l) => l.trim())) {
+    const file = porcelainPath(line.replace(/\r$/, ''));
+    if (!isLockfile(file)) continue;
+    const tracked = (await git(['cat-file', '-e', `HEAD:${file}`], { cwd: wt, allowFail: true })).code === 0;
+    if (tracked) await git(['checkout', '--quiet', 'HEAD', '--', file], { cwd: wt });
+    else rmSync(path.join(wt, file), { force: true });
+    restored.push(file);
+  }
+  return restored;
+}
+
+function lockSections(text) {
+  let pkg;
+  try {
+    pkg = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return JSON.stringify(LOCK_SECTIONS.map((key) => pkg?.[key] ?? null));
+}
+
+/** Did package.json's dependencies change between `fromRev` and the worktree? */
+async function dependenciesChanged({ git }, wt, fromRev) {
+  const file = path.join(wt, 'package.json');
+  if (!existsSync(file)) return false;
+  const before = await fileAt(git, wt, fromRev, 'package.json');
+  return lockSections(before) !== lockSections(readFileSync(file, 'utf8'));
+}
+
+/** How to start npm: options.npm, NPM_BIN, npm-cli.js next to node, else `npm`. */
+function npmCommand(npm) {
+  if (npm?.command) return { command: npm.command, args: npm.args ?? [] };
+  const bin = process.env.NPM_BIN;
+  if (bin) return /\.[cm]?js$/.test(bin) ? { command: process.execPath, args: [bin] } : { command: bin, args: [] };
+  const nodeDir = path.dirname(process.execPath);
+  const candidates = [
+    process.env.npm_execpath,
+    path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  const cli = candidates.find((file) => file && /npm-cli\.js$/.test(file) && existsSync(file));
+  return cli ? { command: process.execPath, args: [cli] } : { command: 'npm', args: [] };
+}
+
+/**
+ * npm's environment: the Fixer's, without GITHUB_TOKEN, SONAR_TOKEN or any
+ * inherited npm_config_* setting, and with an empty user config.
+ */
+export function npmEnv(userconfig, base = process.env) {
+  const env = {};
+  for (const [key, value] of Object.entries(base)) {
+    if (/^(?:GITHUB_TOKEN|SONAR_TOKEN|GH_TOKEN)$/i.test(key) || /^npm_config_/i.test(key)) continue;
+    env[key] = value;
+  }
+  env.NPM_CONFIG_USERCONFIG = userconfig;
+  return env;
+}
+
+/** `npm install --package-lock-only --ignore-scripts ...` in `cwd`: {code, stdout, stderr, timedOut, error}. */
+export function runNpm({ cwd, npm, userconfig, timeoutMs = NPM_TIMEOUT_MS }) {
+  const { command, args } = npmCommand(npm);
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let child;
+    try {
+      child = spawn(command, [...args, ...NPM_LOCK_ARGS], { cwd, env: npmEnv(userconfig), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (err) {
+      resolve({ code: null, stdout, stderr, timedOut, error: err.message });
+      return;
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ code: null, stdout, stderr, timedOut, error: err.message });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr, timedOut, error: null });
+    });
+  });
+}
+
+/** npm's error lines ("npm error ..."), else its output, for the reason and the next prompt. */
+export function npmFailure(res, timeoutMs = NPM_TIMEOUT_MS) {
+  if (res.timedOut) return `npm install --package-lock-only timed out after ${Math.round(timeoutMs / 60_000)} min`;
+  if (res.error) return `npm could not start: ${res.error}`;
+  const all = `${res.stderr ?? ''}\n${res.stdout ?? ''}`;
+  const lines = all.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^npm (?:error|ERR!)/.test(l));
+  const said = (lines.length > 0 ? lines.join('\n') : all.trim()) || `exit code ${res.code}`;
+  return `npm install --package-lock-only failed: ${trimReason(said).slice(0, 600)}`;
+}
+
+/**
+ * Regenerate package-lock.json in the worktree when package.json's
+ * dependencies changed since `fromRev` and the repo has one. Resolves
+ * {needed: false}, {needed: true} or {needed: true, failure}.
+ */
+async function regenerateLockfile(ctx, wt, { fromRev, label, npm, timeoutMs = NPM_TIMEOUT_MS }) {
+  if (!existsSync(path.join(wt, NPM_LOCKFILE)) || !(await dependenciesChanged(ctx, wt, fromRev))) return { needed: false };
+  const dir = path.join(ctx.workRoot, 'fixer');
+  mkdirSync(dir, { recursive: true });
+  const userconfig = path.join(dir, 'empty-npmrc');
+  writeFileSync(userconfig, '', 'utf8');
+  ctx.logger('fixer', `${label}: package.json dependencies changed, npm ${NPM_LOCK_ARGS.join(' ')}`);
+  const res = await runNpm({ cwd: wt, npm, userconfig, timeoutMs });
+  if (res.code === 0 && !res.timedOut && !res.error) return { needed: true };
+  return { needed: true, failure: npmFailure(res, timeoutMs) };
+}
+
+export const lockfileCommitMessage = (attempt) => `chore: update ${NPM_LOCKFILE} (night-shift attempt ${attempt})`;
+
+/** Commit npm's lockfile on top of the fix. Returns the new sha, or null when npm left it as it was. */
+async function commitLockfile({ git, logger }, wt, { attempt, tag, label }) {
+  await git(['add', '--', NPM_LOCKFILE], { cwd: wt });
+  const staged = (await git(['diff', '--cached', '--name-only'], { cwd: wt })).stdout.trim();
+  if (!staged) {
+    logger('fixer', `${label}: npm left ${NPM_LOCKFILE} as it was`);
+    return null;
+  }
+  const body = `Regenerated with npm ${NPM_LOCK_ARGS.join(' ')} after package.json changed.`;
+  await git(['commit', '--quiet', '-m', lockfileCommitMessage(attempt), '-m', body, '-m', `${tag}\n${LOCKFILE_TRAILER}`], { cwd: wt });
+  return (await git(['rev-parse', 'HEAD'], { cwd: wt })).stdout.trim();
+}
+
+/** Drop everything uncommitted in the worktree (a refused run's or a failed npm run's edits). */
+async function discardChanges({ git }, wt) {
+  await git(['reset', '--hard', '--quiet', 'HEAD'], { cwd: wt });
+  await git(['clean', '-fdq'], { cwd: wt });
 }
 
 async function commitBody(git, wt, sha) {
@@ -588,8 +747,8 @@ export function replyProse(finalText) {
 }
 
 /**
- * Why a run is a configuration problem (bad CLI usage, no tirion binary, a
- * permission Tirion was refused), or null.
+ * Why a run is a real setup problem (an "error: cli:" line, no tirion binary),
+ * or null. A refused permission is not one: that is 'refused', for this job.
  */
 function configError({ exitCode, result, finalText, stderr }) {
   if (exitCode === 0) return null;
@@ -597,16 +756,15 @@ function configError({ exitCode, result, finalText, stderr }) {
     const line = cliErrorLine(text);
     if (line) return line;
   }
-  const line = refusedPermissionLine([String(stderr ?? ''), finalText]);
-  if (line) return `Tirion asked for a permission the Fixer does not grant: ${line.slice(0, 300)}`;
   if (!result && NOT_FOUND.test(String(stderr ?? ''))) return `tirion could not start: ${trimReason(stderr).slice(0, 300)}`;
   return null;
 }
 
 /**
  * Map Tirion's exit code and result-json to an outcome:
- * {status: 'config-error'|'retry-later'|'gave-up'|'finished', reason?, costUsd, reply, prose, outcome}.
- * 'finished' still needs the git diff to say whether anything changed.
+ * {status: 'config-error'|'refused'|'retry-later'|'gave-up'|'finished', reason?, costUsd, reply, prose, outcome}.
+ * 'refused' carries the refusal line as its reason. 'finished' still needs the
+ * git diff to say whether anything changed.
  */
 export function interpretRun({ exitCode, timedOut = false, stdout, stderr }) {
   const result = parseResultJson(stdout);
@@ -619,8 +777,9 @@ export function interpretRun({ exitCode, timedOut = false, stdout, stderr }) {
   };
   const config = configError({ exitCode, result, finalText, stderr });
   if (config) return { ...base, status: 'config-error', reason: config };
-  const refusedEdit = exitCode === 0 ? null : protectedRefusal([String(stderr ?? ''), String(stdout ?? ''), finalText]);
-  if (refusedEdit) return { ...base, status: 'gave-up', reason: refusedEdit };
+  // Any refused permission, whatever the exit code: the run's edits are not to be trusted.
+  const refusal = refusedPermissionLine([String(stderr ?? ''), finalText, ...(result ? [] : [String(stdout ?? '')])]);
+  if (refusal) return { ...base, status: 'refused', reason: trimReason(refusal) };
   if (RETRY_LATER_EXITS.has(exitCode)) {
     return { ...base, status: 'retry-later', reason: `tirion exited ${exitCode} (${RETRY_LATER_EXITS.get(exitCode)})` };
   }
@@ -658,8 +817,8 @@ export async function runTirion({ worktree, task, promptFile, tirion = {}, timeo
       worktree,
       '--format',
       'result-json',
-      // Edits inside the worktree are allowed; an edit outside it asks, and
-      // fail-on-ask ends the run (config-error) instead of a silent refusal.
+      // Edits inside the worktree are allowed; anything outside it asks, and
+      // fail-on-ask ends the run ('refused', a counted attempt) instead of a silent refusal.
       '--access',
       'workspace',
       '--prompt-permission-mode',
@@ -811,11 +970,12 @@ async function cloneFor(target, ctx, options) {
 
 /**
  * One Fixer attempt. Resolves {status: 'pushed', sha, summary, filesChanged,
- * costUsd, needsHuman?}, {status: 'gave-up', reason, costUsd},
- * {status: 'retry-later', reason, costUsd} or {status: 'config-error', reason}
- * (a CLI usage error or no tirion binary: the night must stop, not move on).
+ * costUsd, needsHuman?}, {status: 'gave-up'|'refused'|'npm-failed', reason,
+ * costUsd}, {status: 'retry-later', reason, costUsd} or {status:
+ * 'config-error', reason} (a CLI usage error or no tirion binary: the night
+ * must stop, not move on). 'refused' and 'npm-failed' push nothing.
  * Options: target, gh, git, logger, workRoot, cloneDir, tirion {command, args},
- * runner, timeoutMin, originalCi, earlierAttempts.
+ * runner, timeoutMin, originalCi, earlierAttempts, npm {command, args}, npmTimeoutMs.
  */
 export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
   const ctx = context(options);
@@ -833,12 +993,26 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
   const find = () => attemptCommit(ctx.git, wt, { attempt, tag, startRef });
   const { done } = await ensureWorktree(ctx, cloneDir, wt, branch, find, label);
 
-  let sha = done;
+  const npmOptions = { label, npm: options.npm, timeoutMs: options.npmTimeoutMs };
+  const npmFailed = async (failure, cost) => {
+    await discardChanges(ctx, wt);
+    ctx.logger('fixer', `${label}: npm-failed, pushing nothing (${shortSummary(failure)}), ${money(cost)}`);
+    return { status: 'npm-failed', reason: failure, costUsd: cost };
+  };
+  let fixSha = done?.fix ?? null;
+  let sha = done?.lockfile ?? fixSha;
   let summary = '';
   let costUsd = null;
   if (done) {
-    ctx.logger('fixer', `${label}: already committed as ${short(done)}, skipping Tirion`);
-    summary = await commitBody(ctx.git, wt, done);
+    ctx.logger('fixer', `${label}: already committed as ${short(sha)}, skipping Tirion`);
+    summary = await commitBody(ctx.git, wt, fixSha);
+    if (!done.lockfile) {
+      // Killed between the fix commit and the lockfile commit (or no lockfile was due).
+      await discardChanges(ctx, wt);
+      const lock = await regenerateLockfile(ctx, wt, { ...npmOptions, fromRev: `${fixSha}^` });
+      if (lock.failure) return npmFailed(lock.failure, null);
+      if (lock.needed) sha = (await commitLockfile(ctx, wt, { attempt, tag, label })) ?? sha;
+    }
   } else {
     let allLessons = lessons;
     if (options.memory !== false) {
@@ -867,9 +1041,19 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
       ctx.logger('fixer', `${label}: CONFIG ERROR, stopping the night (not counted as an attempt): ${outcome.reason}`);
       return { status: 'config-error', reason: outcome.reason, costUsd };
     }
+    if (outcome.status === 'refused') {
+      // Nothing from a refused run is committed or pushed.
+      await discardChanges(ctx, wt);
+      ctx.logger('fixer', `${label}: refused, dropping its edits (${outcome.reason}), ${money(costUsd)}`);
+      return { status: 'refused', reason: outcome.reason, costUsd };
+    }
     if (outcome.status !== 'finished') {
-      ctx.logger('fixer', `${label}: ${outcome.status} (${outcome.reason}), ${money(costUsd)}`);
+      ctx.logger('fixer', `${label}: ${outcome.status} (${shortSummary(outcome.reason)}), ${money(costUsd)}`);
       return { status: outcome.status, reason: outcome.reason, costUsd };
+    }
+    // Lockfiles are npm's: undo whatever Tirion did to them.
+    for (const file of await restoreLockfiles(ctx, wt)) {
+      ctx.logger('fixer', `${label}: restored ${file}: Tirion edited a lockfile; npm regenerates it`);
     }
     // The git diff is the truth for "changed"; the reply only adds a summary.
     const status = await ctx.git(['status', '--porcelain'], { cwd: wt });
@@ -886,14 +1070,19 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
     }
     if (!changed) {
       const reason = trimReason(outcome.prose) || trimReason(reply.summary) || 'Tirion made no change';
-      ctx.logger('fixer', `${label}: gave-up (${reason}), ${money(costUsd)}`);
+      ctx.logger('fixer', `${label}: gave-up (${shortSummary(reason)}), ${money(costUsd)}`);
       return { status: 'gave-up', reason, costUsd };
     }
     summary = trimReason(reply.summary) || trimReason(outcome.prose) || 'Tirion fix';
     ctx.logger('fixer', `${label}: Tirion finished (${outcome.outcome ?? 'no outcome'}, confidence ${reply.confidence}), ${money(costUsd)}`);
+    // npm runs before anything is committed: if it fails, nothing is.
+    const lock = await regenerateLockfile(ctx, wt, { ...npmOptions, fromRev: 'HEAD' });
+    if (lock.failure) return npmFailed(lock.failure, costUsd);
     await ctx.git(['add', '-A'], { cwd: wt });
+    if (lock.needed) await ctx.git(['reset', '--quiet', '--', NPM_LOCKFILE], { cwd: wt });
     await ctx.git(['commit', '--quiet', '-m', commitMessage(job, attempt), '-m', summary, '-m', tag], { cwd: wt });
-    sha = (await ctx.git(['rev-parse', 'HEAD'], { cwd: wt })).stdout.trim();
+    fixSha = (await ctx.git(['rev-parse', 'HEAD'], { cwd: wt })).stdout.trim();
+    sha = (lock.needed ? await commitLockfile(ctx, wt, { attempt, tag, label }) : null) ?? fixSha;
   }
 
   await ctx.git(['push', '--quiet', 'origin', branch], { cwd: wt });
@@ -904,7 +1093,7 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
     ctx.logger('fixer', `${label}: error: ${reason}`);
     return { status: 'error', reason, sha, costUsd };
   }
-  const filesChanged = await changedFiles(ctx.git, wt, sha);
+  const filesChanged = await changedFiles(ctx.git, wt, fixSha, sha);
   ctx.logger('fixer', `${label}: pushed ${short(sha)} (${filesChanged.length} files), ${money(costUsd)}`);
   const result = { status: 'pushed', sha, summary, filesChanged, costUsd };
 
@@ -931,7 +1120,7 @@ export async function loadJob(target, what) {
   return { job, statePath: upgradeStatePath(target.name, upstreamPr) };
 }
 
-/** A setup problem (CLI usage, no tirion binary): stop, don't count an attempt. */
+/** A real setup problem (an "error: cli:" line, no tirion binary): stop, don't count an attempt. */
 export class FixerConfigError extends Error {
   constructor(reason) {
     super(`CONFIG ERROR, stopping (not counted as an attempt): ${reason}`);
@@ -954,7 +1143,7 @@ export async function runAttempt(target, what, options = {}) {
   const originalCi = state.originalCi ?? state.ci;
   const result = await fix(job, state.ci, attempt, [], { ...options, target, originalCi, earlierAttempts: state.attempts ?? [] });
   const summary = shortSummary(result.summary || result.reason);
-  const fullReason = result.status === 'gave-up' ? trimReason(result.reason) : '';
+  const fullReason = ['gave-up', 'refused', 'npm-failed'].includes(result.status) ? trimReason(result.reason) : '';
   if (result.status === 'config-error') throw new FixerConfigError(result.reason);
   const latest = await readJson(statePath, {});
   const counted = result.status === 'retry-later' ? attempt - 1 : attempt;

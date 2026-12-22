@@ -19,8 +19,13 @@ import {
   needsHumanLine,
   permissionLines,
   TIRION_ALLOWED_TOOLS,
+  LOCKFILE_TRAILER,
+  NO_LOCKFILE_RULE,
   NO_PROTECTED_RULE,
   NO_SHELL_RULE,
+  NPM_LOCK_ARGS,
+  npmEnv,
+  STAY_INSIDE_RULE,
   nodeVersionsInWorkflow,
   parseReply,
   REPLY_INSTRUCTION,
@@ -36,6 +41,9 @@ import { queuePath, readJson, writeJsonAtomic } from '../src/state.mjs';
 import { stubFetch } from './fixtures/stub-fetch.mjs';
 
 const fakeTirion = fileURLToPath(new URL('./fixtures/fake-tirion.mjs', import.meta.url));
+const fakeNpm = fileURLToPath(new URL('./fixtures/fake-npm.mjs', import.meta.url));
+// The exact refusal that stopped the night at 01:08 on barrelsby#727.
+const GREP_REFUSAL = 'permission: grep, denied under fail-on-ask: reads outside this workspace';
 // What fake-tirion's no-json mode replies.
 const NO_JSON_PROSE = `Switched chai to a dynamic import. ${'y'.repeat(400)}`;
 const BRANCH = 'night-shift/pr-994';
@@ -90,6 +98,7 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     await fs.mkdir(path.join(seed, 'src'), { recursive: true });
     await fs.mkdir(path.join(seed, '.github', 'workflows'), { recursive: true });
     await fs.writeFile(path.join(seed, 'package.json'), `${JSON.stringify({ name: 'x', engines: { node: '>= 18' } }, null, 2)}\n`);
+    await fs.writeFile(path.join(seed, 'package-lock.json'), `${JSON.stringify({ name: 'x', lockfileVersion: 3, requires: true, packages: { '': { name: 'x' } } }, null, 2)}\n`);
     await fs.writeFile(path.join(seed, 'src', 'index.js'), "const chai = require('chai');\n");
     await fs.writeFile(path.join(seed, '.github', 'workflows', 'test.yml'), WORKFLOW);
     gitSync(['init', '--quiet', '-b', 'master'], seed);
@@ -348,15 +357,112 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.equal(originLog('%H'), head, 'nothing was pushed');
   });
 
-  it('a permission ask ended by fail-on-ask is config-error naming the permission', async () => {
+  it('a permission ask ended by fail-on-ask is refused, with the refusal line as reason, not a config-error', async () => {
     const head = originLog('%H');
     const { opts } = options('permission');
     const result = await fix(job, ci, 14, [], opts);
-    assert.equal(result.status, 'config-error');
-    assert.match(result.reason, /permission: shell, denied under fail-on-ask: Using Git needs your approval/);
-    assert.ok(logs.some((line) => line.includes('CONFIG ERROR') && line.includes('permission: shell')), logs.join('\n'));
+    assert.equal(result.status, 'refused');
+    assert.equal(result.reason, 'permission: shell, denied under fail-on-ask: Using Git needs your approval');
+    assert.ok(!logs.some((line) => line.includes('CONFIG ERROR')), logs.join('\n'));
     assert.ok(logs.some((line) => line.startsWith('tirion ') && line.includes('permission: shell, denied')), 'a refused permission is logged too');
     assert.equal(originLog('%H'), head, 'nothing was pushed');
+  });
+
+  it('the barrelsby#727 grep refusal is refused: its edits are dropped, nothing is committed or pushed', async () => {
+    const head = originLog('%H');
+    const wt = path.join(workRoot, 'wt', 'passport-saml-994');
+    const { opts } = options('grep-refused');
+    const result = await fix(job, ci, 60, [], opts);
+    assert.deepEqual([result.status, result.reason], ['refused', GREP_REFUSAL]);
+    assert.equal(originLog('%H'), head, 'nothing was pushed');
+    assert.equal(gitSync(['rev-parse', 'HEAD'], wt), head, 'nothing was committed');
+    assert.equal(gitSync(['status', '--porcelain'], wt), '', 'the half-done edit is gone');
+    assert.ok(logs.some((line) => line.includes('attempt 60: refused, dropping its edits')), logs.join('\n'));
+    assert.match(readFileSync(path.join(workRoot, 'fixer', 'passport-saml-994-attempt-60.md'), 'utf8'), new RegExp(STAY_INSIDE_RULE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  });
+
+  // ---- lockfiles: never Tirion's; npm regenerates package-lock.json as its own commit
+  const npmRecord = () => path.join(tmp, 'npm-record.jsonl');
+  const npmRuns = () => (existsSync(npmRecord()) ? readFileSync(npmRecord(), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const withNpm = (opts, mode = 'ok') => ({ ...opts, npm: { command: process.execPath, args: [fakeNpm, mode, npmRecord()] } });
+
+  it('a lockfile Tirion edited is restored, npm regenerates it, and it is pushed as a second commit', async () => {
+    const { opts } = options('lockfile');
+    const before = npmRuns().length;
+    const result = await fix(job, ci, 61, [], withNpm(opts));
+    assert.equal(result.status, 'pushed', result.reason);
+    assert.ok(logs.some((l) => l.includes('restored package-lock.json: Tirion edited a lockfile')), logs.join('\n'));
+
+    const runs = npmRuns().slice(before);
+    assert.equal(runs.length, 1, 'npm ran once');
+    assert.deepEqual(runs[0].args, [...NPM_LOCK_ARGS]);
+    assert.deepEqual(runs[0].args, ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);
+    assert.equal(runs[0].hasGithubToken, false);
+    assert.equal(runs[0].hasSonarToken, false);
+    assert.equal(runs[0].userconfigText, '', 'an empty npm user config');
+    assert.ok(!path.resolve(runs[0].userconfig).startsWith(path.resolve(workRoot, 'wt')), 'the user config is not in the worktree');
+    assert.deepEqual(runs[0].npmConfigKeys.map((k) => k.toLowerCase()), ['npm_config_userconfig']);
+
+    // Two commits, pushed together: the fix (no lockfile), then npm's lockfile.
+    assert.equal(originLog('%H'), result.sha, 'the pushed sha is the last commit');
+    assert.equal(originLog('%s'), 'chore: update package-lock.json (night-shift attempt 61)');
+    const body = originLog('%B');
+    assert.match(body, /^Night-Shift-Job: passport-saml#994$/m);
+    assert.match(body, new RegExp(`^${LOCKFILE_TRAILER}$`, 'm'));
+    assert.equal(gitSync(['diff', '--name-only', `${result.sha}^`, result.sha], origin), 'package-lock.json');
+    const fixSha = gitSync(['rev-parse', `${result.sha}^`], origin);
+    assert.equal(gitSync(['log', '-1', '--format=%s', fixSha], origin), 'fix: make chai 6.3.0 work (night-shift attempt 61)');
+    assert.deepEqual(gitSync(['diff', '--name-only', `${fixSha}^`, fixSha], origin).split('\n'), ['package.json', 'src/index.js']);
+    const lock = JSON.parse(gitSync(['show', `${result.sha}:package-lock.json`], origin));
+    assert.equal(lock.generatedBy, 'fake-npm');
+    assert.equal(lock.handEdited, undefined, "Tirion's hand edit is gone");
+    assert.deepEqual(lock.packages[''].dependencies, { 'left-pad': '^1.3.0' });
+    assert.deepEqual(result.filesChanged, ['package-lock.json', 'package.json', 'src/index.js']);
+    assert.equal(result.summary, 'Use left-pad for the padding.');
+  });
+
+  it('a kill between the fix commit and the lockfile commit: the restart adds the lockfile commit without Tirion', async () => {
+    const wt = path.join(workRoot, 'wt', 'passport-saml-994');
+    const pkgFile = path.join(wt, 'package.json');
+    const pkg = JSON.parse(await fs.readFile(pkgFile, 'utf8'));
+    await fs.writeFile(pkgFile, `${JSON.stringify({ ...pkg, dependencies: { ...pkg.dependencies, 'is-odd': '^3.0.1' } }, null, 2)}\n`);
+    gitSync(['add', '-A'], wt);
+    gitSync(['commit', '--quiet', '-m', 'fix: make chai 6.3.0 work (night-shift attempt 62)', '-m', 'Add is-odd.', '-m', 'Night-Shift-Job: passport-saml#994'], wt);
+    const fixSha = gitSync(['rev-parse', 'HEAD'], wt);
+    const before = npmRuns().length;
+
+    const { opts } = options('exit-2');
+    const result = await fix(job, ci, 62, [], withNpm(opts));
+    assert.equal(result.status, 'pushed', result.reason);
+    assert.ok(!existsSync(seen(62)), 'Tirion did not run');
+    assert.equal(npmRuns().length, before + 1, 'npm ran for the missing lockfile commit');
+    assert.equal(gitSync(['rev-parse', `${result.sha}^`], origin), fixSha);
+    assert.equal(originLog('%H'), result.sha);
+    assert.equal(originLog('%s'), 'chore: update package-lock.json (night-shift attempt 62)');
+    assert.equal(result.summary, 'Add is-odd.');
+
+    // Killed after both commits (before or after the push): no npm, the same sha.
+    const again = await fix(job, ci, 62, [], withNpm(options('exit-2').opts));
+    assert.equal(again.sha, result.sha);
+    assert.equal(npmRuns().length, before + 1, 'npm did not run again');
+  });
+
+  it('npm failing pushes nothing: npm-failed with npm\'s error', async () => {
+    const head = originLog('%H');
+    const wt = path.join(workRoot, 'wt', 'passport-saml-994');
+    const { opts } = options('lockfile');
+    const result = await fix(job, ci, 63, [], withNpm(opts, 'fail'));
+    assert.equal(result.status, 'npm-failed');
+    assert.match(result.reason, /^npm install --package-lock-only failed: npm error code ETARGET\nnpm error notarget No matching version found for left-pad@\^1\.3\.0\.$/);
+    assert.equal(result.costUsd, 0.42);
+    assert.equal(originLog('%H'), head, 'nothing was pushed');
+    assert.equal(gitSync(['rev-parse', 'HEAD'], wt), head, 'nothing was committed');
+    assert.equal(gitSync(['status', '--porcelain'], wt), '');
+  });
+
+  it('npmEnv drops the tokens and inherited npm settings and points at the empty user config', () => {
+    const env = npmEnv('/tmp/empty-npmrc', { PATH: '/bin', GITHUB_TOKEN: 'g', SONAR_TOKEN: 's', npm_config_registry: 'https://evil.test', NPM_CONFIG_USERCONFIG: '/home/me/.npmrc' });
+    assert.deepEqual(env, { PATH: '/bin', NPM_CONFIG_USERCONFIG: '/tmp/empty-npmrc' });
   });
 
   it('reads the cost from the summary line when result-json has none', async () => {
@@ -384,36 +490,42 @@ describe('fix (stub tirion, real git on a local origin)', () => {
     assert.ok(['pushed', 'gave-up'].includes(result.status), result.status);
   });
 
-  it('runAttempt: a permission ask throws, is not counted and writes nothing to state', async () => {
+  it('runAttempt: a refused permission is a counted attempt, and the next prompt lists it under "Earlier attempts"', async () => {
     const statePath = upgradeStatePath('passport-saml', 994);
     // Attempt 21: earlier tests already committed lower attempt numbers on the branch.
-    const state = { ci, fixAttempts: 20 };
     await writeJsonAtomic(queuePath(), [job]);
-    await writeJsonAtomic(statePath, state);
-    const { opts } = options('permission');
-    await assert.rejects(runAttempt(target, '994', opts), (err) => err instanceof FixerConfigError && /permission: shell/.test(err.message));
-    assert.deepEqual(await readJson(statePath), state);
+    await writeJsonAtomic(statePath, { ci, fixAttempts: 20 });
+    const refused = await runAttempt(target, '994', options('grep-refused').opts);
+    assert.deepEqual([refused.status, refused.reason], ['refused', GREP_REFUSAL]);
+    const state = await readJson(statePath);
+    assert.equal(state.fixAttempts, 21, 'counted as an attempt');
+    assert.deepEqual([state.attempts.at(-1).status, state.attempts.at(-1).summary], ['refused', GREP_REFUSAL]);
+
+    await runAttempt(target, '994', options('no-change').opts);
+    const next = readFileSync(path.join(workRoot, 'fixer', 'passport-saml-994-attempt-22.md'), 'utf8');
+    assert.ok(next.includes(`Earlier attempts (do not repeat what they tried):\n- attempt 21 was refused a permission: ${GREP_REFUSAL}`), next);
+    assert.ok(next.includes(`- ${STAY_INSIDE_RULE}`));
   });
 
-  it('runAttempt: a refused protected-file edit is a counted gave-up, and the next attempt is told why', async () => {
+  it('runAttempt: a refused protected-file edit is refused too (counted), and the next attempt is told why', async () => {
     const statePath = upgradeStatePath('passport-saml', 994);
     const head = originLog('%H');
     await writeJsonAtomic(queuePath(), [job]);
     await writeJsonAtomic(statePath, { ci, fixAttempts: 70 });
     const refused = await runAttempt(target, '994', options('protected').opts);
-    const reason = 'Tirion wanted to edit protected files; refused, a person must decide';
-    assert.deepEqual([refused.status, refused.reason], ['gave-up', reason]);
-    assert.ok(logs.some((line) => line.startsWith('fixer passport-saml#994 attempt 71: gave-up (Tirion wanted to edit protected files')), logs.join('\n'));
+    const reason = 'permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.';
+    assert.deepEqual([refused.status, refused.reason], ['refused', reason]);
+    assert.ok(logs.some((line) => line.startsWith('fixer passport-saml#994 attempt 71: refused, dropping its edits (permission: apply_patch')), logs.join('\n'));
     assert.ok(!logs.some((line) => line.includes('CONFIG ERROR')), logs.join('\n'));
     assert.ok(logs.some((line) => line.startsWith('tirion ') && line.includes('protected content')), 'the refusal is logged');
     assert.equal(originLog('%H'), head, 'nothing was pushed');
     const state = await readJson(statePath);
     assert.equal(state.fixAttempts, 71, 'counted as an attempt');
-    assert.equal(state.attempts.at(-1).status, 'gave-up');
+    assert.equal(state.attempts.at(-1).status, 'refused');
 
     await runAttempt(target, '994', options('no-change').opts);
     const next = readFileSync(path.join(workRoot, 'fixer', 'passport-saml-994-attempt-72.md'), 'utf8');
-    assert.ok(next.includes(`Earlier attempts gave up (do not repeat what they tried):\n- attempt 71: ${reason}`), next);
+    assert.ok(next.includes(`Earlier attempts (do not repeat what they tried):\n- attempt 71 was refused a permission: ${reason}`), next);
     assert.ok(next.includes(`- ${NO_PROTECTED_RULE}`));
   });
 
@@ -528,48 +640,46 @@ describe('fixer pieces', () => {
     assert.equal(interpretRun({ exitCode: 1, stdout: json({ final_text: 'ENOENT in the test log' }) }).status, 'gave-up');
   });
 
-  it('permissionLines collects every permission line, and a denial under any mode is config-error', () => {
+  it('permissionLines collects every permission line, and a denial under any mode is refused', () => {
     assert.deepEqual(permissionLines('x\npermission: apply_patch, allowed and recorded: Edit a\n', '  permission: grep, allowed\n'), [
       'permission: apply_patch, allowed and recorded: Edit a',
       'permission: grep, allowed',
     ]);
     const denied = interpretRun({ exitCode: 1, stdout: '', stderr: 'permission: webfetch, denied: network is off\n' });
-    assert.equal(denied.status, 'config-error');
-    assert.match(denied.reason, /permission: webfetch, denied/);
+    assert.deepEqual([denied.status, denied.reason], ['refused', 'permission: webfetch, denied: network is off']);
     const person = interpretRun({ exitCode: 1, stdout: '', stderr: 'apply_patch ../../../.env: This permission needs a person to choose\n' });
-    assert.equal(person.status, 'config-error');
+    assert.deepEqual([person.status, person.reason], ['refused', 'apply_patch ../../../.env: This permission needs a person to choose']);
     const allowed = interpretRun({ exitCode: 1, stdout: JSON.stringify({ final_text: 'gave up' }), stderr: 'permission: apply_patch, allowed and recorded: x\n' });
     assert.equal(allowed.status, 'gave-up', 'an allowed permission is not a config error');
   });
 
-  it('a refused protected-content edit is gave-up for the job; any other refusal stays config-error', () => {
+  it('every refused permission is refused with its line as reason; only cli errors and a missing binary are config-error', () => {
+    // The exact line that stopped the night at 01:08 on barrelsby#727.
+    const grep = interpretRun({ exitCode: 1, stdout: JSON.stringify({ final_text: 'Let me look in the npm cache.' }), stderr: `${GREP_REFUSAL}\n` });
+    assert.deepEqual([grep.status, grep.reason], ['refused', GREP_REFUSAL]);
+
     const denied = 'permission: apply_patch, denied under fail-on-ask: Editing this protected content needs approval for this exact edit and its destinations.';
     const once = 'permission: denied once: the selected --prompt-permission-mode denied this request; choose allow-and-record or auto-approve-ask to allow eligible requests; the permission was applied';
     const prose = JSON.stringify({ final_text: 'The fix needs a registry setting in .npmrc.' });
     const refused = interpretRun({ exitCode: 1, stdout: prose, stderr: `${denied}\n${once}\n` });
-    assert.deepEqual([refused.status, refused.reason], ['gave-up', 'Tirion wanted to edit protected files; refused, a person must decide']);
+    assert.deepEqual([refused.status, refused.reason], ['refused', denied], 'the line that names the tool, not the generic follow-up');
 
-    const withPaths = interpretRun({
-      exitCode: 1,
-      stdout: '',
-      stderr: 'permission: apply_patch, denied under fail-on-ask: Edit .npmrc, package-lock.json, package.json: Editing this protected content needs approval for this exact edit and its destinations.\n',
-    });
-    assert.deepEqual([withPaths.status, withPaths.reason], ['gave-up', 'Tirion wanted to edit protected files (.npmrc, package-lock.json, package.json); refused, a person must decide']);
-
-    // The shell-denied fixture (fake-tirion "permission" mode) stays a config error.
     const shell = interpretRun({
       exitCode: 1,
       stdout: JSON.stringify({ final_text: 'I need to check git status first.' }),
       stderr: 'permission: shell, denied under fail-on-ask: Using Git needs your approval\nerror: non-interactive prompt requested permission\n',
     });
-    assert.equal(shell.status, 'config-error');
-    assert.match(shell.reason, /permission: shell, denied under fail-on-ask/);
-    // A protected refusal does not hide a setup refusal in the same run.
+    assert.deepEqual([shell.status, shell.reason], ['refused', 'permission: shell, denied under fail-on-ask: Using Git needs your approval']);
     const both = interpretRun({ exitCode: 1, stdout: '', stderr: `${denied}\npermission: webfetch, denied: network is off\n` });
-    assert.equal(both.status, 'config-error');
-    assert.match(both.reason, /webfetch/);
-    // Only the generic follow-up line, no tool named: still a config error, as before.
-    assert.equal(interpretRun({ exitCode: 1, stdout: '', stderr: `${once}\n` }).status, 'config-error');
+    assert.deepEqual([both.status, both.reason], ['refused', denied], 'the first refusal');
+    // Only the generic follow-up line, no tool named: refused with that line.
+    const generic = interpretRun({ exitCode: 1, stdout: '', stderr: `${once}\n` });
+    assert.deepEqual([generic.status, generic.reason], ['refused', once]);
+    // A refusal wins over exit 0 and over a retry-later exit.
+    assert.equal(interpretRun({ exitCode: 0, stdout: '', stderr: `${GREP_REFUSAL}\n` }).status, 'refused');
+    assert.equal(interpretRun({ exitCode: 75, stdout: '', stderr: `${GREP_REFUSAL}\n` }).status, 'refused');
+    // Real setup problems stay config-error, even next to a refusal.
+    assert.equal(interpretRun({ exitCode: 2, stdout: '', stderr: `error: cli: unknown flag --nope\n${GREP_REFUSAL}\n` }).status, 'config-error');
   });
 
   it('shortSummary: first sentence, else a cut at a word boundary with an ellipsis', () => {
@@ -638,6 +748,8 @@ describe('fixer pieces', () => {
     assert.match(task, /Never add @ts-ignore, @ts-expect-error, eslint-disable or any-casts/);
     assert.ok(task.includes(NO_SHELL_RULE));
     assert.ok(task.includes('- Never edit .npmrc, .yarnrc*, CI secrets or other files that make npm run code or grant access; if the fix needs that, stop and say so.'));
+    assert.ok(task.includes('- Never edit package-lock.json or any lockfile. Change package.json only; npm regenerates the lockfile after you finish.'));
+    assert.ok(task.includes('- Only read and search inside this folder. Never look in the npm cache, home folder or any other path outside it: that ends your run.'));
     assert.doesNotMatch(task, /previous attempt|Earlier attempts/);
 
     const second = buildTask({ job, ci: { logExcerpt: 'TypeError: new failure' }, attempt: 2, originalCi: ci });
@@ -650,6 +762,21 @@ describe('fixer pieces', () => {
     assert.match(base, /Prefer updating \.github\/workflows/);
     assert.ok(base.endsWith(REPLY_INSTRUCTION) && task.endsWith(REPLY_INSTRUCTION));
     assert.ok(base.includes(NO_SHELL_RULE));
+    assert.ok(base.includes(STAY_INSIDE_RULE) && base.includes(NO_LOCKFILE_RULE), 'both prompts carry the folder and lockfile rules');
+    const later = buildTask({
+      job,
+      ci,
+      attempt: 3,
+      earlierAttempts: [
+        { attempt: 1, status: 'refused', summary: GREP_REFUSAL },
+        { attempt: 2, status: 'npm-failed', summary: 'npm install --package-lock-only failed: npm error notarget' },
+        { attempt: 0, status: 'pushed', summary: 'not listed' },
+      ],
+    });
+    assert.ok(
+      later.includes(`Earlier attempts (do not repeat what they tried):\n- attempt 1 was refused a permission: ${GREP_REFUSAL}\n- attempt 2 npm could not update package-lock.json: npm install --package-lock-only failed: npm error notarget\n`),
+      later,
+    );
     assert.equal(trimBytes('abc', 10), 'abc');
   });
 });

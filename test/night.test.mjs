@@ -6,8 +6,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { FixerConfigError } from '../src/agents/fixer.mjs';
-import { baseStatePath } from '../src/agents/prep.mjs';
+import { FixerConfigError, interpretRun } from '../src/agents/fixer.mjs';
+import { baseStatePath, upgradeStatePath } from '../src/agents/prep.mjs';
 import { report } from '../src/agents/reporter.mjs';
 import { localDate, log, shiftDate } from '../src/log.mjs';
 import { nightPath, runNight, shiftEndAfter } from '../src/night.mjs';
@@ -228,19 +228,337 @@ describe('night: routes', () => {
     assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'budget');
   });
 
-  it('a Fixer config-error stops the whole night with exit code 2, nothing ledgered', async () => {
+  it('a Fixer config-error stops the whole night with exit code 2, nothing ledgered, and still writes the morning report', async () => {
     const { ops, calls } = stubOps({
       ci: () => red('TypeError: x'),
       fix: () => {
         throw new FixerConfigError('error: cli: --output-schema is not supported');
       },
     });
-    const { code, logs } = await night(ops);
+    const reports = [];
+    const reporter = async (args) => {
+      reports.push(args);
+      return report({ ...args, generate: null, repoNames: ['demo'], learned: { fixes: [], lessons: [] } });
+    };
+    const { code, logs } = await night(ops, { reporter });
     assert.equal(code, 2);
     assert.ok(!calls.includes('scout'), 'nothing after the config error');
     assert.deepEqual(await readLedger(), []);
     assert.ok(!existsSync(checkpointPath()));
     assert.ok(logs.some((l) => /^night CONFIG ERROR on demo#base@.+ stopping the night \(exit 2\): error: cli:/.test(l)), logs.join('\n'));
+
+    assert.equal(reports.length, 1, 'the Reporter ran');
+    assert.match(reports[0].stopped.reason, /^config error on demo#base@.+: error: cli: --output-schema is not supported$/);
+    assert.equal(typeof reports[0].stopped.at, 'number');
+    const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
+    assert.match(text, /^The night stopped early at \d\d:\d\d: config error on demo#base@.+: error: cli: --output-schema is not supported$/m);
+    assert.match(logs.at(-1), /^night shift stopped at \d\d:\d\d: config error on demo#base@/);
+  });
+
+  it('a Reporter failure is logged and does not change the exit code', async () => {
+    const { ops } = stubOps({
+      ci: () => red('TypeError: x'),
+      fix: () => {
+        throw new FixerConfigError('error: cli: --output-schema is not supported');
+      },
+    });
+    const reporter = async () => {
+      throw new Error('disk full');
+    };
+    const { code, logs } = await night(ops, { reporter });
+    assert.equal(code, 2);
+    assert.ok(logs.includes('night morning report failed: disk full'), logs.join('\n'));
+
+    const fine = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    const ok = await night(fine.ops, { reporter });
+    assert.equal(ok.code, 0, 'a normal night still exits 0');
+    assert.ok(ok.logs.includes('night morning report failed: disk full'));
+  });
+
+  it('an unexpected error still writes the morning report saying when and why, then fails', async () => {
+    let t = Date.parse('2026-12-22T01:00:00');
+    const { ops } = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    const reports = [];
+    await assert.rejects(
+      night(ops, {
+        now: () => t,
+        sleep: async () => {
+          throw new Error('clock broke');
+        },
+        shiftEndAt: t + 60 * 60_000,
+        reporter: async (args) => reports.push(args),
+      }),
+      /clock broke/,
+    );
+    assert.equal(reports.length, 1);
+    assert.deepEqual(reports[0].stopped, { at: t, reason: 'unexpected error: clock broke' });
+  });
+
+  // ---- refused permissions: never stop the night
+  const GREP_REFUSAL = 'permission: grep, denied under fail-on-ask: reads outside this workspace';
+  const JOB2 = { ...JOB, id: 'demo#2@eeeeeee', upstreamPr: 2, title: 'Bump mocha', packages: [{ name: 'mocha', to: '12.0.3' }] };
+  // What runAttempt records for a counted attempt.
+  async function counted(job, result) {
+    const file = upgradeStatePath(job.repo, job.upstreamPr);
+    const state = await readJson(file, {});
+    const fixAttempts = (state.fixAttempts ?? 0) + 1;
+    await writeJsonAtomic(file, { ...state, fixAttempts, attempts: [...(state.attempts ?? []), { attempt: fixAttempts, status: result.status, summary: result.reason ?? '' }] });
+    return result;
+  }
+  // Tirion's barrelsby#727 run, through the Fixer's own reading of it.
+  const grepRefused = () => {
+    const out = interpretRun({ exitCode: 1, stdout: JSON.stringify({ final_text: 'Let me check the npm cache.' }), stderr: `${GREP_REFUSAL}\n` });
+    return { status: out.status, reason: out.reason, costUsd: out.costUsd };
+  };
+  const fixedSha = (job) => (job.upstreamPr === 2 ? '2' : '1').repeat(40);
+
+  it('the barrelsby#727 grep refusal does not stop the night: refused on every attempt is gave-up, and the next job runs', async () => {
+    const { ops, calls } = stubOps({
+      queue: [JOB, JOB2],
+      ci: (job, sha) => (job.base || sha === fixedSha(job) ? green() : red('TypeError: x')),
+      fix: (job) => counted(job, job.upstreamPr === 1 ? grepRefused() : { status: 'pushed', sha: fixedSha(job) }),
+    });
+    const { code, logs } = await night(ops, { maxAttempts: 3 });
+    assert.equal(code, 0);
+    assert.ok(!logs.some((l) => l.includes('CONFIG ERROR')), logs.join('\n'));
+    assert.deepEqual(calls.slice(calls.indexOf('prep demo#1@ccccccc')), [
+      'prep demo#1@ccccccc',
+      'wait upgrade ddd []',
+      'fix upgrade',
+      'fix upgrade',
+      'fix upgrade',
+      'prep demo#2@eeeeeee',
+      'wait upgrade ddd []',
+      'fix upgrade',
+      'wait upgrade 222 []',
+      'gate upgrade',
+    ]);
+    const ledger = await readLedger();
+    const first = ledger.find((e) => e.id === JOB.id);
+    assert.equal(first.status, 'gave-up');
+    assert.equal(first.reason, `Tirion was refused a permission on attempt 3 of 3: ${GREP_REFUSAL}`);
+    assert.equal(ledger.find((e) => e.id === JOB2.id).status, 'passed', 'the next job ran');
+    assert.ok(logs.includes('fixer demo#1: attempt 1 refused, trying again (1 of 3 attempts used)'), logs.join('\n'));
+    assert.equal((await readJson(path.join(process.env.NIGHT_SHIFT_STATE_DIR, 'night.json'))).fixesUsed, 4, 'every refused attempt used the budget');
+  });
+
+  it('refused twice, then fixed: the job ends as pushed and passes the gate', async () => {
+    let n = 0;
+    const { ops, calls } = stubOps({
+      ci: (job, sha) => (job.base || sha === fixedSha(job) ? green() : red('TypeError: x')),
+      fix: (job) => counted(job, ++n <= 2 ? grepRefused() : { status: 'pushed', sha: fixedSha(job) }),
+    });
+    const { code } = await night(ops, { maxAttempts: 3 });
+    assert.equal(code, 0);
+    assert.deepEqual(calls.slice(-6), ['wait upgrade ddd []', 'fix upgrade', 'fix upgrade', 'fix upgrade', 'wait upgrade 111 []', 'gate upgrade']);
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'passed');
+    const state = await readJson(upgradeStatePath('demo', 1));
+    assert.deepEqual(state.attempts.map((a) => a.status), ['refused', 'refused', 'pushed']);
+    assert.equal(state.headSha, fixedSha(JOB));
+  });
+
+  it('refused while the budget runs out ends as gave-up, not budget', async () => {
+    const { ops, calls } = stubOps({ ci: (job) => (job.base ? green() : red('TypeError: x')), fix: (job) => counted(job, grepRefused()) });
+    await night(ops, { maxAttempts: 3, maxFixes: 2 });
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 2);
+    const entry = (await readLedger()).find((e) => e.id === JOB.id);
+    assert.equal(entry.status, 'gave-up');
+    assert.match(entry.reason, /^Tirion was refused a permission on attempt 2 of 3: permission: grep/);
+  });
+
+  it('gave-up reasons are cut to the first sentence in night.log and the ledger; the state keeps the full text', async () => {
+    const full = `Could not find a fix that keeps chai 6. ${'It tried a dynamic import and a wrapper module. '.repeat(10)}`.trim();
+    const { ops } = stubOps({ ci: (job) => (job.base ? green() : red('TypeError: x')), fix: (job) => counted(job, { status: 'gave-up', reason: full }) });
+    const { logs } = await night(ops);
+    const entry = (await readLedger()).find((e) => e.id === JOB.id);
+    assert.equal(entry.reason, 'Could not find a fix that keeps chai 6.');
+    assert.ok(logs.includes('night demo#1@ccccccc gave-up: Could not find a fix that keeps chai 6.'), logs.join('\n'));
+    assert.equal((await readJson(upgradeStatePath('demo', 1))).outcome.reason, full);
+
+    // No sentence end within 200 characters: cut at a word boundary.
+    await fs.rm(path.join(dir, 'state'), { recursive: true, force: true });
+    const words = 'word '.repeat(80).trim();
+    const long = stubOps({ ci: (job) => (job.base ? green() : red('TypeError: x')), fix: (job) => counted(job, { status: 'gave-up', reason: words }) });
+    await night(long.ops);
+    const cut = (await readLedger()).find((e) => e.id === JOB.id).reason;
+    assert.ok(cut.length <= 200 && cut.endsWith('…'), cut);
+    assert.equal((await readJson(upgradeStatePath('demo', 1))).outcome.reason, words);
+  });
+
+  it('Tirion unavailable (exit 75) is deferred: no ledger entry, tried again at the next watch', async () => {
+    let t = Date.parse('2026-12-22T01:00:00');
+    let fixes = 0;
+    const { ops, calls } = stubOps({
+      ci: (job, sha) => (job.base || sha === fixedSha(job) ? green() : red('TypeError: x')),
+      fix: async (job) => {
+        fixes += 1;
+        if (fixes === 1) return { status: 'retry-later', reason: 'tirion exited 75 (provider unavailable)' };
+        return counted(job, { status: 'pushed', sha: fixedSha(job) });
+      },
+    });
+    const ledgerAtWatch = [];
+    const { code, logs } = await night(ops, {
+      now: () => t,
+      sleep: async (ms) => {
+        if (t + ms >= Date.parse('2026-12-22T01:30:00') && ledgerAtWatch.length === 0) ledgerAtWatch.push(await readLedger());
+        t += ms;
+      },
+      shiftEndAt: t + 45 * 60_000,
+    });
+    assert.equal(code, 0);
+    assert.ok(logs.includes('night demo#1@ccccccc deferred: Tirion unavailable (tirion exited 75 (provider unavailable)), trying again at the next watch'), logs.join('\n'));
+    assert.ok(!ledgerAtWatch[0].some((e) => e.id === JOB.id), 'not in the ledger before the next watch');
+    assert.equal(calls.filter((c) => c === 'prep demo#1@ccccccc').length, 2, 'run again at the next watch');
+    const entries = (await readLedger()).filter((e) => e.id === JOB.id);
+    assert.deepEqual(entries.map((e) => e.status), ['passed']);
+    assert.ok(!('tirionUnavailable' in (await readJson(upgradeStatePath('demo', 1)))));
+  });
+
+  it('a deferred base check is run again at the next watch, then its upgrades', async () => {
+    let t = Date.parse('2026-12-22T01:00:00');
+    let fixes = 0;
+    const { ops, calls } = stubOps({
+      ci: (job, sha) => (!job.base || sha === 'f'.repeat(40) ? green() : red('TypeError: x')),
+      fix: async () => {
+        fixes += 1;
+        if (fixes === 1) return { status: 'retry-later', reason: 'tirion exited 75 (provider unavailable)' };
+        const file = baseStatePath('demo');
+        await writeJsonAtomic(file, { ...(await readJson(file, {})), fixAttempts: 1, attempts: [{ attempt: 1, status: 'pushed' }] });
+        return { status: 'pushed', sha: 'f'.repeat(40) };
+      },
+    });
+    const { code, logs } = await night(ops, {
+      now: () => t,
+      sleep: async (ms) => {
+        t += ms;
+      },
+      shiftEndAt: t + 45 * 60_000,
+    });
+    assert.equal(code, 0);
+    assert.ok(logs.some((l) => l === 'night demo: base check deferred, its upgrades wait for the next watch'), logs.join('\n'));
+    assert.ok(!calls.slice(0, calls.indexOf('fix base', calls.indexOf('fix base') + 1)).includes('scout'), 'no scouting while the base is deferred');
+    assert.equal(calls.filter((c) => c.startsWith('prep demo#base')).length, 2);
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id)?.status, 'passed');
+  });
+
+  // A night with watches every 30 min from 01:00.
+  const watched = (ops, minutes = 45, extra = {}) => {
+    let t = Date.parse('2026-12-22T01:00:00');
+    return night(ops, {
+      now: () => t,
+      sleep: async (ms) => {
+        t += ms;
+      },
+      shiftEndAt: t + minutes * 60_000,
+      ...extra,
+    });
+  };
+
+  it('30 retry-later results (Tirion unavailable) leave fixesUsed at 0', async () => {
+    let fixes = 0;
+    const { ops } = stubOps({
+      ci: (job) => (job.base ? green() : red('TypeError: x')),
+      fix: async () => {
+        fixes += 1;
+        return { status: 'retry-later', reason: 'tirion exited 75 (provider unavailable)' };
+      },
+    });
+    // Omega allows at most 10 tries per step: 10 at the start, 10 at each of the watches at +30 and +60 min.
+    const { code, logs } = await watched(ops, 75, { retry: { maxAttempts: 10, backoffMs: 0, backoffFactor: 1, maxIntervalMs: 0 } });
+    assert.equal(code, 0);
+    assert.equal(fixes, 30, '30 retry-later results');
+    assert.equal((await readJson(nightPath())).fixesUsed, 0);
+    assert.equal(logs.filter((l) => l.startsWith('night demo#1@ccccccc deferred: Tirion unavailable')).length, 3, logs.join('\n'));
+    assert.ok(!(await readLedger()).some((e) => e.id === JOB.id), 'Tirion-unavailable deferrals have no limit');
+    assert.ok(!('errorDeferrals' in (await readJson(upgradeStatePath('demo', 1)))), 'and do not add to the error count');
+  });
+
+  it('a job whose CI wait throws "fetch failed" is deferred, then passes at the next watch', async () => {
+    let upgradeWaits = 0;
+    const { ops, calls } = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    const wait = ops.waitForCi;
+    ops.waitForCi = async (job, sha, o) => {
+      if (!job.base && ++upgradeWaits === 1) {
+        calls.push('wait upgrade throws');
+        throw new TypeError('fetch failed');
+      }
+      return wait(job, sha, o);
+    };
+    const { code, logs } = await watched(ops);
+    assert.equal(code, 0);
+    const deferred = logs.find((l) => l.startsWith('night demo#1@ccccccc deferred: '));
+    assert.match(deferred, /^night demo#1@ccccccc deferred: workflow failed: .*fetch failed.*, trying again at the next watch \(1 of 3\)$/);
+    assert.deepEqual((await readLedger()).filter((e) => e.id === JOB.id).map((e) => e.status), ['passed']);
+    assert.equal(calls.filter((c) => c === 'prep demo#1@ccccccc').length, 2);
+    assert.ok(!('errorDeferrals' in (await readJson(upgradeStatePath('demo', 1)))), 'the count is cleared once there is a verdict');
+  });
+
+  it('a base check that throws once is retried at the next watch, and its upgrades then run', async () => {
+    let baseWaits = 0;
+    const { ops, calls } = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    const wait = ops.waitForCi;
+    ops.waitForCi = async (job, sha, o) => {
+      if (job.base && ++baseWaits === 1) throw new Error('GitHub unreachable');
+      return wait(job, sha, o);
+    };
+    const { code, logs } = await watched(ops);
+    assert.equal(code, 0);
+    assert.ok(logs.some((l) => /^night demo#base@.+ deferred: .*GitHub unreachable.*\(1 of 3\)$/.test(l)), logs.join('\n'));
+    assert.ok(logs.includes('night demo: base check deferred, its upgrades wait for the next watch'));
+    const firstScout = calls.indexOf('scout');
+    assert.equal(calls.filter((c) => c.startsWith('prep demo#base')).length, 2);
+    assert.ok(firstScout > calls.lastIndexOf(`prep demo#base@${localDate(new Date(Date.parse('2026-12-22T01:00:00')))}`), 'no scouting before the base retry');
+    const ledger = await readLedger();
+    assert.equal(ledger.find((e) => e.id.startsWith('demo#base@')).status, 'healthy');
+    assert.equal(ledger.find((e) => e.id === JOB.id)?.status, 'passed');
+  });
+
+  it('a job that always errors is written as error after 3 deferrals; the night ends with exit 0 and a report', async () => {
+    const { ops, calls } = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    const wait = ops.waitForCi;
+    ops.waitForCi = async (job, sha, o) => {
+      if (!job.base) throw new TypeError('fetch failed');
+      return wait(job, sha, o);
+    };
+    const { code, logs } = await watched(ops, 100);
+    assert.equal(code, 0);
+    for (const n of [1, 2, 3]) assert.ok(logs.some((l) => l.startsWith('night demo#1@ccccccc deferred: ') && l.endsWith(`(${n} of 3)`)), `${n}: ${logs.join('\n')}`);
+    assert.equal(calls.filter((c) => c === 'prep demo#1@ccccccc').length, 4);
+    const entries = (await readLedger()).filter((e) => e.id === JOB.id);
+    assert.deepEqual(entries.map((e) => e.status), ['error']);
+    assert.match(entries[0].reason, /fetch failed/);
+    assert.ok(logs.includes('report'));
+    assert.equal(logs.at(-1), 'night shift ended');
+  });
+
+  it('a resumed job that errors is deferred to the next watch, not rerun at once', async () => {
+    // As if killed while waiting on the upgrade's CI.
+    const first = stubOps({ ci: () => green([777]), fix: () => ({ status: 'gave-up' }) });
+    let snapshot = null;
+    first.ops.waitForCi = async (job, sha, { runIds, onRunIds }) => {
+      if (!job.base && runIds.length === 0) {
+        await onRunIds([777]);
+        snapshot = await readJson(checkpointPath());
+      }
+      return green([777]);
+    };
+    await night(first.ops);
+    await writeJsonAtomic(checkpointPath(), snapshot);
+    await fs.rm(ledgerPath(), { force: true });
+    await fs.rm(nightPath(), { force: true });
+
+    let resumedWaits = 0;
+    const { ops, calls } = stubOps({ ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    const wait = ops.waitForCi;
+    ops.waitForCi = async (job, sha, o) => {
+      if (!job.base && ++resumedWaits === 1) throw new TypeError('fetch failed');
+      return wait(job, sha, o);
+    };
+    const { code, logs } = await watched(ops);
+    assert.equal(code, 0);
+    assert.ok(logs.some((l) => l.startsWith('night demo#1@ccccccc deferred: ') && l.endsWith('(1 of 3)')), logs.join('\n'));
+    assert.equal(calls.filter((c) => c === 'prep demo#1@ccccccc').length, 1, 'only once, at the next watch');
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id)?.status, 'passed');
   });
 
   it('keeps watch until SHIFT_END: heartbeat, re-scout, then the Reporter', async () => {

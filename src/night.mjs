@@ -13,7 +13,14 @@
 // Every workflow.checkpointed event is saved atomically to state/checkpoint.json,
 // with the CI run ids being polled; a finished workflow goes to the ledger and the
 // checkpoint is cleared. SIGINT/SIGTERM log "process stopped" and leave state as
-// it is. A Fixer config-error stops the night with exit code 2.
+// it is. A Fixer config-error stops the night with exit code 2. When Tirion stays
+// unavailable (exit 75, plan limit) a job is deferred: no ledger entry, tried
+// again at the next watch. A step that errors (crash, network, GitHub down) is
+// deferred the same way up to 3 times (count in the job's state file), then
+// ledgered as 'error'. A night that stops early (config error, unexpected
+// error) still gets its morning report, saying when and why it stopped.
+// Gave-up reasons in night.log and the ledger are cut to their first sentence
+// (max 200 characters); the job's state file keeps the full text.
 //
 // The shift date is fixed when the night starts: the date in
 // state/checkpoint.json when resuming, else the running shift's date from
@@ -24,7 +31,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { rerunFailedJobs, waitForCi } from './agents/ciwatch.mjs';
-import { runAttempt } from './agents/fixer.mjs';
+import { runAttempt, shortSummary } from './agents/fixer.mjs';
 import { gate } from './agents/gatekeeper.mjs';
 import { baseRefFor, BASE_BRANCH, checkBase, prepUpgrade, readBaseState, syncFork } from './agents/prep.mjs';
 import { report } from './agents/reporter.mjs';
@@ -47,6 +54,9 @@ import {
 import { createRunner, createUpgradeWorkflow, DEFAULT_MAX_ATTEMPTS, isBase, jobStatePath, outcomeOf, progressOf } from './workflow.mjs';
 
 const MINUTE_MS = 60_000;
+const REASON_MAX_CHARS = 200;
+// How often a job whose step errored is deferred before it is ledgered as 'error'.
+export const MAX_ERROR_DEFERRALS = 3;
 const WATCH_MS = 30 * MINUTE_MS;
 const HEARTBEAT_MS = 10 * MINUTE_MS;
 export const EXIT_CONFIG_ERROR = 2;
@@ -103,14 +113,20 @@ export function realOps(targets) {
  */
 export async function runNight(options = {}) {
   const previousPin = setShiftDate(null);
+  // runShift puts its morning report here once the shift is set up, so an
+  // unexpected error still gets one.
+  const hooks = {};
   try {
-    return await runShift(options);
+    return await runShift(options, hooks);
+  } catch (err) {
+    await hooks.morning?.(`unexpected error: ${err?.message ?? err}`);
+    throw err;
   } finally {
     setShiftDate(previousPin);
   }
 }
 
-async function runShift(options) {
+async function runShift(options, hooks = {}) {
   const logger = options.logger ?? log;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
@@ -168,23 +184,89 @@ async function runShift(options) {
     }
   });
 
-  const done = new Map((await readLedger()).map((entry) => [entry.id, entry]));
+  // Why the night stopped early ({at, reason}), for the morning report.
+  let stopped = null;
+  let reported = false;
+  /**
+   * The morning report, also when the night stops early (`why`). A Reporter
+   * failure is logged and changes nothing else.
+   */
+  async function morning(why = null) {
+    if (reported) return;
+    reported = true;
+    if (why && !stopped) stopped = { at: now(), reason: why };
+    try {
+      const ledger = await readLedger();
+      await (options.reporter ?? report)({
+        night: meta.night,
+        date: localDate(new Date(now())),
+        folder: shiftDate,
+        ledger,
+        logger,
+        endedAt: stopped?.at ?? now(),
+        ...(stopped ? { stopped } : {}),
+      });
+    } catch (err) {
+      logger('night', `morning report failed: ${err?.message ?? err}`);
+    }
+    if (stopped) logger('night', `shift stopped at ${new Date(stopped.at).toTimeString().slice(0, 5)}: ${stopped.reason}`);
+    else logger('night', 'shift ended');
+  }
+  hooks.morning = morning;
+  const stopEarly = async () => {
+    await morning();
+    return EXIT_CONFIG_ERROR;
+  };
 
-  /** Ledger + clear the checkpoint. Returns 'stop' on a config error. */
+  const done = new Map((await readLedger()).map((entry) => [entry.id, entry]));
+  // Jobs deferred since the last watch: not run again before the next one.
+  const waitForWatch = new Set();
+
+  /**
+   * Ledger + clear the checkpoint. Returns 'stop' on a config error, 'deferred'
+   * when Tirion stayed unavailable or a step errored (up to MAX_ERROR_DEFERRALS times).
+   */
   async function finish(job, run) {
     const outcome = outcomeOf(run);
     current = null;
     if (outcome.status === 'config-error') {
       // Not an outcome of the job: nothing goes to the ledger, the next start redoes it.
       await clearCheckpoint();
+      stopped = { at: now(), reason: `config error on ${job.id}: ${outcome.reason}` };
       logger('night', `CONFIG ERROR on ${job.id}, stopping the night (exit ${EXIT_CONFIG_ERROR}): ${outcome.reason}`);
       return 'stop';
     }
-    const entry = { id: job.id, status: outcome.status, reason: outcome.reason, night: meta.night, ...(outcome.prUrl ? { prUrl: outcome.prUrl } : {}) };
+    const statePath = jobStatePath(job);
+    const state = await readJson(statePath, {});
+    if (outcome.status === 'error' && state.tirionUnavailable) {
+      // Tirion's retries ran out (exit 75, plan limit): not an outcome either; the next watch tries again.
+      const { tirionUnavailable, ...rest } = state;
+      await writeJsonAtomic(statePath, rest);
+      await clearCheckpoint();
+      waitForWatch.add(job.id);
+      logger('night', `${job.id} deferred: Tirion unavailable (${tirionUnavailable.reason || 'retries ran out'}), trying again at the next watch`);
+      return 'deferred';
+    }
+    const errorDeferrals = state.errorDeferrals ?? 0;
+    if (outcome.status === 'error' && errorDeferrals < MAX_ERROR_DEFERRALS) {
+      // A crashed step, network down, GitHub unreachable: not a verdict on the job.
+      const n = errorDeferrals + 1;
+      await writeJsonAtomic(statePath, { ...state, errorDeferrals: n, lastError: { reason: outcome.reason, at: new Date(now()).toISOString() } });
+      await clearCheckpoint();
+      waitForWatch.add(job.id);
+      logger('night', `${job.id} deferred: ${shortSummary(outcome.reason, REASON_MAX_CHARS)}, trying again at the next watch (${n} of ${MAX_ERROR_DEFERRALS})`);
+      return 'deferred';
+    }
+    const reason = outcome.status === 'gave-up' ? shortSummary(outcome.reason, REASON_MAX_CHARS) : outcome.reason;
+    // A verdict: the deferral count starts again (a base state file outlives the night).
+    const { errorDeferrals: _count, ...kept } = state;
+    const next = outcome.status === 'gave-up' ? { ...kept, outcome: { status: outcome.status, reason: outcome.reason, at: new Date(now()).toISOString() } } : kept;
+    if (outcome.status === 'gave-up' || 'errorDeferrals' in state) await writeJsonAtomic(statePath, next);
+    const entry = { id: job.id, status: outcome.status, reason, night: meta.night, ...(outcome.prUrl ? { prUrl: outcome.prUrl } : {}) };
     await appendLedger(entry);
     done.set(job.id, entry);
     await clearCheckpoint();
-    logger('night', `${job.id} ${outcome.status}${outcome.reason ? `: ${outcome.reason}` : ''}`);
+    logger('night', `${job.id} ${outcome.status}${reason ? `: ${reason}` : ''}`);
     return outcome.status;
   }
 
@@ -208,13 +290,15 @@ async function runShift(options) {
     } catch (err) {
       run = { status: 'failed', statusReason: err.message };
     }
-    if ((await finish(saved.job, run)) === 'stop') return EXIT_CONFIG_ERROR;
+    if ((await finish(saved.job, run)) === 'stop') return stopEarly();
   } else if (saved) {
     await clearCheckpoint();
   }
 
   // 2. Base first, per target. A base whose CI is green is healthy, needs-human or not.
   const healthy = new Set();
+  // Targets whose base check was deferred (Tirion unavailable): checked again at the next watch.
+  const deferredBases = new Set();
   async function checkBaseOf(target) {
     try {
       await ops.syncFork(target);
@@ -222,7 +306,16 @@ async function runShift(options) {
       logger('night', `${target.name}: could not sync the fork (${err.message}), going on`);
     }
     const job = baseJobFor(target.name, meta.night);
-    if (!done.has(job.id) && (await runJob(job)) === 'stop') return 'stop';
+    if (!done.has(job.id)) {
+      // Deferred since the last watch (e.g. a resumed base check that errored): wait for the next one.
+      const status = waitForWatch.has(job.id) ? 'deferred' : await runJob(job);
+      if (status === 'stop') return 'stop';
+      if (status === 'deferred') {
+        deferredBases.add(target.name);
+        logger('night', `${target.name}: base check deferred, its upgrades wait for the next watch`);
+        return 'deferred';
+      }
+    }
     const state = await readJson(jobStatePath(job), {});
     const fixed = (state.attempts ?? []).some((a) => a.status === 'pushed');
     const green = state.ci?.conclusion === 'success';
@@ -236,7 +329,7 @@ async function runShift(options) {
     }
     return 'ok';
   }
-  for (const target of targets) if ((await checkBaseOf(target)) === 'stop') return EXIT_CONFIG_ERROR;
+  for (const target of targets) if ((await checkBaseOf(target)) === 'stop') return stopEarly();
 
   // 3. Scout and run the queue.
   async function scoutAll() {
@@ -251,7 +344,7 @@ async function runShift(options) {
   async function runQueue() {
     const queue = await readJson(queuePath(), []);
     for (const job of Array.isArray(queue) ? queue : []) {
-      if (done.has(job.id) || !healthy.has(job.repo)) continue;
+      if (done.has(job.id) || waitForWatch.has(job.id) || !healthy.has(job.repo)) continue;
       if ((await runJob(job)) === 'stop') return 'stop';
     }
     return 'ok';
@@ -260,7 +353,7 @@ async function runShift(options) {
     await scoutAll();
     await saveMeta({ scouted: true });
   }
-  if ((await runQueue()) === 'stop') return EXIT_CONFIG_ERROR;
+  if ((await runQueue()) === 'stop') return stopEarly();
 
   // 4. Keep watch until the shift ends (demo mode stops once the queue is empty).
   async function recheckWaiting() {
@@ -296,8 +389,14 @@ async function runShift(options) {
         nextBeat += heartbeatMs;
       }
       if (now() >= nextWatch && now() < meta.shiftEndAt) {
+        waitForWatch.clear();
+        for (const target of targets.filter((t) => deferredBases.has(t.name))) {
+          deferredBases.delete(target.name);
+          if ((await checkBaseOf(target)) === 'stop') return stopEarly();
+        }
         await scoutAll();
-        if ((await runQueue()) === 'stop') return EXIT_CONFIG_ERROR;
+        // Deferred jobs have no ledger entry, so the queue runs them again here.
+        if ((await runQueue()) === 'stop') return stopEarly();
         await recheckWaiting();
         nextWatch += watchMs;
       }
@@ -305,9 +404,7 @@ async function runShift(options) {
   }
 
   // 5. Morning.
-  const ledger = await readLedger();
-  await (options.reporter ?? report)({ night: meta.night, date: localDate(new Date(now())), folder: shiftDate, ledger, logger, endedAt: now() });
-  logger('night', 'shift ended');
+  await morning();
   return 0;
 }
 
