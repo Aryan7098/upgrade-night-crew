@@ -141,6 +141,7 @@ export function ciMinutesFrom(events) {
 }
 
 const SCOUT_LINE = /^([\w.-]+)#(\d+)\b/;
+const END_CHANGE = /^end time changed from (\d\d:\d\d) to (\d\d:\d\d) at (\d\d:\d\d)/;
 const FIXER_HANDOFF = /^([\w.-]+#\S+) attempt \d+: handing (the upgrade|the base CI) to Tirion/;
 
 /**
@@ -149,7 +150,7 @@ const FIXER_HANDOFF = /^([\w.-]+#\S+) attempt \d+: handing (the upgrade|the base
  * optional repoNames for ordering. Returns a plain object, also used to check
  * any model prose.
  */
-export function computeFacts({ night, date, ledger = [], logEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null, stopped = null } = {}) {
+export function computeFacts({ night, date, ledger = [], logEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null, stopped = null, demo = false } = {}) {
   const entries = entriesForNight(ledger, night, date);
   const latest = new Map();
   for (const entry of entries) latest.set(entry.id, entry);
@@ -173,9 +174,13 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   const timelineItems = [];
   let sonarSentBack = 0;
   let policyRejected = 0;
+  // crew's `until`: "end time changed from 06:00 to 07:00 at 23:40".
+  const endTimeChanges = [];
 
   for (const event of logEvents) {
     const message = String(event.message ?? '');
+    const change = event.agent === 'crew' ? END_CHANGE.exec(message) : null;
+    if (change) endTimeChanges.push({ from: change[1], to: change[2], at: change[3] });
     if (event.agent === 'scout') {
       const m = SCOUT_LINE.exec(message);
       if (m && !message.includes('skipped')) addRed(m[1], m[2]);
@@ -320,9 +325,14 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   };
 
   const redPrsTotal = repos.reduce((n, r) => n + r.redPrCount, 0);
+  // Only the checks that really ran are claimed: demo mode runs local tests and no SonarQube.
+  const isDemo = Boolean(demo) || logEvents.some((e) => e.agent === 'gate' && String(e.message ?? '').includes('skipped in demo mode'));
   const facts = {
     night,
     date,
+    checks: isDemo
+      ? { demo: true, ci: 'local tests', proof: 'local tests (SonarQube skipped in demo mode)', sonar: 'SonarQube skipped in demo mode' }
+      : { demo: false, ci: 'CI', proof: 'CI + SonarQube gate', sonar: 'SonarQube quality gate' },
     shift,
     repos,
     repoCount: repos.length,
@@ -343,6 +353,7 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     reviews: { ...reviewTotals, prs: reviewedPrs },
     stops,
     resumes,
+    endTimeChanges,
     timeline: timelineItems.sort((a, b) => a.ms - b.ms).map((item) => item.line),
     // The night stopped early (config error, unexpected error): when and why.
     stopped: stopped ? { time: hhmm(stopped.at), reason: oneLine(stopped.reason, 300) } : null,
@@ -371,6 +382,9 @@ export function renderTemplate(facts) {
     `Good morning. Night shift ${shift.startTime || '?'} → ${shift.endTime || '?'} (${shift.text}), ${facts.repoCount} repos, ${facts.redPrsTotal} red Dependabot PR${facts.redPrsTotal === 1 ? '' : 's'}.`,
   );
   if (facts.stopped) lines.push(`The night stopped early at ${facts.stopped.time || '?'}: ${facts.stopped.reason}`);
+  for (const c of facts.endTimeChanges ?? []) lines.push(`The end time changed from ${c.from} to ${c.to} at ${c.at}.`);
+  const checks = facts.checks ?? { demo: false, proof: 'CI + SonarQube gate' };
+  if (checks.demo) lines.push('Demo mode: fixes were checked by local tests (node --test) and the diff policy; SonarQube skipped in demo mode.');
   lines.push('');
   for (const repo of facts.repos) {
     const bits = [];
@@ -389,12 +403,12 @@ export function renderTemplate(facts) {
   }
   lines.push('');
   lines.push(
-    `  ${facts.handedToTirion.upgrades} code break${facts.handedToTirion.upgrades === 1 ? '' : 's'} handed to Tirion: ${facts.fixedByTirion} fixed and proven on CI + SonarQube gate · ${facts.gaveUp.length} gave up (see below)`,
+    `  ${facts.handedToTirion.upgrades} code break${facts.handedToTirion.upgrades === 1 ? '' : 's'} handed to Tirion: ${facts.fixedByTirion} fixed and proven on ${checks.proof} · ${facts.gaveUp.length} gave up (see below)`,
   );
   lines.push(`  ${facts.baseFixes} base fix${facts.baseFixes === 1 ? '' : 'es'} (${facts.baseFixedByTirion} by Tirion); ${facts.greenFromBaseAlone} PR${facts.greenFromBaseAlone === 1 ? '' : 's'} went green from the base fix alone.`);
-  lines.push(
-    `  SonarQube sent ${facts.sonarSentBack} fix${facts.sonarSentBack === 1 ? '' : 'es'} back; the Gatekeeper rejected ${facts.policyRejected} change${facts.policyRejected === 1 ? '' : 's'} by diff policy.`,
-  );
+  const rejected = `the Gatekeeper rejected ${facts.policyRejected} change${facts.policyRejected === 1 ? '' : 's'} by diff policy.`;
+  if (checks.demo) lines.push(`  SonarQube skipped in demo mode; ${rejected}`);
+  else lines.push(`  SonarQube sent ${facts.sonarSentBack} fix${facts.sonarSentBack === 1 ? '' : 'es'} back; ${rejected}`);
   const reviews = facts.reviews ?? { approved: 0, rejected: 0, skipped: 0, prs: [] };
   if (reviews.prs.length > 0) {
     lines.push(`  Reviewer (a second Tirion session): ${reviews.approved} approved, ${reviews.rejected} rejected, ${reviews.skipped} skipped.`);
@@ -556,7 +570,7 @@ export async function report(options = {}) {
       learned = { fixes: [], lessons: [] };
     }
   }
-  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null });
+  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null, demo: options.demo === true });
 
   let text = null;
   let why = '';
@@ -566,7 +580,9 @@ export async function report(options = {}) {
       const result = await generate(facts);
       if (result?.text) {
         const check = numbersMatch(result.text, facts);
-        if (check.ok) text = result.text.trim();
+        const claimsSonar = facts.checks?.demo && /sonar/i.test(result.text) && !/skipped in demo mode/i.test(result.text);
+        if (claimsSonar) why = 'the model mentioned SonarQube, which does not run in demo mode';
+        else if (check.ok) text = result.text.trim();
         else why = `the model used numbers that are not in the facts (${check.bad.slice(0, 5).join(', ')})`;
       } else {
         why = result?.reason || 'the model returned no text';

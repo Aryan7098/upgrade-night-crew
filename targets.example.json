@@ -1,0 +1,4 @@
+[
+  {"name":"barrelsby","upstream":"bencoveney/barrelsby","fork":"your-user/barrelsby","defaultBranch":"master","sonarProjectKey":"your-user_barrelsby"},
+  {"name":"my-app","upstream":"your-user/my-app","fork":"your-user/my-app","defaultBranch":"main","sonarProjectKey":"your-user_my-app"}
+]

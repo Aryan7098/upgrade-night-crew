@@ -47,6 +47,7 @@ import { createGit } from './git.mjs';
 import { createGitHub, GitHubError } from './github.mjs';
 import { localDate, log, setShiftDate } from './log.mjs';
 import { createSonar } from './sonar.mjs';
+import { guardCrewWrites, guardGitPush } from './targets.mjs';
 import {
   appendLedger,
   clearCheckpoint,
@@ -114,11 +115,17 @@ export function roundRobin(queue, repoOrder = []) {
   return ordered;
 }
 
-/** The real agents, in the shape workflow.mjs expects. */
-export function realOps(targets) {
-  const gh = createGitHub();
-  const git = createGit();
-  const sonar = createSonar();
+/**
+ * The real agents, in the shape workflow.mjs expects. deps (tests): gh, git,
+ * sonar, tirion ({command, args} for the Fixer and the Reviewer). GitHub and git
+ * are guarded: only night-shift/ branches are pushed and only the crew's own
+ * night-shift PRs are written to, for forks and own repos alike (targets.mjs).
+ */
+export function realOps(targets, deps = {}) {
+  const gh = guardCrewWrites(deps.gh ?? createGitHub(), targets);
+  const git = guardGitPush(deps.git ?? createGit());
+  const sonar = deps.sonar ?? createSonar();
+  const tirion = deps.tirion ? { tirion: deps.tirion } : {};
   const targetOf = (job) => {
     const target = targets.find((t) => t.name === job.repo);
     if (!target) throw new Error(`unknown target ${job.repo}`);
@@ -142,7 +149,7 @@ export function realOps(targets) {
         throw err;
       }
     },
-    fix: (job) => runAttempt(targetOf(job), isBase(job) ? 'base' : String(job.upstreamPr), { gh, git }),
+    fix: (job) => runAttempt(targetOf(job), isBase(job) ? 'base' : String(job.upstreamPr), { gh, git, ...tirion }),
     // In the workflow: 30 s polls for 4 min. A re-check asks SonarQube once and never sleeps.
     gate: (job, ci, { recheck = false } = {}) =>
       gate(job, ci, {
@@ -170,7 +177,7 @@ export function realOps(targets) {
       return sonarAnalysis({ sonar, projectKey: targetOf(job).sonarProjectKey, pullRequest: state.pr, headSha: state.gate?.headSha ?? state.headSha });
     },
     // Never throws: anything that goes wrong is 'skipped'.
-    review: (job, state) => review(job, { target: targetOf(job), git, state, statePath: jobStatePath(job) }),
+    review: (job, state) => review(job, { target: targetOf(job), git, gh, state, statePath: jobStatePath(job), ...tirion }),
   };
 }
 
@@ -178,8 +185,9 @@ export function realOps(targets) {
  * Run the night. Resolves the exit code (0, or 2 on a Fixer config error).
  * options: targets, ops, logger, now, sleep, shiftEndAt, watchMs, heartbeatMs,
  * maxFixes, maxAttempts, retry, reporter, and from crew.mjs: shiftId (a new
- * id starts a new shift, the saved one resumes it) and shouldStop() (truthy,
- * or a reason string: finish the current job, write the report, end).
+ * id starts a new shift, the saved one resumes it), shouldStop() (truthy,
+ * or a reason string: finish the current job, write the report, end),
+ * endTime() (crew's current end time, see syncEnd) and control (gets syncEnd).
  */
 export async function runNight(options = {}) {
   const previousPin = setShiftDate(null);
@@ -219,9 +227,14 @@ async function runShift(options, hooks = {}) {
     return why ? (typeof why === 'string' ? why : 'stop requested') : null;
   };
   const shiftDate = (typeof saved?.shiftDate === 'string' && saved.shiftDate) || (freshNight ? localDate(new Date(now())) : meta.night);
-  const saveMeta = async (fields) => {
+  // Writes go one after another and each writes the latest meta, so crew
+  // changing the end time beside a budget update can never lose either.
+  let metaWrites = Promise.resolve();
+  const saveMeta = (fields) => {
     meta = { ...meta, ...fields };
-    await writeJsonAtomic(nightPath(), meta);
+    const write = metaWrites.then(() => writeJsonAtomic(nightPath(), meta));
+    metaWrites = write.catch(() => {});
+    return write;
   };
   if (freshNight) {
     const shiftEndAt = options.shiftEndAt ?? shiftEndAfter(now(), options.shiftEnd ?? config.shiftEnd);
@@ -232,6 +245,23 @@ async function runShift(options, hooks = {}) {
   } else if (meta.night !== shiftDate) {
     await saveMeta({ night: shiftDate });
   }
+  /**
+   * crew's `until`: the end time lives in crew.json (options.endTime() returns
+   * {shiftEndAt, until, endChanges}); this copies it into meta and night.json.
+   * crew calls it through options.control right after a change, and the loop
+   * pulls it too, so a resume after a kill takes crew.json's time.
+   */
+  const syncEnd = async () => {
+    const want = options.endTime?.();
+    if (!want || !Number.isFinite(want.shiftEndAt) || want.shiftEndAt === meta.shiftEndAt) return;
+    const endChanges = want.endChanges ?? [];
+    await saveMeta({ shiftEndAt: want.shiftEndAt, until: want.until ?? new Date(want.shiftEndAt).toTimeString().slice(0, 5), endChanges, endChanged: endChanges.length > 0 });
+  };
+  if (options.control) options.control.syncEnd = syncEnd;
+  await syncEnd();
+  // A changed end time that has passed: no new job starts, the running one finishes.
+  // (Without a change, `npm run night` keeps running its first queue as before.)
+  const pastChangedEnd = () => meta.endChanged === true && now() >= meta.shiftEndAt;
   setShiftDate(shiftDate);
   logger('night', `shift started, ends ${new Date(meta.shiftEndAt).toTimeString().slice(0, 5)}, ${targets.length} repos, Tirion ${meta.fixesUsed}/${maxFixes}`);
 
@@ -460,6 +490,8 @@ async function runShift(options, hooks = {}) {
   }
   for (const target of targets) {
     if (stopAsked()) return stopOnRequest(stopAsked());
+    await syncEnd();
+    if (pastChangedEnd()) break;
     if ((await checkBaseOf(target)) === 'stop') return stopEarly();
   }
 
@@ -484,6 +516,8 @@ async function runShift(options, hooks = {}) {
     for (const job of roundRobin(Array.isArray(queue) ? queue : [], targets.map((t) => t.name))) {
       if (done.has(job.id) || waitForWatch.has(job.id) || !healthy.has(job.repo) || skippedRepos.has(job.repo)) continue;
       if (stopAsked()) return 'requested';
+      await syncEnd();
+      if (pastChangedEnd()) return 'ended';
       const first = noCiRepo(job.repo);
       if (first) {
         skippedRepos.add(job.repo);
@@ -497,7 +531,7 @@ async function runShift(options, hooks = {}) {
     return 'ok';
   }
   if (stopAsked()) return stopOnRequest(stopAsked());
-  if (!meta.scouted) {
+  if (!meta.scouted && !pastChangedEnd()) {
     await scoutAll();
     await saveMeta({ scouted: true });
   }
@@ -584,7 +618,7 @@ async function runShift(options, hooks = {}) {
     logger('night', `re-checked ${waiting.length} waiting gate${waiting.length === 1 ? '' : 's'}: ${notes.join('; ')}`);
     for (const job of toFix) {
       // A stop asked for: no new Fixer run; the last pass ledgers it from refixPending.
-      if (stopAsked()) break;
+      if (stopAsked() || pastChangedEnd()) break;
       if ((await runJob(job, { refix: true })) === 'stop') return 'stop';
     }
     return 'ok';
@@ -592,10 +626,14 @@ async function runShift(options, hooks = {}) {
   if (!options.stopWhenIdle) {
     let nextWatch = now() + watchMs;
     let nextBeat = now() + heartbeatMs;
+    // The end time can move (crew's `until`): it is synced before every check of the condition.
+    await syncEnd();
     while (now() < meta.shiftEndAt) {
       if (stopAsked()) return stopOnRequest(stopAsked());
+      // crew wakes this sleep after an end time change; the next pass uses the new end.
       await sleep(Math.max(0, Math.min(nextWatch, nextBeat, meta.shiftEndAt) - now()));
       if (stopAsked()) return stopOnRequest(stopAsked());
+      await syncEnd();
       if (now() >= nextBeat) {
         const entries = [...done.values()];
         const waiting = entries.filter((e) => e.status === 'waiting').length;
@@ -613,9 +651,11 @@ async function runShift(options, hooks = {}) {
         const watched = await runQueue();
         if (watched === 'stop') return stopEarly();
         if (watched === 'requested') return stopOnRequest(stopAsked());
+        if (watched === 'ended') continue;
         if ((await recheckWaiting()) === 'stop') return stopEarly();
         nextWatch += watchMs;
       }
+      await syncEnd();
     }
   }
 

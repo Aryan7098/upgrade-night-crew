@@ -94,6 +94,9 @@ describe('demo: pull the plug', () => {
     assert.equal(log.split('\n').filter((l) => l.includes('handing the upgrade to Tirion')).length, 1, 'Tirion ran once');
     assert.match(log, /ci\s+demo@[0-9a-f]{7}: 1 failed of 1 jobs \(node --test\)/);
     assert.match(log, /triage\s+demo#1@[0-9a-f]{7} code-break: SyntaxError: The requested module 'greet-lib' does not provide an export named 'greet'/);
+    assert.match(log, /reviewer\s+demo#1: reviewing [0-9a-f]{7}/);
+    assert.match(log, /reviewer\s+demo#1: approved: Uses sayHello/);
+    assert.ok(log.indexOf('reviewer   demo#1: approved') < log.indexOf('gate       demo#1: SonarQube'), 'the Reviewer runs before the gate');
     assert.match(log, /gate\s+demo#1: SonarQube: skipped in demo mode/);
     assert.match(log, /gate\s+demo#1: passed, PR #2 is ready for review \(demo: local branch night-shift\/pr-1\)/);
 
@@ -123,7 +126,15 @@ describe('demo: pull the plug', () => {
     const report = await fs.readFile(path.join(runsDir, localDate(), 'morning-report.md'), 'utf8');
     assert.match(report, /demo: 1 red PR/);
     assert.match(report, /Ready for review: demo#1@[0-9a-f]{7}/);
-    assert.match(report, /1 code break handed to Tirion: 1 fixed and proven on CI \+ SonarQube gate/);
+    assert.match(report, /1 code break handed to Tirion: 1 fixed and proven on local tests \(SonarQube skipped in demo mode\)/);
+    assert.match(report, /SonarQube skipped in demo mode; the Gatekeeper rejected 0 changes by diff policy/);
+    assert.match(report, /Reviewer \(a second Tirion session\): 1 approved/);
+    // Never a SonarQube pass in a demo report, in markdown or HTML.
+    const html = await fs.readFile(path.join(runsDir, localDate(), 'morning-report.html'), 'utf8');
+    for (const text of [report, html]) {
+      assert.ok(!/SonarQube (quality )?gate|SonarQube sent|CI \+ SonarQube/.test(text), text);
+      for (const line of text.split('\n').filter((l) => /sonar/i.test(l))) assert.match(line, /skipped in demo mode/, line);
+    }
     assert.match(report, /Fix hint: greet-lib 1\.0\.0 → 2\.0\.0 in demo/);
     assert.ok((await fs.stat(path.join(runsDir, localDate(), 'morning-report.html'))).size > 0);
 

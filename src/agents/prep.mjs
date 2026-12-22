@@ -21,6 +21,7 @@ import { createGitHub, GitHubError } from '../github.mjs';
 import { log } from '../log.mjs';
 import { noCrossRefs, upstreamRef } from '../refs.mjs';
 import { queuePath, readJson, stateDir, writeJsonAtomic } from '../state.mjs';
+import { assertCrewBranch, isOwnRepo } from '../targets.mjs';
 import { rerunFailedJobs, waitForCi } from './ciwatch.mjs';
 import { findTarget } from './scout.mjs';
 import { triage } from './triage.mjs';
@@ -50,6 +51,11 @@ function context(options = {}) {
 /** Fast-forward (or merge) the fork's default branch to upstream's. */
 export async function syncFork(target, options = {}) {
   const { gh, logger } = context(options);
+  if (isOwnRepo(target)) {
+    // upstream = fork: your own repo, nothing to sync.
+    logger('prep', `${target.name}: your own repo (${target.fork}), no fork to sync`);
+    return { synced: false, mergeType: null, message: 'own repo', ownRepo: true };
+  }
   try {
     const res = await gh.post(`/repos/${target.fork}/merge-upstream`, { branch: target.defaultBranch });
     const mergeType = res?.merge_type ?? 'none';
@@ -76,8 +82,11 @@ export async function clone(target, options = {}) {
     await git(['clone', '--filter=blob:none', repoUrl(target.fork), dir], { cwd: workRoot });
     logger('prep', `${target.name}: cloned ${target.fork} (blob-less)`);
   }
-  const upstream = await git(['remote', 'get-url', 'upstream'], { cwd: dir, allowFail: true });
-  if (upstream.code !== 0) await git(['remote', 'add', 'upstream', repoUrl(target.upstream)], { cwd: dir });
+  // An own repo has no separate upstream: the bot's PR is fetched from origin.
+  if (!isOwnRepo(target)) {
+    const upstream = await git(['remote', 'get-url', 'upstream'], { cwd: dir, allowFail: true });
+    if (upstream.code !== 0) await git(['remote', 'add', 'upstream', repoUrl(target.upstream)], { cwd: dir });
+  }
   return dir;
 }
 
@@ -136,6 +145,7 @@ export async function checkBase(target, options = {}) {
     await startFresh(ctx.git, dir, BASE_BRANCH, `origin/${target.defaultBranch}`);
     await ctx.git(['commit', '--quiet', '--allow-empty', '-m', BASE_COMMIT], { cwd: dir });
     sha = await headSha(ctx.git, dir);
+    assertCrewBranch(BASE_BRANCH);
     await ctx.git(['push', '--quiet', 'origin', BASE_BRANCH], { cwd: dir });
     ctx.logger('prep', `${target.name}: pushed ${BASE_BRANCH} at ${short(sha)}`);
   }
@@ -149,7 +159,7 @@ export async function checkBase(target, options = {}) {
 function upgradeBody(target, job, baseRef) {
   // Written as code, not a link: a link would show up on the upstream PR.
   return [
-    `Night-shift copy of ${upstreamRef(target.upstream, job.upstreamPr)} (${job.title}).`,
+    `Night-shift copy of ${upstreamRef(target.upstream, job.upstreamPr)} (${job.title}).${isOwnRepo(target) ? ' The original PR and its branch are left exactly as they are.' : ''}`,
     '',
     baseRef === BASE_BRANCH
       ? `Built on \`${BASE_BRANCH}\` (see the base PR, which fixes this fork's CI) plus the bot's commit(s), so this fork's CI tests the upgrade on a healthy base.`
@@ -176,9 +186,13 @@ export async function prepUpgrade(job, baseRef, options = {}) {
   if (sha) {
     ctx.logger('prep', `${label}: reusing ${branch} at ${short(sha)}`);
   } else {
-    await ctx.git(['fetch', '--quiet', 'upstream', `pull/${job.upstreamPr}/head`], { cwd: dir });
+    const own = isOwnRepo(target);
+    // Read-only: the bot's PR head, from upstream (a fork) or origin (an own repo).
+    await ctx.git(['fetch', '--quiet', own ? 'origin' : 'upstream', `pull/${job.upstreamPr}/head`], { cwd: dir });
     await startFresh(ctx.git, dir, branch, `origin/${ref}`);
-    const merge = await ctx.git(['merge', '--no-edit', 'FETCH_HEAD'], { cwd: dir, allowFail: true });
+    // In an own repo the bot's branch lives next to ours: --no-ff gives night-shift/pr-<n> its own
+    // commit, so its CI runs are its own and it never points at the bot's commit.
+    const merge = await ctx.git(['merge', '--no-edit', ...(own ? ['--no-ff'] : []), 'FETCH_HEAD'], { cwd: dir, allowFail: true });
     if (merge.code !== 0) {
       await ctx.git(['merge', '--abort'], { cwd: dir, allowFail: true });
       if (!/CONFLICT|Automatic merge failed/.test(`${merge.stdout}\n${merge.stderr}`)) {
@@ -188,6 +202,7 @@ export async function prepUpgrade(job, baseRef, options = {}) {
       return { status: 'needs-human', reason: 'merge conflict', branch, baseRef: ref };
     }
     sha = await headSha(ctx.git, dir);
+    assertCrewBranch(branch);
     await ctx.git(['push', '--quiet', 'origin', branch], { cwd: dir });
     ctx.logger('prep', `${label}: pushed ${branch} (${ref} + upstream PR) at ${short(sha)}`);
   }

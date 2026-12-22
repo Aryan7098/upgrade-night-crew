@@ -35,6 +35,7 @@ import { loadGuidance } from '../memory.mjs';
 import { noCrossRefs } from '../refs.mjs';
 import { formatIssue } from '../sonar.mjs';
 import { queuePath, readJson, writeJsonAtomic } from '../state.mjs';
+import { assertCrewBranch } from '../targets.mjs';
 import { BASE_BRANCH, baseStatePath, clone, upgradeBranch, upgradeStatePath, workDir } from './prep.mjs';
 import { findTarget } from './scout.mjs';
 
@@ -1138,6 +1139,7 @@ export async function fix(job, ci, attempt = 1, lessons = [], options = {}) {
     sha = (lock.needed ? await commitLockfile(ctx, wt, { attempt, tag, label }) : null) ?? fixSha;
   }
 
+  assertCrewBranch(branch);
   await ctx.git(['push', '--quiet', 'origin', branch], { cwd: wt });
   // "Pushed <sha>" must mean the branch is at <sha>, or CI would be awaited on some other commit.
   const remote = (await ctx.git(['ls-remote', 'origin', `refs/heads/${branch}`], { cwd: wt })).stdout.trim().split(/\s+/)[0] || null;
