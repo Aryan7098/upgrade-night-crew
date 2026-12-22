@@ -229,7 +229,7 @@ describe('scout CLI', () => {
           stdio: 'pipe',
           env: { ...process.env, GITHUB_TOKEN: '', NIGHT_SHIFT_QUIET: '1' },
         }),
-      (err) => err.status === 1 && /unknown target "nope" \(known: barrelsby, passport-saml, leasot\)/.test(String(err.stderr)),
+      (err) => err.status === 1 && /unknown target "nope" \(known: barrelsby, passport-saml, leasot, client_js, pino-caller, mercurius-federation, awesome-typescript-examples\)/.test(String(err.stderr)),
     );
   });
 });

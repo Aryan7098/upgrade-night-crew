@@ -1,5 +1,9 @@
 [
   {"name":"barrelsby","upstream":"bencoveney/barrelsby","fork":"Aryan7098/barrelsby","defaultBranch":"master","sonarProjectKey":"Aryan7098_barrelsby"},
   {"name":"passport-saml","upstream":"node-saml/passport-saml","fork":"Aryan7098/passport-saml","defaultBranch":"master","sonarProjectKey":"Aryan7098_passport-saml"},
-  {"name":"leasot","upstream":"pgilad/leasot","fork":"Aryan7098/leasot","defaultBranch":"main","sonarProjectKey":"Aryan7098_leasot"}
+  {"name":"leasot","upstream":"pgilad/leasot","fork":"Aryan7098/leasot","defaultBranch":"main","sonarProjectKey":"Aryan7098_leasot"},
+  {"name":"client_js","upstream":"prometheus/client_js","fork":"Aryan7098/client_js","defaultBranch":"main","sonarProjectKey":"Aryan7098_client_js"},
+  {"name":"pino-caller","upstream":"pinojs/pino-caller","fork":"Aryan7098/pino-caller","defaultBranch":"master","sonarProjectKey":"Aryan7098_pino-caller"},
+  {"name":"mercurius-federation","upstream":"mercurius-js/mercurius-federation","fork":"Aryan7098/mercurius-federation","defaultBranch":"main","sonarProjectKey":"Aryan7098_mercurius-federation"},
+  {"name":"awesome-typescript-examples","upstream":"CodelyTV/awesome-typescript-examples","fork":"Aryan7098/awesome-typescript-examples","defaultBranch":"main","sonarProjectKey":"Aryan7098_awesome-typescript-examples"}
 ]
