@@ -7,6 +7,7 @@
 //                                                     ↑        │ red         │ rejected  │ rejected
 //                                                     └────────┴─────────────┴─ while attempts < MAX_ATTEMPTS ┘
 //   (a refused or npm-failed Fixer attempt is tried again inside fix while attempts and budget remain)
+//   prep → fix directly for job.refix: a waiting job whose later re-check found a failed SonarQube gate
 //   review: a second, read-only Tirion session judges the Fixer's change; base jobs and
 //   jobs without a pushed fix go straight on. approved/skipped → gate; rejected → fix,
 //   or needs-human when no attempts or budget remain. It never uses MAX_FIXES.
@@ -148,6 +149,9 @@ export function createSteps(deps) {
 
   return {
     async prep({ job }) {
+      // A waiting job whose re-check found a failed SonarQube gate: straight back
+      // to the Fixer, which reads the issues from state.ci.
+      if (job.refix) return fixOrEnd(job, await readJson(jobStatePath(job), {}), 'the SonarQube quality gate failed');
       const r = await ops.prep(job);
       await patchState(job, {
         name: job.repo,
@@ -342,6 +346,7 @@ export function createUpgradeWorkflow(deps) {
     edges: [
       workflowEdge('input', 'prep'),
       workflowEdge('prep', 'wait_ci', { kind: 'branch', condition: is('wait') }),
+      workflowEdge('prep', 'fix', { kind: 'branch', condition: is('fix') }),
       workflowEdge('prep', 'out', { kind: 'fallback' }),
       workflowEdge('wait_ci', 'triage'),
       workflowEdge('triage', 'review', { kind: 'branch', condition: is('review') }),

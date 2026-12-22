@@ -754,6 +754,21 @@ describe('fixer pieces', () => {
 
     const second = buildTask({ job, ci: { logExcerpt: 'TypeError: new failure' }, attempt: 2, originalCi: ci });
     assert.match(second, /ERR_REQUIRE_ESM[\s\S]*Your previous attempt still failed with:\n```text\nTypeError: new failure/);
+    // Attempt 1 after a gate rejection: CI passed, so no "CI fails" and no empty log.
+    const issue = { rule: 'S1128', message: 'Remove this unused import', file: 'src/a.js', line: 1 };
+    const sonarFirst = buildTask({ job, ci: { conclusion: 'success', logExcerpt: '', sonarIssues: [issue] }, attempt: 1 });
+    assert.match(sonarFirst, /^This repo's CI passes after upgrading chai from 4\.5\.0 to 6\.3\.0, but SonarQube rejected the upgrade\. Fix what it found and keep the new version\.\n\nWhat SonarQube found:\n- src\/a\.js:1 Remove this unused import \(S1128\)\n/);
+    assert.doesNotMatch(sonarFirst, /CI fails|failing CI log|no log excerpt/);
+    assert.ok(sonarFirst.includes('never revert or pin back the bump') && sonarFirst.endsWith(REPLY_INSTRUCTION));
+    const gateFirst = buildTask({ job, ci: { conclusion: 'success', gateReasons: ['edits package-lock.json by hand'] }, attempt: 1 });
+    assert.match(gateFirst, /^This repo's CI passes after upgrading .*, but the Gatekeeper rejected the upgrade\.[\s\S]*Why the Gatekeeper rejected it:\n- edits package-lock\.json by hand\n/);
+    const conditionOnly = buildTask({ job, ci: { conclusion: 'success', sonarIssues: [] }, attempt: 1 });
+    assert.match(conditionOnly, /but SonarQube rejected the upgrade[\s\S]*a quality-gate condition \(such as coverage on new code\) failed/);
+    const baseFirst = buildTask({ job: { repo: 'barrelsby', base: true }, ci: { conclusion: 'success', sonarIssues: [issue] }, attempt: 1 });
+    assert.match(baseFirst, /^This repo's CI passes on the base branch, but SonarQube rejected the base check\.[\s\S]*What SonarQube found:\n- src\/a\.js:1/);
+    assert.doesNotMatch(baseFirst, /CI fails/);
+    // A real CI failure on attempt 1 is unchanged: the same task as before, with its log.
+    assert.match(buildTask({ job, ci, attempt: 1 }), /^This repo's CI fails after upgrading chai from 4\.5\.0 to 6\.3\.0\. Make the code work with the new version\.\n\nHere is the failing CI log:\n```text\nError \[ERR_REQUIRE_ESM\]/);
     const reviewed = buildTask({ job, ci: { conclusion: 'success', reviewReasons: ['src/index.js: hides the error'] }, attempt: 2, originalCi: ci });
     assert.match(reviewed, /A reviewer rejected the previous attempt:\n- src\/index\.js: hides the error\n/);
     const sonar = buildTask({ job, ci: { sonarIssues: ['Remove this unused import (S1128)'] }, attempt: 2, originalCi: ci });

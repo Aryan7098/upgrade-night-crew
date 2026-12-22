@@ -4,11 +4,16 @@
 //      ("picked up again from step N of M (<job id>)")
 //   2. per target: sync the fork, run the base check workflow (a base job), and
 //      record whether upgrades build on night-shift/base
+//      (a base whose health-check commit starts no CI is "unknown": its upgrades
+//      build on the default branch; if the repo's first upgrade also starts no
+//      CI, the rest of that repo is skipped for the shift)
 //   3. scout every target (once a night), then one workflow per queued job that
-//      is not in state/ledger.jsonl yet
-//   4. until SHIFT_END: every 30 min re-scout and re-check gates still "waiting";
-//      a heartbeat every 10 min
-//   5. at SHIFT_END the Reporter, exit 0
+//      is not in state/ledger.jsonl yet, round-robin across repos
+//   4. until SHIFT_END: every 30 min re-scout; a heartbeat every 10 min. Gates
+//      still "waiting" (the workflow's gate polls SonarQube for 4 min at most)
+//      are re-checked between jobs and at each watch, at most every 5 min; a
+//      failed SonarQube gate goes back to the Fixer
+//   5. at SHIFT_END one last re-check, the Reporter, exit 0
 //
 // Every workflow.checkpointed event is saved atomically to state/checkpoint.json,
 // with the CI run ids being polled; a finished workflow goes to the ledger and the
@@ -32,7 +37,7 @@ import { pathToFileURL } from 'node:url';
 
 import { rerunFailedJobs, waitForCi } from './agents/ciwatch.mjs';
 import { runAttempt, shortSummary } from './agents/fixer.mjs';
-import { gate } from './agents/gatekeeper.mjs';
+import { gate, reopenPending, sonarAnalysis, triggerSonarAnalysis } from './agents/gatekeeper.mjs';
 import { baseRefFor, BASE_BRANCH, checkBase, prepUpgrade, readBaseState, syncFork } from './agents/prep.mjs';
 import { report } from './agents/reporter.mjs';
 import { review } from './agents/reviewer.mjs';
@@ -41,6 +46,7 @@ import { loadEnv, settings } from './env.mjs';
 import { createGit } from './git.mjs';
 import { createGitHub, GitHubError } from './github.mjs';
 import { localDate, log, setShiftDate } from './log.mjs';
+import { createSonar } from './sonar.mjs';
 import {
   appendLedger,
   clearCheckpoint,
@@ -61,6 +67,14 @@ export const MAX_ERROR_DEFERRALS = 3;
 // Omega refuses to resume a checkpoint written under a different workflow graph.
 const OLDER_GRAPH = /graph|fingerprint/i;
 const WATCH_MS = 30 * MINUTE_MS;
+// Waiting gates are re-checked at most this often (between jobs, at each watch).
+export const RECHECK_MS = 5 * MINUTE_MS;
+/**
+ * The gate inside the workflow polls SonarQube every 30 s for at most 4 min, then says "waiting".
+ * With no analysis of the head after 90 s it closes and reopens the fork PR once per head sha
+ * (SonarQube Cloud leaves some analyses queued until the PR gets an event) and polls 3 min more.
+ */
+export const WORKFLOW_SONAR = Object.freeze({ pollMin: 0.5, timeoutMin: 4, nudgeAfterMin: 1.5, afterNudgeMin: 3 });
 const HEARTBEAT_MS = 10 * MINUTE_MS;
 export const EXIT_CONFIG_ERROR = 2;
 
@@ -76,11 +90,35 @@ export function shiftEndAfter(now, { hour, minute }) {
 }
 
 const baseJobFor = (name, night) => ({ id: `${name}#base@${night}`, repo: name, base: true });
+const isBaseId = (id) => /#base@/.test(String(id));
+const labelOf = (job) => `${job.repo}#${isBase(job) ? 'base' : job.upstreamPr}`;
+const repoOfId = (id) => String(id).slice(0, String(id).indexOf('#'));
+
+/**
+ * The queue round-robin across repos: the first job of each repo, then the
+ * second of each, and so on. Repos go in `repoOrder` (targets.json), so the
+ * order does not depend on which repo the Scout wrote last and is the same
+ * after a restart; within a repo the queue's order is kept.
+ */
+export function roundRobin(queue, repoOrder = []) {
+  const groups = new Map(repoOrder.map((name) => [name, []]));
+  for (const job of queue) {
+    if (!groups.has(job.repo)) groups.set(job.repo, []);
+    groups.get(job.repo).push(job);
+  }
+  const lists = [...groups.values()];
+  const ordered = [];
+  for (let i = 0; lists.some((list) => i < list.length); i++) {
+    for (const list of lists) if (i < list.length) ordered.push(list[i]);
+  }
+  return ordered;
+}
 
 /** The real agents, in the shape workflow.mjs expects. */
 export function realOps(targets) {
   const gh = createGitHub();
   const git = createGit();
+  const sonar = createSonar();
   const targetOf = (job) => {
     const target = targets.find((t) => t.name === job.repo);
     if (!target) throw new Error(`unknown target ${job.repo}`);
@@ -105,7 +143,32 @@ export function realOps(targets) {
       }
     },
     fix: (job) => runAttempt(targetOf(job), isBase(job) ? 'base' : String(job.upstreamPr), { gh, git }),
-    gate: (job, ci) => gate(job, ci, { target: targetOf(job), gh, git, statePath: jobStatePath(job), memory: true }),
+    // In the workflow: 30 s polls for 4 min. A re-check asks SonarQube once and never sleeps.
+    gate: (job, ci, { recheck = false } = {}) =>
+      gate(job, ci, {
+        target: targetOf(job),
+        gh,
+        git,
+        sonar,
+        statePath: jobStatePath(job),
+        memory: true,
+        sonarPollMin: WORKFLOW_SONAR.pollMin,
+        sonarTimeoutMin: recheck ? 0 : WORKFLOW_SONAR.timeoutMin,
+        ...(recheck ? {} : { sonarNudgeAfterMin: WORKFLOW_SONAR.nudgeAfterMin, sonarAfterNudgeMin: WORKFLOW_SONAR.afterNudgeMin }),
+      }),
+    // Reopen a PR a kill or a failed reopen left closed after a SonarQube trigger. Never throws.
+    reopenPending: (job) => reopenPending({ gh, logger: log }, { target: targetOf(job), statePath: jobStatePath(job), label: labelOf(job) }),
+    // A re-check: close and reopen the PR once for a head that has not had it. No sleeping, no polling.
+    async triggerSonar(job, state) {
+      if (!state.pr) return false;
+      const head = state.gate?.headSha ?? state.headSha;
+      return triggerSonarAnalysis({ gh, logger: log }, { target: targetOf(job), pr: state.pr, head, statePath: jobStatePath(job), label: labelOf(job), when: 'at a re-check' });
+    },
+    // The cheap check before a re-check runs the gate: has SonarQube analysed the head commit?
+    async sonarReady(job, state) {
+      if (!state.pr) return { analysed: true, reason: 'no PR number in state: the gate decides' };
+      return sonarAnalysis({ sonar, projectKey: targetOf(job).sonarProjectKey, pullRequest: state.pr, headSha: state.gate?.headSha ?? state.headSha });
+    },
     // Never throws: anything that goes wrong is 'skipped'.
     review: (job, state) => review(job, { target: targetOf(job), git, state, statePath: jobStatePath(job) }),
   };
@@ -226,6 +289,8 @@ async function runShift(options, hooks = {}) {
   const done = new Map((await readLedger()).map((entry) => [entry.id, entry]));
   // Jobs deferred since the last watch: not run again before the next one.
   const waitForWatch = new Set();
+  // When waiting gates were last re-checked (recheckWaiting).
+  let lastRecheck = Number.NEGATIVE_INFINITY;
 
   /**
    * Ledger + clear the checkpoint. Returns 'stop' on a config error, 'deferred'
@@ -263,10 +328,11 @@ async function runShift(options, hooks = {}) {
       return 'deferred';
     }
     const reason = outcome.status === 'gave-up' ? shortSummary(outcome.reason, REASON_MAX_CHARS) : outcome.reason;
-    // A verdict: the deferral count starts again (a base state file outlives the night).
-    const { errorDeferrals: _count, ...kept } = state;
+    // A verdict: the deferral count starts again (a base state file outlives the night),
+    // and a pending re-fix after a failed SonarQube re-check is done.
+    const { errorDeferrals: _count, refixPending: _refix, ...kept } = state;
     const next = outcome.status === 'gave-up' ? { ...kept, outcome: { status: outcome.status, reason: outcome.reason, at: new Date(now()).toISOString() } } : kept;
-    if (outcome.status === 'gave-up' || 'errorDeferrals' in state) await writeJsonAtomic(statePath, next);
+    if (outcome.status === 'gave-up' || 'errorDeferrals' in state || 'refixPending' in state) await writeJsonAtomic(statePath, next);
     const entry = { id: job.id, status: outcome.status, reason, night: meta.night, ...(outcome.prUrl ? { prUrl: outcome.prUrl } : {}) };
     await appendLedger(entry);
     done.set(job.id, entry);
@@ -275,12 +341,31 @@ async function runShift(options, hooks = {}) {
     return outcome.status;
   }
 
-  async function runJob(job) {
-    current = { jobId: job.id, job, input: { job }, runIds: {}, checkpoint: null, shiftDate };
+  // refix: straight to the Fixer (a waiting job whose SonarQube gate failed on a re-check).
+  async function runJob(job, { refix = false } = {}) {
+    const input = { job: refix ? { ...job, refix: true } : job };
+    current = { jobId: job.id, job, input, runIds: {}, checkpoint: null, shiftDate };
     try {
-      return await finish(job, await runner.run(workflow, { input: { job } }));
+      return await finish(job, await runner.run(workflow, { input }));
     } catch (err) {
       return finish(job, { status: 'failed', statusReason: err.message });
+    }
+  }
+
+  // 0. A kill between closing and reopening a fork PR (SonarQube trigger) leaves it closed:
+  // reopen it before anything else, for the interrupted job and every waiting one.
+  if (ops.reopenPending) {
+    const queue = await readJson(queuePath(), []);
+    const waitingJobs = [...done.values()]
+      .filter((e) => e.status === 'waiting')
+      .map((e) => (Array.isArray(queue) ? queue : []).find((j) => j.id === e.id) ?? baseFromId(e.id))
+      .filter(Boolean);
+    for (const job of [...(saved?.job ? [saved.job] : []), ...waitingJobs]) {
+      try {
+        await ops.reopenPending(job);
+      } catch (err) {
+        logger('night', `${job.id}: could not reopen its PR (${err.message}), trying again at the next re-check`);
+      }
     }
   }
 
@@ -311,6 +396,10 @@ async function runShift(options, hooks = {}) {
 
   // 2. Base first, per target. A base whose CI is green is healthy, needs-human or not.
   const healthy = new Set();
+  // Bases whose empty health-check commit started no CI (e.g. paths-ignore): unknown,
+  // so upgrades build on the default branch and their own CI decides.
+  const unknownBases = new Set();
+  const skippedRepos = new Set();
   // Targets whose base check was deferred (Tirion unavailable): checked again at the next watch.
   const deferredBases = new Set();
   async function checkBaseOf(target) {
@@ -333,8 +422,13 @@ async function runShift(options, hooks = {}) {
     const state = await readJson(jobStatePath(job), {});
     const fixed = (state.attempts ?? []).some((a) => a.status === 'pushed');
     const green = state.ci?.conclusion === 'success';
-    await writeJsonAtomic(jobStatePath(job), { ...state, healthy: green, needsFix: fixed, baseRef: baseRefFor(target, { needsFix: fixed }) });
-    if (green) {
+    const noCi = !green && (done.get(job.id)?.status ?? state.class) === 'no-ci';
+    await writeJsonAtomic(jobStatePath(job), { ...state, healthy: green, baseUnknown: noCi, needsFix: fixed, baseRef: baseRefFor(target, { needsFix: fixed }) });
+    if (noCi) {
+      healthy.add(target.name);
+      unknownBases.add(target.name);
+      logger('night', `${target.name}: base CI unknown (the health-check commit started no CI), upgrades build on ${target.defaultBranch}; their own CI decides`);
+    } else if (green) {
       healthy.add(target.name);
       const on = fixed ? `upgrades build on ${BASE_BRANCH}` : `upgrades build on ${target.defaultBranch}`;
       logger('night', `${target.name}: base CI is green${state.needsHuman ? ` (needs a human: ${state.needsHuman})` : ''}, ${on}`);
@@ -355,11 +449,25 @@ async function runShift(options, hooks = {}) {
       }
     }
   }
+  // A repo with an unknown base whose first upgrade tonight also started no CI: its CI never runs here.
+  function noCiRepo(repo) {
+    if (!unknownBases.has(repo)) return null;
+    const first = [...done.values()].find((e) => e.night === meta.night && !isBaseId(e.id) && repoOfId(e.id) === repo);
+    return first?.status === 'no-ci' ? first : null;
+  }
   async function runQueue() {
     const queue = await readJson(queuePath(), []);
-    for (const job of Array.isArray(queue) ? queue : []) {
-      if (done.has(job.id) || waitForWatch.has(job.id) || !healthy.has(job.repo)) continue;
+    for (const job of roundRobin(Array.isArray(queue) ? queue : [], targets.map((t) => t.name))) {
+      if (done.has(job.id) || waitForWatch.has(job.id) || !healthy.has(job.repo) || skippedRepos.has(job.repo)) continue;
+      const first = noCiRepo(job.repo);
+      if (first) {
+        skippedRepos.add(job.repo);
+        logger('night', `${job.repo}: the base and its first upgrade (${first.id}) both started no CI, skipping the rest of ${job.repo} this shift`);
+        continue;
+      }
       if ((await runJob(job)) === 'stop') return 'stop';
+      // Between jobs: waiting gates, at most once every RECHECK_MS.
+      if ((await recheckWaiting()) === 'stop') return 'stop';
     }
     return 'ok';
   }
@@ -370,26 +478,84 @@ async function runShift(options, hooks = {}) {
   if ((await runQueue()) === 'stop') return stopEarly();
 
   // 4. Keep watch until the shift ends (demo mode stops once the queue is empty).
-  async function recheckWaiting() {
+
+  /**
+   * Re-check every job waiting on a gate, at most once every RECHECK_MS unless
+   * `force`. Cheap first: the full gate only runs once SonarQube has analysed
+   * the head commit, and it asks once (no polling, no sleeping). One log line
+   * per pass. A failed SonarQube gate sends the job back through the workflow
+   * to the Fixer (`refix`), within the usual attempts and MAX_FIXES; with
+   * refix:false (the last pass before the report) it is only ledgered.
+   * Kill-safe: state.refixPending is written before the re-run, so a restart
+   * re-runs it without asking SonarQube again; a running re-fix has its checkpoint.
+   */
+  async function recheckWaiting({ force = false, refix = true } = {}) {
+    if (!force && now() - lastRecheck < RECHECK_MS) return 'ok';
+    const waiting = [...done.values()].filter((e) => e.status === 'waiting' && !waitForWatch.has(e.id));
+    if (waiting.length === 0) return 'ok';
+    lastRecheck = now();
     const queue = await readJson(queuePath(), []);
-    for (const entry of [...done.values()].filter((e) => e.status === 'waiting')) {
+    const notes = [];
+    const toFix = [];
+    let notYet = 0;
+    const at = () => new Date(now()).toISOString();
+    // The ledger keeps the latest entry per id: this one replaces "waiting".
+    const verdict = async (job, g) => {
+      const next = { id: job.id, status: g.status, reason: (g.reasons ?? []).join('; '), night: meta.night, recheck: true, ...(g.prUrl ? { prUrl: g.prUrl } : {}) };
+      await appendLedger(next);
+      done.set(job.id, next);
+      notes.push(`${job.id} ${g.status}`);
+    };
+    for (const entry of waiting) {
       const job = (Array.isArray(queue) ? queue : []).find((j) => j.id === entry.id) ?? baseFromId(entry.id);
       if (!job) continue;
-      const state = await readJson(jobStatePath(job), {});
+      const file = jobStatePath(job);
       try {
-        const g = await ops.gate(job, state.ci);
-        await writeJsonAtomic(jobStatePath(job), { ...state, gate: { ...g, at: new Date(now()).toISOString() } });
-        if (g.status !== 'waiting') {
-          // The ledger keeps the latest entry per id: this one replaces "waiting".
-          const next = { id: job.id, status: g.status, reason: (g.reasons ?? []).join('; '), recheck: true };
-          await appendLedger(next);
-          done.set(job.id, next);
-          logger('night', `${job.id} re-checked: ${g.status}`);
+        // A PR left closed after a SonarQube trigger is reopened before anything else.
+        if (ops.reopenPending && !(await ops.reopenPending(job))) {
+          notes.push(`${job.id} PR still closed, reopen retried next time`);
+          continue;
+        }
+        const state = await readJson(file, {});
+        const head = state.gate?.headSha ?? state.headSha;
+        if (state.refixPending && state.refixPending === head) {
+          // Decided before a restart: no second SonarQube question.
+          if (refix) {
+            toFix.push(job);
+            notes.push(`${job.id} gate-failed, back to the Fixer`);
+          } else await verdict(job, state.gate ?? { status: 'gate-failed', reasons: [] });
+          continue;
+        }
+        const analysis = ops.sonarReady ? await ops.sonarReady(job, state) : { analysed: true };
+        if (!analysis?.analysed) {
+          // Once per head sha: close and reopen the PR to release a queued analysis (no waiting here).
+          if (ops.triggerSonar && state.sonarTrigger?.sha !== head && (await ops.triggerSonar(job, state))) notes.push(`${job.id} PR closed and reopened to trigger SonarQube`);
+          notYet += 1;
+          continue;
+        }
+        const g = await ops.gate(job, state.ci, { recheck: true });
+        const latest = await readJson(file, {});
+        if (g.status === 'waiting') {
+          await writeJsonAtomic(file, { ...latest, gate: { ...g, at: at() } });
+          notYet += 1;
+        } else if (g.status === 'gate-failed' && refix) {
+          // The next Fixer prompt reads the issues from ci.sonarIssues.
+          const { reviewReasons: _old, ...ci } = latest.ci ?? {};
+          await writeJsonAtomic(file, { ...latest, ci: { ...ci, sonarIssues: g.issues ?? [] }, gate: { ...g, at: at() }, refixPending: g.headSha ?? head });
+          toFix.push(job);
+          notes.push(`${job.id} gate-failed, back to the Fixer`);
+        } else {
+          await writeJsonAtomic(file, { ...latest, gate: { ...g, at: at() } });
+          await verdict(job, g);
         }
       } catch (err) {
-        logger('night', `${job.id}: gate re-check failed (${err.message})`);
+        notes.push(`${job.id} re-check failed (${err.message})`);
       }
     }
+    if (notYet > 0) notes.push(`${notYet} not analysed yet`);
+    logger('night', `re-checked ${waiting.length} waiting gate${waiting.length === 1 ? '' : 's'}: ${notes.join('; ')}`);
+    for (const job of toFix) if ((await runJob(job, { refix: true })) === 'stop') return 'stop';
+    return 'ok';
   }
   if (!options.stopWhenIdle) {
     let nextWatch = now() + watchMs;
@@ -411,13 +577,14 @@ async function runShift(options, hooks = {}) {
         await scoutAll();
         // Deferred jobs have no ledger entry, so the queue runs them again here.
         if ((await runQueue()) === 'stop') return stopEarly();
-        await recheckWaiting();
+        if ((await recheckWaiting()) === 'stop') return stopEarly();
         nextWatch += watchMs;
       }
     }
   }
 
-  // 5. Morning.
+  // 5. Morning: one last look at the waiting gates (no new Fixer runs after SHIFT_END), then the report.
+  await recheckWaiting({ force: true, refix: false });
   await morning();
   return 0;
 }

@@ -10,7 +10,7 @@ import { buildTask, FixerConfigError, interpretRun } from '../src/agents/fixer.m
 import { baseStatePath, upgradeStatePath } from '../src/agents/prep.mjs';
 import { report } from '../src/agents/reporter.mjs';
 import { localDate, log, shiftDate } from '../src/log.mjs';
-import { nightPath, runNight, shiftEndAfter } from '../src/night.mjs';
+import { nightPath, roundRobin, runNight, shiftEndAfter } from '../src/night.mjs';
 import { checkpointPath, ledgerPath, queuePath, readJson, readLedger, writeJsonAtomic } from '../src/state.mjs';
 import { createUpgradeWorkflow, progressOf } from '../src/workflow.mjs';
 
@@ -120,11 +120,18 @@ function stubOps(script) {
       calls.push(`fix ${job.base ? 'base' : 'upgrade'}`);
       return script.fix(job);
     },
-    gate: async (job) => {
-      calls.push(`gate ${job.base ? 'base' : 'upgrade'}`);
-      return script.gate?.(job) ?? { status: 'passed', reasons: [], issues: [], prUrl: 'u' };
+    // A re-check of a waiting gate is recorded as "recheck", the workflow's gate as "gate".
+    gate: async (job, ci, opts = {}) => {
+      calls.push(`${opts.recheck ? 'recheck' : 'gate'} ${job.base ? 'base' : 'upgrade'}`);
+      return script.gate?.(job, opts) ?? { status: 'passed', reasons: [], issues: [], prUrl: 'u' };
     },
   };
+  if (script.sonarReady) {
+    ops.sonarReady = async (job, state) => {
+      calls.push(`sonar ${job.base ? 'base' : 'upgrade'}`);
+      return script.sonarReady(job, state);
+    };
+  }
   if (script.review) {
     ops.review = async (job, state) => {
       calls.push(`review ${job.base ? 'base' : 'upgrade'} ${String(state.headSha).slice(0, 3)}`);
@@ -722,6 +729,287 @@ describe('night: routes', () => {
     assert.equal(calls.filter((c) => c === 'prep demo#1@ccccccc').length, 2, 'the job started again');
     assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'passed');
     assert.ok(!existsSync(checkpointPath()));
+  });
+
+  // ---- SonarQube waiting gates: short in the workflow, re-checked later
+  const lastEntry = async (id) => (await readLedger()).filter((e) => e.id === id).at(-1);
+
+  it('a gate stuck on SonarQube does not delay the next job; a later re-check (cheap check first, no polling) passes it', async () => {
+    let ready = false;
+    const { ops, calls } = stubOps({
+      queue: [JOB, JOB2],
+      ci: () => green(),
+      fix: () => ({ status: 'gave-up' }),
+      gate: (job, opts) => (job.upstreamPr === 1 && !opts.recheck ? { status: 'waiting', reasons: ['SonarQube has not analysed the head of PR 1'], issues: [] } : undefined),
+      sonarReady: () => {
+        const analysed = ready;
+        ready = true;
+        return { analysed };
+      },
+    });
+    const { code, logs } = await watched(ops, 45);
+    assert.equal(code, 0);
+    const firstGate = calls.indexOf('gate upgrade');
+    assert.deepEqual(calls.slice(firstGate, firstGate + 3), ['gate upgrade', 'sonar upgrade', 'prep demo#2@eeeeeee'], 'the next job starts right away');
+    assert.equal(calls.filter((c) => c === 'sonar upgrade').length, 2, 'after job 1, not after job 2 (5 min throttle), then at the watch');
+    assert.equal(calls.filter((c) => c === 'recheck upgrade').length, 1, 'the full gate only once the head is analysed');
+    assert.ok(logs.includes('night re-checked 1 waiting gate: 1 not analysed yet'), logs.join('\n'));
+    assert.ok(logs.includes('night re-checked 1 waiting gate: demo#1@ccccccc passed'));
+    assert.equal((await lastEntry(JOB.id)).status, 'passed');
+    assert.equal((await lastEntry(JOB2.id)).status, 'passed');
+  });
+
+  const ISSUE = { rule: 'S1128', message: 'Remove this unused import', file: 'src/a.js', line: 1 };
+  // The upgrade is red until the Fixer pushes; the workflow's first gate waits, a re-check finds the gate failed.
+  function sonarFailNight({ onFix, onWait } = {}) {
+    let workflowGates = 0;
+    let pushes = 0;
+    const prompts = [];
+    const stub = stubOps({
+      ci: (job, sha) => (job.base || sha !== 'd'.repeat(40) ? green() : red('TypeError: x')),
+      fix: async (job) => {
+        await onFix?.(pushes);
+        const state = await readJson(upgradeStatePath('demo', 1), {});
+        prompts.push(buildTask({ job, ci: state.ci, attempt: (state.fixAttempts ?? 0) + 1, originalCi: state.originalCi ?? state.ci }));
+        pushes += 1;
+        return counted(job, { status: 'pushed', sha: `${pushes}`.repeat(40) });
+      },
+      gate: (job, opts) => {
+        if (job.base) return undefined;
+        if (opts.recheck) return { status: 'gate-failed', reasons: ['new_coverage is 50'], issues: [ISSUE] };
+        workflowGates += 1;
+        return workflowGates === 1 ? { status: 'waiting', reasons: ['not analysed yet'], issues: [] } : undefined;
+      },
+      sonarReady: () => ({ analysed: true }),
+    });
+    const wait = stub.ops.waitForCi;
+    stub.ops.waitForCi = async (job, sha, o) => {
+      await onWait?.(job, sha);
+      return wait(job, sha, o);
+    };
+    return { ...stub, prompts };
+  }
+
+  it('a waiting gate that a re-check finds failed goes back to the Fixer with the SonarQube issues', async () => {
+    const { ops, calls, prompts } = sonarFailNight();
+    const { code, logs } = await watched(ops, 45);
+    assert.equal(code, 0);
+    const at = calls.indexOf('recheck upgrade');
+    // The re-check right after the job (no watch needed) sends it back to the Fixer.
+    assert.deepEqual(calls.slice(at - 1, at + 4), ['sonar upgrade', 'recheck upgrade', 'fix upgrade', 'wait upgrade 222 []', 'gate upgrade']);
+    assert.ok(prompts[1].includes('SonarQube rejected it:\n- src/a.js:1 Remove this unused import (S1128)'), prompts[1]);
+    assert.ok(logs.includes('night re-checked 1 waiting gate: demo#1@ccccccc gate-failed, back to the Fixer'), logs.join('\n'));
+    assert.equal((await lastEntry(JOB.id)).status, 'passed');
+    assert.equal((await readJson(nightPath())).fixesUsed, 2, 'the re-fix used MAX_FIXES like any attempt');
+    assert.ok(!('refixPending' in (await readJson(upgradeStatePath('demo', 1)))));
+  });
+
+  it('a waiting job that passed CI without a fix and fails a re-check reaches the Fixer on attempt 1 with the SonarQube issues, not "CI fails"', async () => {
+    let workflowGates = 0;
+    const prompts = [];
+    const { ops, calls } = stubOps({
+      ci: () => green(),
+      fix: async (job) => {
+        const state = await readJson(upgradeStatePath('demo', 1), {});
+        const attempt = (state.fixAttempts ?? 0) + 1;
+        prompts.push({ attempt, task: buildTask({ job, ci: state.ci, attempt, originalCi: state.originalCi ?? state.ci }) });
+        return counted(job, { status: 'pushed', sha: '1'.repeat(40) });
+      },
+      gate: (job, opts) => {
+        if (job.base) return undefined;
+        if (opts.recheck) return { status: 'gate-failed', reasons: ['1 unresolved SonarQube issue'], issues: [ISSUE] };
+        workflowGates += 1;
+        return workflowGates === 1 ? { status: 'waiting', reasons: ['not analysed yet'], issues: [] } : undefined;
+      },
+      sonarReady: () => ({ analysed: true }),
+    });
+    const { code } = await watched(ops, 45);
+    assert.equal(code, 0);
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 1);
+    assert.equal(prompts[0].attempt, 1);
+    assert.match(prompts[0].task, /^This repo's CI passes after upgrading chai, but SonarQube rejected the upgrade\./);
+    assert.ok(prompts[0].task.includes('What SonarQube found:\n- src/a.js:1 Remove this unused import (S1128)'), prompts[0].task);
+    assert.doesNotMatch(prompts[0].task, /CI fails|failing CI log/);
+    assert.equal((await lastEntry(JOB.id)).status, 'passed');
+  });
+
+  it('a failed re-check out of attempts gives up instead of calling the Fixer', async () => {
+    const { ops, calls } = sonarFailNight();
+    await watched(ops, 45, { maxAttempts: 1 });
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 1);
+    const entry = await lastEntry(JOB.id);
+    assert.equal(entry.status, 'gave-up');
+    assert.match(entry.reason, /after 1 Tirion attempt: the SonarQube quality gate failed/);
+  });
+
+  // Put back what a kill left: the checkpoint (or none), the ledger, the job state; night.json is gone.
+  async function asIfKilled(snap) {
+    if (snap.checkpoint) await writeJsonAtomic(checkpointPath(), snap.checkpoint);
+    else await fs.rm(checkpointPath(), { force: true });
+    await fs.writeFile(ledgerPath(), snap.ledger);
+    await writeJsonAtomic(upgradeStatePath('demo', 1), snap.state);
+    await fs.rm(nightPath(), { force: true });
+  }
+  const snapshot = async (withCheckpoint) => ({
+    checkpoint: withCheckpoint ? await readJson(checkpointPath()) : null,
+    ledger: await fs.readFile(ledgerPath(), 'utf8'),
+    state: await readJson(upgradeStatePath('demo', 1)),
+  });
+  const passingOps = () =>
+    stubOps({
+      ci: () => green(),
+      fix: (job) => counted(job, { status: 'pushed', sha: '3'.repeat(40) }),
+      gate: (job, opts) => (opts.recheck ? assert.fail('SonarQube is not asked again') : undefined),
+      sonarReady: () => assert.fail('SonarQube is not asked again'),
+    });
+
+  it('kill during the re-fix after the Fixer pushed: the resume neither re-checks nor runs the Fixer again', async () => {
+    let snap = null;
+    const first = sonarFailNight({ onWait: async (job, sha) => (sha === '2'.repeat(40) && !snap ? (snap = await snapshot(true)) : null) });
+    await watched(first.ops, 45);
+    assert.deepEqual(snap.checkpoint.checkpoint.nextNodeIds, ['recheck_ci']);
+    await asIfKilled(snap);
+
+    const { ops, calls } = passingOps();
+    const { code, logs } = await watched(ops, 45);
+    assert.equal(code, 0);
+    assert.ok(logs.includes('night picked up again from step 5 of 7 (demo#1@ccccccc): recheck_ci'), logs.join('\n'));
+    assert.ok(!calls.includes('fix upgrade') && !calls.some((c) => c.startsWith('sonar') || c.startsWith('recheck')), calls.join(' | '));
+    assert.equal((await lastEntry(JOB.id)).status, 'passed');
+    assert.ok(!('refixPending' in (await readJson(upgradeStatePath('demo', 1)))));
+  });
+
+  it('kill right after a re-check decided on a re-fix: the restart re-fixes without asking SonarQube again', async () => {
+    let snap = null;
+    const first = sonarFailNight({ onFix: async (pushes) => (pushes === 1 && !snap ? (snap = await snapshot(false)) : null) });
+    await watched(first.ops, 45);
+    assert.ok(snap.state.refixPending);
+    await asIfKilled(snap);
+
+    const { ops, calls } = passingOps();
+    const { code, logs } = await watched(ops, 45);
+    assert.equal(code, 0);
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 1, calls.join(' | '));
+    assert.ok(logs.includes('night re-checked 1 waiting gate: demo#1@ccccccc gate-failed, back to the Fixer'), logs.join('\n'));
+    assert.equal((await lastEntry(JOB.id)).status, 'passed');
+  });
+
+  it('the last re-check before the report ledgers a result but starts no Fixer', async () => {
+    const { ops, calls } = sonarFailNight();
+    // Not analysed at the re-check after the job; analysed by the last one.
+    let asked = 0;
+    ops.sonarReady = async () => ({ analysed: ++asked > 1 });
+    const { logs } = await night(ops);
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 1);
+    assert.equal((await lastEntry(JOB.id)).status, 'gate-failed');
+    assert.ok(logs.indexOf('report') > logs.findIndex((l) => l.startsWith('night re-checked')), logs.join('\n'));
+  });
+
+  // ---- bases whose health-check commit starts no CI
+  const noCi = () => ({ conclusion: 'no-ci', failedJobs: [], logExcerpt: '', runIds: [] });
+
+  it('a no-ci base is unknown: its upgrades build on the default branch and their own CI decides', async () => {
+    const { ops, calls } = stubOps({ ci: (job) => (job.base ? noCi() : green()), fix: () => ({ status: 'gave-up' }) });
+    const { code, logs } = await night(ops);
+    assert.equal(code, 0);
+    assert.ok(logs.includes('night demo: base CI unknown (the health-check commit started no CI), upgrades build on master; their own CI decides'), logs.join('\n'));
+    assert.ok(calls.includes('scout') && calls.includes('gate upgrade'));
+    const base = await readJson(baseStatePath('demo'));
+    assert.deepEqual([base.baseUnknown, base.baseRef, base.healthy], [true, 'master', false]);
+    assert.equal((await lastEntry(JOB.id)).status, 'passed');
+  });
+
+  it('a no-ci base whose first upgrade is also no-ci skips the rest of that repo', async () => {
+    const { ops, calls } = stubOps({ queue: [JOB, JOB2], ci: () => noCi(), fix: () => ({ status: 'gave-up' }) });
+    const { code, logs } = await night(ops);
+    assert.equal(code, 0);
+    assert.ok(calls.includes('prep demo#1@ccccccc') && !calls.includes('prep demo#2@eeeeeee'), calls.join(' | '));
+    assert.equal((await lastEntry(JOB.id)).status, 'no-ci');
+    assert.equal(await lastEntry(JOB2.id), undefined);
+    assert.ok(logs.includes('night demo: the base and its first upgrade (demo#1@ccccccc) both started no CI, skipping the rest of demo this shift'), logs.join('\n'));
+  });
+
+  // ---- round-robin
+  const OTHER = { ...TARGET, name: 'other', fork: 'me/other', sonarProjectKey: 'me_other' };
+  const job = (repo, n) => ({ ...JOB, id: `${repo}#${n}@aaaaaaa`, repo, upstreamPr: n });
+
+  it('roundRobin: first of each repo, then second of each, repos in targets order, order kept within a repo', () => {
+    const queue = [job('other', 1), job('demo', 1), job('demo', 2), job('other', 2), job('demo', 3)];
+    assert.deepEqual(roundRobin(queue, ['demo', 'other']).map((j) => j.id), ['demo#1@aaaaaaa', 'other#1@aaaaaaa', 'demo#2@aaaaaaa', 'other#2@aaaaaaa', 'demo#3@aaaaaaa']);
+    assert.deepEqual(roundRobin([job('x', 1), job('demo', 1)], ['demo']).map((j) => j.repo), ['demo', 'x'], 'unknown repos go last');
+  });
+
+  it('the night runs the queue round-robin, and in the same order after a restart', async () => {
+    const queue = [job('other', 1), job('demo', 1), job('demo', 2), job('other', 2), job('demo', 3)];
+    const preps = (calls) => calls.filter((c) => c.startsWith('prep') && !c.includes('#base')).map((c) => c.slice(5));
+    const first = stubOps({ queue, ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    await night(first.ops, { targets: [TARGET, OTHER] });
+    assert.deepEqual(preps(first.calls), ['demo#1@aaaaaaa', 'other#1@aaaaaaa', 'demo#2@aaaaaaa', 'other#2@aaaaaaa', 'demo#3@aaaaaaa']);
+
+    // As if killed after the second job: the ledger keeps the bases and the first two jobs.
+    const lines = (await fs.readFile(ledgerPath(), 'utf8')).trim().split('\n');
+    await fs.writeFile(ledgerPath(), `${lines.slice(0, 4).join('\n')}\n`);
+    await fs.rm(nightPath(), { force: true });
+    // The Scout re-writes each repo's jobs, so other's jobs now come last in queue.json.
+    const rescouted = [job('demo', 1), job('demo', 2), job('demo', 3), job('other', 1), job('other', 2)];
+    const second = stubOps({ queue: rescouted, ci: () => green(), fix: () => ({ status: 'gave-up' }) });
+    await night(second.ops, { targets: [TARGET, OTHER] });
+    assert.deepEqual(preps(second.calls), ['demo#2@aaaaaaa', 'other#2@aaaaaaa', 'demo#3@aaaaaaa']);
+  });
+
+  // ---- releasing a queued SonarQube analysis from a re-check
+  function stuckNight() {
+    const stub = stubOps({
+      queue: [JOB, JOB2],
+      ci: () => green(),
+      fix: () => ({ status: 'gave-up' }),
+      gate: (job, opts) => (job.upstreamPr === 1 && !opts.recheck ? { status: 'waiting', reasons: ['SonarQube has not analysed the head of PR 1'], issues: [] } : undefined),
+      sonarReady: () => ({ analysed: false }),
+    });
+    // Like the real trigger: once per head sha, saved in the job state, no sleeping.
+    stub.ops.triggerSonar = async (job, state) => {
+      stub.calls.push(`trigger ${job.id}`);
+      const file = upgradeStatePath(job.repo, job.upstreamPr);
+      await writeJsonAtomic(file, { ...(await readJson(file, {})), sonarTrigger: { sha: state.headSha, pr: 1 } });
+      return true;
+    };
+    stub.ops.reopenPending = async (job) => {
+      stub.calls.push(`reopen ${job.id}`);
+      return true;
+    };
+    return stub;
+  }
+
+  it('a re-check closes and reopens a still-unanalysed PR once per head sha, and the next job still starts at once', async () => {
+    const { ops, calls } = stuckNight();
+    const { code, logs } = await watched(ops, 45);
+    assert.equal(code, 0);
+    const at = calls.indexOf('gate upgrade');
+    assert.deepEqual(calls.slice(at, at + 5), ['gate upgrade', 'reopen demo#1@ccccccc', 'sonar upgrade', 'trigger demo#1@ccccccc', 'prep demo#2@eeeeeee']);
+    assert.equal(calls.filter((c) => c.startsWith('trigger')).length, 1, 'not again at the watch or the last re-check: same head sha');
+    assert.equal(calls.filter((c) => c === 'sonar upgrade').length, 3, 'after job 1, at the watch, before the report');
+    assert.ok(logs.includes('night re-checked 1 waiting gate: demo#1@ccccccc PR closed and reopened to trigger SonarQube; 1 not analysed yet'), logs.join('\n'));
+    assert.equal((await lastEntry(JOB.id)).status, 'waiting');
+    assert.equal(calls.filter((c) => c.startsWith('wait upgrade')).length, 2, 'one CI wait per job: the reopen does not make the night wait for CI again');
+  });
+
+  it('the next start reopens PRs a kill left closed before anything else; a PR still closed is skipped by the re-check', async () => {
+    const first = stuckNight();
+    await night(first.ops);
+    assert.equal((await lastEntry(JOB.id)).status, 'waiting');
+
+    const { ops, calls } = stuckNight();
+    // The reopen keeps failing (GitHub down): the start tries, and so does every re-check.
+    ops.reopenPending = async (job) => {
+      calls.push(`reopen ${job.id}`);
+      return false;
+    };
+    await fs.rm(nightPath(), { force: true });
+    const { logs } = await night(ops);
+    assert.equal(calls[0], 'reopen demo#1@ccccccc', 'before the fork sync and the base check');
+    assert.equal(calls.filter((c) => c === 'reopen demo#1@ccccccc').length, 2, 'at the start and at the last re-check');
+    assert.ok(logs.includes('night re-checked 1 waiting gate: demo#1@ccccccc PR still closed, reopen retried next time'), logs.join('\n'));
+    assert.ok(!calls.some((c) => c.startsWith('sonar') || c.startsWith('trigger')), 'nothing else happens to a closed PR');
   });
 
   it('keeps watch until SHIFT_END: heartbeat, re-scout, then the Reporter', async () => {

@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { loadEnv } from './env.mjs';
 import { createGitHub } from './github.mjs';
 import { localDate, log } from './log.mjs';
+import { loadStateFiles } from './agents/reporter.mjs';
 import { rememberLesson } from './memory.mjs';
 
 const GATE_MARKER = '<!-- night-shift-gate';
@@ -37,12 +38,23 @@ export function closingComment(comments = []) {
  * their closing comments as lessons. Returns {reviewed, learned, skipped}.
  * options: targets, gh, logger, night.
  */
-export async function review({ targets = [], gh = createGitHub(), logger = log, night = localDate(), store } = {}) {
+export async function review({ targets = [], gh = createGitHub(), logger = log, night = localDate(), store, states } = {}) {
   const out = { reviewed: 0, learned: 0, skipped: 0, prs: [] };
+  // PRs the crew itself closed to trigger SonarQube and has not reopened yet: not a reviewer's close.
+  const jobStates = states ?? (await loadStateFiles().catch(() => ({})));
+  const crewClosed = new Set(
+    Object.entries(jobStates)
+      .filter(([, s]) => s?.reopenPending?.pr)
+      .map(([key, s]) => `${key.split('#')[0]}#${s.reopenPending.pr}`),
+  );
   for (const target of targets) {
     const pulls = await gh.getAll(`/repos/${target.fork}/pulls?state=closed&labels=night-shift&per_page=100`);
     for (const pr of pulls) {
       if (pr.state !== 'closed' || pr.merged_at) continue;
+      if (crewClosed.has(`${target.name}#${pr.number}`)) {
+        logger('review', `${target.name}#${pr.number}: closed by the crew to trigger SonarQube, not a review; skipped`);
+        continue;
+      }
       out.reviewed++;
       const comments = await gh.getAll(`/repos/${target.fork}/issues/${pr.number}/comments?per_page=100`);
       const closing = closingComment(comments);

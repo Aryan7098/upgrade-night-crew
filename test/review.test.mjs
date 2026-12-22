@@ -97,6 +97,17 @@ describe('review: closing comments become repo lessons', () => {
     assert.equal((await loadLessons('barrelsby', { store: openMemory() })).length, 1);
   });
 
+  it('a PR the crew closed to trigger SonarQube and has not reopened yet is not a review', async () => {
+    const gh = stubGh({
+      '/repos/Aryan7098/barrelsby/pulls?state=closed&labels=night-shift&per_page=100': [{ number: 22, state: 'closed', merged_at: null }],
+      '/repos/Aryan7098/leasot/pulls?state=closed&labels=night-shift&per_page=100': [],
+    });
+    const states = { 'barrelsby#727': { reopenPending: { pr: 22, sha: 'abc' } } };
+    const out = await review({ targets, gh, logger: quiet, states });
+    assert.deepEqual([out.reviewed, out.learned], [0, 0]);
+    assert.ok(!gh.calls.some((r) => r.includes('/issues/22/')), 'its comments are never read');
+  });
+
   it('an empty review learns nothing', async () => {
     const gh = stubGh({
       '/repos/Aryan7098/barrelsby/pulls?state=closed&labels=night-shift&per_page=100': [],

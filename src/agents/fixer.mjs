@@ -245,6 +245,24 @@ function previousAttemptSection(ci, attempt) {
 }
 
 /**
+ * Why a first attempt is here although CI passed: SonarQube's issues or the
+ * Gatekeeper's reasons on `ci`, as {who, lines}, or null for a real CI failure.
+ */
+function gateRejection(ci) {
+  const issues = ci?.sonarIssues;
+  if (issues !== undefined && issues !== null && (!Array.isArray(issues) || issues.length > 0)) {
+    return { who: 'SonarQube', lines: ['What SonarQube found:', sonarText(issues)] };
+  }
+  if (Array.isArray(ci?.gateReasons) && ci.gateReasons.length > 0) {
+    return { who: 'the Gatekeeper', lines: ['Why the Gatekeeper rejected it:', ...ci.gateReasons.map((reason) => `- ${reason}`)] };
+  }
+  if (Array.isArray(issues) && ci?.conclusion === 'success') {
+    return { who: 'SonarQube', lines: ['SonarQube listed no individual issues: a quality-gate condition (such as coverage on new code) failed.'] };
+  }
+  return null;
+}
+
+/**
  * The task Tirion gets. `ci` is the latest CI result ({logExcerpt}, or
  * {sonarIssues} when the quality gate sent the work back); `originalCi` is the
  * one that sent the job to the Fixer (defaults to `ci`); `earlierAttempts` is
@@ -252,6 +270,23 @@ function previousAttemptSection(ci, attempt) {
  */
 export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = undefined, earlierAttempts = [] }) {
   const first = originalCi ?? ci;
+  // Attempt 1 after a gate rejection: CI passed, so there is no failing log to show.
+  const rejected = attempt < 2 ? gateRejection(ci) : null;
+  if (isBase(job) && rejected) {
+    return [
+      `This repo's CI passes on the base branch, but ${rejected.who} rejected the base check. Fix what it found; keep the CI passing.`,
+      '',
+      ...rejected.lines,
+      '',
+      ...lessonsSection(lessons),
+      ...earlierAttemptsSection(earlierAttempts, attempt),
+      NO_SHELL_RULE,
+      STAY_INSIDE_RULE,
+      NO_LOCKFILE_RULE,
+      '',
+      REPLY_INSTRUCTION,
+    ].join('\n');
+  }
   if (isBase(job)) {
     return [
       "This repo's CI fails before any upgrade. Fix the CI so it runs on supported runners: here's the log:",
@@ -270,12 +305,11 @@ export function buildTask({ job, ci, attempt = 1, lessons = [], originalCi = und
     ].join('\n');
   }
   const changes = (job.packages ?? []).map(packageChange).join(', ') || job.title;
+  const opening = rejected
+    ? [`This repo's CI passes after upgrading ${changes}, but ${rejected.who} rejected the upgrade. Fix what it found and keep the new version.`, '', ...rejected.lines, '']
+    : [`This repo's CI fails after upgrading ${changes}. Make the code work with the new version.`, '', 'Here is the failing CI log:', fenced(first?.logExcerpt), ''];
   return [
-    `This repo's CI fails after upgrading ${changes}. Make the code work with the new version.`,
-    '',
-    'Here is the failing CI log:',
-    fenced(first?.logExcerpt),
-    '',
+    ...opening,
     "Here are the upgrade's release notes from the Dependabot PR:",
     trimBytes(job.body, BODY_MAX_BYTES).trim() || '(none)',
     '',

@@ -7,10 +7,11 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { baseDependency, baseFixBody, dependsOnBaseLine, withoutNeedsHuman } from '../src/agents/fixer.mjs';
-import { beforeKeyLines, checkDiffPolicy, costLine, gate, npmLockfiles, parseCommitFiles, parseDiff, READY_LABEL, reviewLine } from '../src/agents/gatekeeper.mjs';
+import { beforeKeyLines, checkDiffPolicy, costLine, gate, isCrewPr, npmLockfiles, parseCommitFiles, parseDiff, READY_LABEL, reviewLine } from '../src/agents/gatekeeper.mjs';
 import { createGitHub } from '../src/github.mjs';
+import { WORKFLOW_SONAR } from '../src/night.mjs';
 import { createSonar } from '../src/sonar.mjs';
-import { writeJsonAtomic } from '../src/state.mjs';
+import { readJson, writeJsonAtomic } from '../src/state.mjs';
 import { stubFetch } from './fixtures/stub-fetch.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -155,6 +156,9 @@ const QG = '/api/qualitygates/project_status?projectKey=Aryan7098_passport-saml&
 const ISSUES = '/api/issues/search?componentKeys=Aryan7098_passport-saml&pullRequest=13&resolved=false&ps=100';
 const notFound = { status: 404, body: { errors: [{ msg: "Component 'Aryan7098_passport-saml' of pull request '13' not found" }] } };
 const gateStatus = (status, conditions = []) => ({ body: { projectStatus: { status, conditions } } });
+const PR_LIST = '/api/project_pull_requests/list?project=Aryan7098_passport-saml';
+// SonarQube's PR list with PR 13's last analysed commit.
+const analysedAt = (sha) => ({ body: { pullRequests: [{ key: '12', commit: { sha: HEAD } }, ...(sha ? [{ key: '13', commit: { sha } }] : [])] } });
 const prList = [{ number: 13, node_id: 'PR_kw13', draft: true, html_url: `https://github.com/${target.fork}/pull/13`, labels: [{ name: 'night-shift' }] }];
 const state = {
   history: [
@@ -183,6 +187,7 @@ function setup(sonarRoutes, { comments = [], diff, breaking, commits } = {}) {
     [`${FORK}/issues/13/labels`]: { body: [] },
     [`${FORK}/issues/13/comments?per_page=100`]: { body: comments },
     [`${FORK}/issues/13/comments`]: { status: 201, body: { id: 1 } },
+    [PR_LIST]: analysedAt(HEAD),
     ...sonarRoutes,
   });
   const fakeGit = stubGit({ diff, breaking, commits });
@@ -297,6 +302,168 @@ describe('gate', () => {
     assert.deepEqual(result.reasons, ['SonarQube has not analysed PR 13']);
     assert.equal(s.elapsedMin(), 30);
     assert.deepEqual(s.posted(), [], 'not marked ready, no comment');
+  });
+
+  it('a stale analysis (the commit before the fix) with OK never passes: waiting, and the gate is never read', async () => {
+    const s = setup({ [PR_LIST]: analysedAt(TIP), [QG]: gateStatus('OK') });
+    const result = await gate(job, greenCi, s.options);
+    assert.equal(result.status, 'waiting');
+    assert.deepEqual(result.reasons, ['SonarQube has not analysed the head of PR 13 (analysed e0e0e0e, head f1f1f1f)']);
+    assert.ok(!s.calls.some((c) => c.key === QG), 'project_status is not asked for a stale analysis');
+    assert.deepEqual(s.posted(), [], 'not marked ready, no comment');
+    assert.ok(s.logs.some((l) => l.includes('analysed e0e0e0e, head f1f1f1f')), 'both short shas are logged');
+  });
+
+  it('a stale analysis with ERROR never fails the gate either; a missing PR entry is waiting too', async () => {
+    const s = setup({ [PR_LIST]: analysedAt(TIP), [QG]: gateStatus('ERROR', [{ status: 'ERROR', metricKey: 'new_coverage' }]), [ISSUES]: { body: { issues: [] } } });
+    const result = await gate(job, greenCi, s.options);
+    assert.equal(result.status, 'waiting');
+    assert.deepEqual(result.issues, []);
+    assert.ok(!s.calls.some((c) => c.key === QG || c.key === ISSUES));
+    assert.deepEqual(s.comments(), []);
+
+    const missing = setup({ [PR_LIST]: analysedAt(null), [QG]: gateStatus('OK') });
+    const none = await gate(job, greenCi, missing.options);
+    assert.deepEqual([none.status, none.reasons], ['waiting', ['SonarQube has not analysed the head of PR 13 (analysed none, head f1f1f1f)']]);
+  });
+
+  it('once SonarQube has analysed the head sha, its gate result counts', async () => {
+    const s = setup({ [PR_LIST]: [analysedAt(TIP), analysedAt(HEAD)], [QG]: gateStatus('OK') });
+    const result = await gate(job, greenCi, s.options);
+    assert.equal(result.status, 'passed');
+    assert.deepEqual(s.waits, [120_000]);
+    assert.equal(s.calls.filter((c) => c.key === QG).length, 1, 'the gate is read only for the head commit');
+  });
+
+  it("the workflow's gate polls every 30 s for at most 4 min; a re-check asks once and never sleeps", async () => {
+    const s = setup({ [PR_LIST]: analysedAt(TIP) });
+    const result = await gate(job, greenCi, { ...s.options, sonarPollMin: WORKFLOW_SONAR.pollMin, sonarTimeoutMin: WORKFLOW_SONAR.timeoutMin });
+    assert.equal(result.status, 'waiting');
+    assert.equal(s.elapsedMin(), 4);
+    assert.ok(s.waits.length === 8 && s.waits.every((ms) => ms === 30_000), String(s.waits));
+
+    const once = setup({ [PR_LIST]: analysedAt(TIP) });
+    await gate(job, greenCi, { ...once.options, sonarTimeoutMin: 0 });
+    assert.deepEqual(once.waits, []);
+    assert.equal(once.calls.filter((c) => c.key === PR_LIST).length, 1);
+  });
+
+  // ---- a queued SonarQube analysis released by closing and reopening the crew's fork PR
+  const PR13 = `${FORK}/pulls/13`;
+  const OPEN_PRS = `${FORK}/pulls?state=open&head=${encodeURIComponent('Aryan7098:night-shift/pr-994')}`;
+  const crewPr = { ...prList[0], state: 'open', head: { ref: 'night-shift/pr-994', sha: HEAD, repo: { full_name: target.fork } }, base: { repo: { full_name: target.fork } } };
+  const workflowGate = { sonarPollMin: WORKFLOW_SONAR.pollMin, sonarTimeoutMin: WORKFLOW_SONAR.timeoutMin, sonarNudgeAfterMin: WORKFLOW_SONAR.nudgeAfterMin, sonarAfterNudgeMin: WORKFLOW_SONAR.afterNudgeMin };
+  const stateChanges = (s) => s.calls.filter((c) => c.method === 'PATCH' && c.key === PR13 && 'state' in JSON.parse(c.body)).map((c) => JSON.parse(c.body));
+  const stuck = Array.from({ length: 4 }, () => analysedAt(TIP));
+  const nudgeLine = 'gate passport-saml#994: SonarQube has not analysed f1f1f1f after 90 s, closed and reopened PR 13 to trigger it';
+
+  it('no analysis of the head after 90 s: closes and reopens the crew PR once, the analysis arrives and the gate passes', async () => {
+    const s = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: [...stuck, analysedAt(HEAD)], [QG]: gateStatus('OK'), [PR13]: { body: {} } });
+    const result = await gate(job, greenCi, { ...s.options, ...workflowGate });
+    assert.equal(result.status, 'passed');
+    assert.equal(result.headSha, HEAD, 'the result is for the head sha');
+    assert.deepEqual(stateChanges(s), [{ state: 'closed' }, { state: 'open' }], 'only state changes: no draft, no body');
+    assert.ok(s.logs.includes(nudgeLine), s.logs.join('\n'));
+    assert.equal(s.elapsedMin(), 2, 'one more 30 s poll after the reopen');
+    const saved = await readJson(s.options.statePath);
+    assert.equal(saved.sonarTrigger.sha, HEAD);
+    assert.ok(!('reopenPending' in saved), 'cleared after the reopen');
+    assert.ok(!s.comments().some((c) => /closed|reopen/i.test(c)), 'no comment about it');
+  });
+
+  it('still not analysed after the reopen: waiting after 3 more minutes, never a result', async () => {
+    const s = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: analysedAt(TIP), [QG]: gateStatus('OK'), [PR13]: { body: {} } });
+    const result = await gate(job, greenCi, { ...s.options, ...workflowGate });
+    assert.equal(result.status, 'waiting');
+    assert.equal(s.elapsedMin(), 4.5, '90 s, then 3 min');
+    assert.ok(!s.calls.some((c) => c.key === QG));
+    assert.equal(stateChanges(s).length, 2);
+  });
+
+  it('only once per head sha, also after a restart (the trigger is saved in the job state)', async () => {
+    const routes = { [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: analysedAt(TIP), [PR13]: { body: {} } };
+    const first = setup(routes);
+    await gate(job, greenCi, { ...first.options, ...workflowGate });
+    const again = setup(routes);
+    const result = await gate(job, greenCi, { ...again.options, ...workflowGate, statePath: first.options.statePath });
+    assert.equal(result.status, 'waiting');
+    assert.deepEqual(stateChanges(again), [], 'not closed a second time');
+    assert.equal(again.elapsedMin(), 4);
+  });
+
+  it('a kill between close and reopen: the next gate reopens the PR before anything else', async () => {
+    const s = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR13]: [{ body: { ...crewPr, state: 'closed' } }, { body: {} }], [QG]: gateStatus('OK') });
+    await writeJsonAtomic(s.options.statePath, { reopenPending: { pr: 13, sha: HEAD }, sonarTrigger: { sha: HEAD, pr: 13 } });
+    const result = await gate(job, greenCi, { ...s.options, ...workflowGate });
+    assert.equal(result.status, 'passed');
+    assert.deepEqual(stateChanges(s), [{ state: 'open' }]);
+    assert.ok(s.calls.findIndex((c) => c.key === PR13) < s.calls.findIndex((c) => c.key === OPEN_PRS), 'reopened before looking for open PRs');
+    assert.ok(!('reopenPending' in (await readJson(s.options.statePath))));
+    assert.ok(s.logs.includes('gate passport-saml#994: reopened PR 13, left closed after closing it to trigger SonarQube'), s.logs.join('\n'));
+  });
+
+  it('a failed reopen is retried at once, and after three failures by the next gate', async () => {
+    const once = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: [...stuck, analysedAt(HEAD)], [QG]: gateStatus('OK'), [PR13]: [{ body: {} }, { status: 422, body: { message: 'boom' } }, { body: {} }] });
+    assert.equal((await gate(job, greenCi, { ...once.options, ...workflowGate })).status, 'passed');
+    assert.deepEqual(stateChanges(once), [{ state: 'closed' }, { state: 'open' }, { state: 'open' }]);
+
+    const fail = { status: 422, body: { message: 'boom' } };
+    const broken = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: analysedAt(TIP), [PR13]: [{ body: {} }, fail, fail, fail] });
+    assert.equal((await gate(job, greenCi, { ...broken.options, ...workflowGate })).status, 'waiting');
+    assert.deepEqual((await readJson(broken.options.statePath)).reopenPending, { pr: 13, sha: HEAD, at: (await readJson(broken.options.statePath)).reopenPending.at });
+
+    const next = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR13]: [{ body: { ...crewPr, state: 'closed' } }, { body: {} }], [QG]: gateStatus('OK') });
+    assert.equal((await gate(job, greenCi, { ...next.options, ...workflowGate, statePath: broken.options.statePath })).status, 'passed');
+    assert.deepEqual(stateChanges(next), [{ state: 'open' }]);
+  });
+
+  it('the close threw but the PR was closed anyway: reopened at once, the flag cleared, no second close', async () => {
+    const lost = { status: 502, body: { message: 'Bad Gateway' } };
+    const s = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: analysedAt(TIP), [PR13]: [lost, { body: { ...crewPr, state: 'closed' } }, { body: {} }] });
+    const result = await gate(job, greenCi, { ...s.options, ...workflowGate });
+    assert.equal(result.status, 'waiting');
+    assert.deepEqual(stateChanges(s), [{ state: 'closed' }, { state: 'open' }]);
+    const saved = await readJson(s.options.statePath);
+    assert.ok(!('reopenPending' in saved), 'cleared only after the reopen');
+    assert.equal(saved.sonarTrigger.sha, HEAD, 'counts as the one trigger for this sha');
+    assert.ok(s.logs.some((l) => l.includes('closing PR 13 to trigger SonarQube failed')), s.logs.join('\n'));
+    assert.ok(s.logs.includes('gate passport-saml#994: reopened PR 13, left closed after closing it to trigger SonarQube'));
+    assert.equal(s.elapsedMin(), 4, 'no extra polling: the trigger did not happen');
+  });
+
+  it('the close threw and the PR is still open: nothing reopened, the flag cleared; if the check fails too, the flag stays', async () => {
+    const lost = { status: 502, body: { message: 'Bad Gateway' } };
+    const s = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: analysedAt(TIP), [PR13]: [lost, { body: crewPr }] });
+    assert.equal((await gate(job, greenCi, { ...s.options, ...workflowGate })).status, 'waiting');
+    assert.deepEqual(stateChanges(s), [{ state: 'closed' }]);
+    assert.ok(!('reopenPending' in (await readJson(s.options.statePath))));
+
+    const down = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: analysedAt(TIP), [PR13]: [lost, lost] });
+    assert.equal((await gate(job, greenCi, { ...down.options, ...workflowGate })).status, 'waiting');
+    assert.equal((await readJson(down.options.statePath)).reopenPending.pr, 13, 'kept for the next start or re-check');
+  });
+
+  it('an upstream PR or a PR not on a night-shift/ branch is never closed', async () => {
+    const notOurs = [
+      { ...crewPr, base: { repo: { full_name: target.upstream } } },
+      { ...crewPr, head: { ...crewPr.head, ref: 'main' } },
+    ];
+    for (const pr of notOurs) {
+      assert.equal(isCrewPr(pr, target), false);
+      const s = setup({ [OPEN_PRS]: { body: [pr] }, [PR_LIST]: analysedAt(TIP), [PR13]: { body: {} } });
+      assert.equal((await gate(job, greenCi, { ...s.options, ...workflowGate })).status, 'waiting');
+      assert.deepEqual(stateChanges(s), []);
+      assert.ok(s.logs.some((l) => l.includes("is not the crew's open fork PR")), s.logs.join('\n'));
+    }
+    assert.equal(isCrewPr(crewPr, target), true);
+  });
+
+  it('a PR whose head is already analysed (at once, or within 90 s) is never closed', async () => {
+    for (const list of [analysedAt(HEAD), [analysedAt(TIP), analysedAt(TIP), analysedAt(HEAD)]]) {
+      const s = setup({ [OPEN_PRS]: { body: [crewPr] }, [PR_LIST]: list, [QG]: gateStatus('OK'), [PR13]: { body: {} } });
+      assert.equal((await gate(job, greenCi, { ...s.options, ...workflowGate })).status, 'passed');
+      assert.deepEqual(stateChanges(s), []);
+    }
   });
 
   it('a failed quality gate returns the issues and comments them (no cross-references)', async () => {

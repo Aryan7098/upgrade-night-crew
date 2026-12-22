@@ -1,0 +1,340 @@
+09:33  night      shift started, ends 16:00, 7 repos, Tirion 0/60
+09:33  prep       barrelsby: fork master synced with upstream (none)
+09:33  prep       barrelsby: cloned Aryan7098/barrelsby (blob-less)
+09:33  prep       barrelsby: pushed night-shift/base at 15665d8
+09:33  prep       barrelsby: opened draft PR #14 for night-shift/base
+09:34  ci         Aryan7098/barrelsby@15665d8: watching runs 50968607829
+09:34  ci         Aryan7098/barrelsby@15665d8: 1 failed, 3 cancelled of 4 jobs (build (12.x))
+09:34  triage     barrelsby#base@15665d8 flaky-infra: Cache service responded with 400
+09:34  ci         Aryan7098/barrelsby: re-running the failed jobs of run 50968607829
+09:34  ci         Aryan7098/barrelsby@15665d8: re-polling saved runs 50968607829
+09:34  ci         Aryan7098/barrelsby@15665d8: 1 failed, 3 cancelled of 4 jobs (build (12.x))
+09:34  triage     barrelsby#base@15665d8 flaky-infra: Cache service responded with 400
+09:34  prep       barrelsby: reusing the clone, fetched origin
+09:34  fixer      barrelsby#base attempt 1: worktree barrelsby-base on night-shift/base
+09:34  fixer      barrelsby#base attempt 1: handing the base CI to Tirion
+09:35  fixer      barrelsby#base attempt 1: Tirion finished (completed, confidence medium), $0.19
+09:35  fixer      barrelsby#base attempt 1: pushed 8e855ea (5 files), $0.19
+09:35  fixer      barrelsby#base attempt 1: needs a human, the branch drops Node 12, 14, 16, 17 (CI matrix no longer tests Node 12, 14, 16, 17); keeping the PR a draft
+09:36  ci         Aryan7098/barrelsby@8e855ea: watching runs 50968886753
+09:36  ci         Aryan7098/barrelsby@8e855ea: 1 failed, 1 cancelled of 2 jobs (build (20.x))
+09:36  triage     barrelsby#base@8e855ea code-break: builder/builder module has a › buildBarrels function that › uses the structure option and › should use the flat builder if in flat mode: AssertError: expected buildFlatBarrel to be called twice but was called once [Tests: 8 failed, 72 passed, 80 total]
+09:36  prep       barrelsby: reusing the clone, fetched origin
+09:36  fixer      barrelsby#base attempt 2: reusing worktree barrelsby-base, reset to origin/night-shift/base
+09:36  fixer      barrelsby#base attempt 2: handing the base CI to Tirion
+09:37  fixer      barrelsby#base attempt 2: Tirion finished (completed, confidence medium), $0.25
+09:37  fixer      barrelsby#base attempt 2: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+09:37  fixer      barrelsby#base attempt 2: pushed 58761b9 (3 files), $0.25
+09:38  ci         Aryan7098/barrelsby@58761b9: watching runs 50969188174
+09:38  ci         Aryan7098/barrelsby@58761b9: all 2 jobs passed
+09:38  triage     barrelsby#base@58761b9 passing
+09:38  prep       barrelsby: reusing the clone, fetched origin
+09:38  gate       barrelsby#base: everything passed, but it drops Node 12, 14, 16, 17: stays a draft for a human
+09:38  night      barrelsby#base@2026-12-22 needs-human: drops Node 12, 14, 16, 17: CI matrix no longer tests Node 12, 14, 16, 17
+09:38  night      barrelsby: base CI is green (needs a human: drops Node 12, 14, 16, 17), upgrades build on night-shift/base
+09:38  prep       passport-saml: fork master synced with upstream (none)
+09:38  prep       passport-saml: cloned Aryan7098/passport-saml (blob-less)
+09:38  prep       passport-saml: pushed night-shift/base at f32279d
+09:38  prep       passport-saml: opened draft PR #4 for night-shift/base
+09:39  ci         Aryan7098/passport-saml@f32279d: watching runs 50969371267
+09:40  ci         Aryan7098/passport-saml@f32279d: all 10 jobs passed
+09:40  triage     passport-saml#base@f32279d passing
+09:40  night      passport-saml#base@2026-12-22 healthy: the base CI passes as it is
+09:40  night      passport-saml: base CI is green, upgrades build on master
+09:40  prep       leasot: fork main synced with upstream (none)
+09:40  prep       leasot: cloned Aryan7098/leasot (blob-less)
+09:40  prep       leasot: pushed night-shift/base at c8c1784
+09:40  prep       leasot: opened draft PR #3 for night-shift/base
+09:41  ci         Aryan7098/leasot@c8c1784: watching runs 50969699960
+09:42  ci         Aryan7098/leasot@c8c1784: all 5 jobs passed
+09:42  triage     leasot#base@c8c1784 passing
+09:42  night      leasot#base@2026-12-22 healthy: the base CI passes as it is
+09:42  night      leasot: base CI is green, upgrades build on main
+09:42  prep       client_js: fork main synced with upstream (none)
+09:42  prep       client_js: cloned Aryan7098/client_js (blob-less)
+09:42  prep       client_js: pushed night-shift/base at 816fc77
+09:42  prep       client_js: opened draft PR #1 for night-shift/base
+09:42  ci         Aryan7098/client_js@816fc77: watching runs 50969879918, 50969880061
+09:53  ci         Aryan7098/client_js@816fc77: all 14 jobs passed
+09:53  triage     client_js#base@816fc77 passing
+09:53  night      client_js#base@2026-12-22 healthy: the base CI passes as it is
+09:53  night      client_js: base CI is green, upgrades build on main
+09:53  prep       pino-caller: fork master synced with upstream (none)
+09:53  prep       pino-caller: cloned Aryan7098/pino-caller (blob-less)
+09:53  prep       pino-caller: pushed night-shift/base at b8a6eeb
+09:53  prep       pino-caller: opened draft PR #1 for night-shift/base
+09:58  ci         Aryan7098/pino-caller@b8a6eeb: no CI ran: enable Actions on the fork
+09:58  triage     pino-caller#base@b8a6eeb no-ci: no CI ran: enable Actions on the fork
+09:58  night      pino-caller#base@2026-12-22 no-ci: no CI ran: enable Actions on the fork
+09:58  night      pino-caller: base CI is not green (no-ci), skipping its upgrades tonight
+09:58  prep       mercurius-federation: fork main synced with upstream (none)
+09:58  prep       mercurius-federation: cloned Aryan7098/mercurius-federation (blob-less)
+09:58  prep       mercurius-federation: pushed night-shift/base at 8071902
+09:58  prep       mercurius-federation: opened draft PR #1 for night-shift/base
+09:59  ci         Aryan7098/mercurius-federation@8071902: watching runs 50972336477, 50972334428
+09:59  ci         Aryan7098/mercurius-federation@8071902: 2 failed, 16 cancelled of 20 jobs (test (22.x, ubuntu-latest), test (24.x, ubuntu-latest))
+09:59  triage     mercurius-federation#base@8071902 code-break: Process completed with exit code 1.
+09:59  prep       mercurius-federation: reusing the clone, fetched origin
+09:59  fixer      mercurius-federation#base attempt 1: worktree mercurius-federation-base on night-shift/base
+09:59  fixer      mercurius-federation#base attempt 1: handing the base CI to Tirion
+10:01  fixer      mercurius-federation#base attempt 1: Tirion finished (completed, confidence low), $0.35
+10:01  fixer      mercurius-federation#base attempt 1: pushed 7ef7e3d (2 files), $0.35
+10:01  fixer      mercurius-federation#base attempt 1: needs a human, the branch drops Node 20 (CI matrix no longer tests Node 20; package.json engines.node "(none)" -> ">=22"); keeping the PR a draft
+10:01  ci         Aryan7098/mercurius-federation@7ef7e3d: watching runs 50972729837, 50972722744
+10:02  ci         Aryan7098/mercurius-federation@7ef7e3d: 2 failed, 10 cancelled of 14 jobs (test (22.x, ubuntu-latest), test (22.x, ubuntu-latest))
+10:02  triage     mercurius-federation#base@7ef7e3d code-break: code: 'ERR_ASSERTION'
+10:02  prep       mercurius-federation: reusing the clone, fetched origin
+10:02  fixer      mercurius-federation#base attempt 2: reusing worktree mercurius-federation-base, reset to origin/night-shift/base
+10:02  fixer      mercurius-federation#base attempt 2: handing the base CI to Tirion
+10:03  fixer      mercurius-federation#base attempt 2: Tirion finished (completed, confidence medium), $0.30
+10:03  fixer      mercurius-federation#base attempt 2: pushed ca9164b (1 files), $0.30
+10:03  ci         Aryan7098/mercurius-federation@ca9164b: watching runs 50973046515
+10:04  ci         Aryan7098/mercurius-federation@ca9164b: watching runs 50973046515, 50973053768
+10:14  ci         Aryan7098/mercurius-federation@ca9164b: all 14 jobs passed
+10:14  triage     mercurius-federation#base@ca9164b passing
+10:14  prep       mercurius-federation: reusing the clone, fetched origin
+10:14  gate       mercurius-federation#base: everything passed, but it drops Node 20: stays a draft for a human
+10:14  night      mercurius-federation#base@2026-12-22 needs-human: drops Node 20: CI matrix no longer tests Node 20; package.json engines.node "(none)" -> ">=22"
+10:14  night      mercurius-federation: base CI is green (needs a human: drops Node 20), upgrades build on night-shift/base
+10:14  prep       awesome-typescript-examples: fork main synced with upstream (none)
+10:14  prep       awesome-typescript-examples: cloned Aryan7098/awesome-typescript-examples (blob-less)
+10:14  prep       awesome-typescript-examples: pushed night-shift/base at a3879a5
+10:14  prep       awesome-typescript-examples: opened draft PR #1 for night-shift/base
+10:15  ci         Aryan7098/awesome-typescript-examples@a3879a5: watching runs 50974727767
+10:15  ci         Aryan7098/awesome-typescript-examples@a3879a5: 1 failed of 1 jobs (🚀 Lint and test)
+10:15  triage     awesome-typescript-examples#base@a3879a5 code-break: This request has been automatically failed because it uses a deprecated version of `actions/cache: v2`. Please update your workflow to use v3/v4 of actions/cache to avoid interruptions. Learn more: https://github.blog/changelog/2024-12-05-notice-of-upcoming-releases-and-breaking-changes-for-github-a
+10:15  prep       awesome-typescript-examples: reusing the clone, fetched origin
+10:15  fixer      awesome-typescript-examples#base attempt 1: worktree awesome-typescript-examples-base on night-shift/base
+10:15  fixer      awesome-typescript-examples#base attempt 1: handing the base CI to Tirion
+10:16  fixer      awesome-typescript-examples#base attempt 1: Tirion finished (completed, confidence medium), $0.12
+10:16  fixer      awesome-typescript-examples#base attempt 1: pushed 7ffcdef (1 files), $0.12
+10:16  ci         Aryan7098/awesome-typescript-examples@7ffcdef: watching runs 50974898742
+10:16  ci         Aryan7098/awesome-typescript-examples@7ffcdef: all 1 jobs passed
+10:16  triage     awesome-typescript-examples#base@7ffcdef passing
+10:16  prep       awesome-typescript-examples: reusing the clone, fetched origin
+10:16  gate       awesome-typescript-examples#base: PR 1 marked ready for review
+10:16  gate       awesome-typescript-examples#base: passed, PR 1 is ready for review
+10:16  night      awesome-typescript-examples#base@2026-12-22 passed
+10:16  night      awesome-typescript-examples: base CI is green, upgrades build on night-shift/base
+10:16  scout      barrelsby#732 brace-expansion 1.1.11 → 1.1.21, red since 2026-10-02
+10:16  scout      barrelsby#731 js-yaml 3.14.1 → 3.15.2, red since 2026-09-09
+10:16  scout      barrelsby#730 browserslist 4.19.1 → 4.28.8, red since 2026-09-04
+10:16  scout      barrelsby#729 @types/node 18.14.6 → 26.1.1, red since 2026-07-16
+10:16  scout      barrelsby#728 prettier 3.0.2 → 3.9.5, red since 2026-07-16
+10:16  scout      barrelsby#727 yargs 17.7.2 → 18.0.0, red since 2026-07-16
+10:16  scout      barrelsby#726 @types/signale 1.4.4 → 1.4.7, red since 2026-07-16
+10:16  scout      barrelsby#725 snyk 1.1114.0 → 1.1306.0, red since 2026-07-16
+10:16  scout      barrelsby: 8 red bot PRs queued
+10:16  scout      passport-saml#1004 serialize-javascript 6.0.2 → 7.1.4, mocha 11.8.0 → 12.0.3, red since 2026-10-27
+10:16  scout      passport-saml#996 @types/node 18.19.130 → 26.6.3, red since 2026-10-01
+10:16  scout      passport-saml#995 eslint-plugin-mocha 10.5.0 → 12.0.2, red since 2026-10-01
+10:16  scout      passport-saml#994 chai 4.5.0 → 6.3.0, red since 2026-09-27
+10:16  scout      passport-saml#993 mocha 11.8.0 → 12.0.3, red since 2026-09-27
+10:16  scout      passport-saml: 5 red bot PRs queued
+10:16  scout      leasot#343 typescript 6.0.3 → 7.0.2, red since 2026-12-16
+10:16  scout      leasot: 1 red bot PRs queued
+10:16  scout      client_js#852 @eslint/js 9.39.5 → 10.0.1, red since 2026-09-08
+10:16  scout      client_js#841 typescript 5.9.3 → 7.0.2, red since 2026-09-01
+10:16  scout      client_js#840 nock 13.5.6 → 14.0.17, red since 2026-09-01
+10:16  scout      client_js: 3 red bot PRs queued
+10:17  scout      mercurius-federation#274 lint-staged 16.4.0 → 17.3.0, red since 2026-08-03
+10:17  scout      mercurius-federation#273 actions/setup-node 6.4.0 → 7.0.0, red since 2026-08-01
+10:17  scout      mercurius-federation#270 c8 11.0.0 → 12.0.0, red since 2026-07-20
+10:17  scout      mercurius-federation#269 @commitlint/cli 20.5.3 → 21.2.1, red since 2026-07-13
+10:17  scout      mercurius-federation#267 graphql 16.14.2 → 17.0.2, red since 2026-07-06
+10:17  scout      mercurius-federation#266 @commitlint/config-conventional 20.5.3 → 21.2.0, red since 2026-07-06
+10:17  scout      mercurius-federation#265 actions/checkout 6 → 7, red since 2026-07-01
+10:17  scout      mercurius-federation: 7 red bot PRs queued
+10:17  scout      awesome-typescript-examples#19 brace-expansion 1.1.11 → 1.1.21, red since 2026-10-11
+10:17  scout      awesome-typescript-examples#18 skipped (subdirectory)
+10:17  scout      awesome-typescript-examples#17 js-yaml 3.14.1 → 3.15.2, red since 2026-09-09
+10:17  scout      awesome-typescript-examples#16 skipped (subdirectory)
+10:17  scout      awesome-typescript-examples#15 browserslist 4.21.9 → 4.28.8, red since 2026-09-03
+10:17  scout      awesome-typescript-examples#14 qs 6.11.0 → 6.16.0, express 4.18.2 → 5.2.1, red since 2026-09-03
+10:17  scout      awesome-typescript-examples#13 @faker-js/faker 8.0.2 → 10.5.0, red since 2026-09-02
+10:17  scout      awesome-typescript-examples#11 body-parser 1.20.1 → 1.20.6, express 4.18.2 → 4.22.2, red since 2026-07-23
+10:17  scout      awesome-typescript-examples: 6 red bot PRs queued
+10:17  prep       barrelsby: reusing the clone, fetched origin
+10:17  prep       barrelsby#732: pushed night-shift/pr-732 (night-shift/base + upstream PR) at 2626d36
+10:17  prep       barrelsby: opened draft PR #15 for night-shift/pr-732
+10:17  ci         Aryan7098/barrelsby@2626d36: watching runs 50975081132
+10:18  ci         Aryan7098/barrelsby@2626d36: all 2 jobs passed
+10:18  triage     barrelsby#732@2626d36 passing
+10:18  prep       barrelsby: reusing the clone, fetched origin
+10:18  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:20  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:22  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:24  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:26  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:28  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:30  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:32  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:34  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:36  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:38  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:40  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:42  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:44  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:46  gate       barrelsby#732: SonarQube gate is NONE for PR 15, checking again in 2 min
+10:48  gate       barrelsby#732: SonarQube gate is NONE for PR 15 after 30 min, still waiting
+10:48  night      barrelsby#732@d3e1782 waiting: SonarQube gate is NONE for PR 15
+10:48  prep       barrelsby: reusing the clone, fetched origin
+10:48  prep       barrelsby#731: pushed night-shift/pr-731 (night-shift/base + upstream PR) at 08f1f50
+10:48  prep       barrelsby: opened draft PR #16 for night-shift/pr-731
+10:49  ci         Aryan7098/barrelsby@08f1f50: watching runs 50979777036
+10:49  ci         Aryan7098/barrelsby@08f1f50: all 2 jobs passed
+10:49  triage     barrelsby#731@08f1f50 passing
+10:49  prep       barrelsby: reusing the clone, fetched origin
+10:49  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+10:51  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+10:53  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+10:55  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+10:57  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+10:59  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:01  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:03  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:05  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:07  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:09  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:11  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:13  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:15  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:17  gate       barrelsby#731: SonarQube gate is NONE for PR 16, checking again in 2 min
+11:19  gate       barrelsby#731: SonarQube gate is NONE for PR 16 after 30 min, still waiting
+11:19  night      barrelsby#731@af5e2dd waiting: SonarQube gate is NONE for PR 16
+11:19  prep       barrelsby: reusing the clone, fetched origin
+11:20  prep       barrelsby#730: pushed night-shift/pr-730 (night-shift/base + upstream PR) at e51e5b8
+11:20  prep       barrelsby: opened draft PR #17 for night-shift/pr-730
+11:20  ci         Aryan7098/barrelsby@e51e5b8: watching runs 50984543757
+11:21  ci         Aryan7098/barrelsby@e51e5b8: all 2 jobs passed
+11:21  triage     barrelsby#730@e51e5b8 passing
+11:21  prep       barrelsby: reusing the clone, fetched origin
+11:21  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:23  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:25  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:27  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:29  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:31  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:33  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:35  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:37  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:39  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:41  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:43  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:45  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:47  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:49  gate       barrelsby#730: SonarQube gate is NONE for PR 17, checking again in 2 min
+11:51  gate       barrelsby#730: SonarQube gate is NONE for PR 17 after 30 min, still waiting
+11:51  night      barrelsby#730@df51c1c waiting: SonarQube gate is NONE for PR 17
+11:51  prep       barrelsby: reusing the clone, fetched origin
+11:51  prep       barrelsby#729: pushed night-shift/pr-729 (night-shift/base + upstream PR) at 5216ab3
+11:51  prep       barrelsby: opened draft PR #18 for night-shift/pr-729
+11:52  ci         Aryan7098/barrelsby@5216ab3: watching runs 50989473453
+11:52  ci         Aryan7098/barrelsby@5216ab3: 1 failed, 1 cancelled of 2 jobs (build (22.x))
+11:52  triage     barrelsby#729@5216ab3 code-break: node_modules/@types/node/ffi.d.ts(94,21): error TS1139: Type parameter declaration expected.
+11:52  prep       barrelsby: reusing the clone, fetched origin
+11:52  fixer      barrelsby#729 attempt 1: worktree barrelsby-729 on night-shift/pr-729
+11:52  fixer      barrelsby#729 attempt 1: handing the upgrade to Tirion
+11:54  fixer      barrelsby#729 attempt 1: Tirion finished (completed, confidence medium), $0.32
+11:54  fixer      barrelsby#729 attempt 1: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+11:54  fixer      barrelsby#729 attempt 1: pushed cd7d719 (2 files), $0.32
+11:55  ci         Aryan7098/barrelsby@cd7d719: watching runs 50990001400
+11:55  ci         Aryan7098/barrelsby@cd7d719: all 2 jobs passed
+11:55  triage     barrelsby#729@cd7d719 passing
+11:55  reviewer   barrelsby#729: reviewing cd7d719
+11:55  prep       barrelsby: reusing the clone, fetched origin
+11:55  fixer      barrelsby#729 review: reusing worktree barrelsby-729, reset to origin/night-shift/pr-729
+11:56  reviewer   barrelsby#729: approved: @types/node 26 uses syntax TypeScript 4.9 can't parse (TS1139 in ffi.d.ts). Raising typescript to ^5.9.3 fixes the cause rather than hiding it. jest, ts-jest and @types/jest move to 29 because ts-jes…
+11:56  prep       barrelsby: reusing the clone, fetched origin
+11:56  gate       barrelsby#729: PR 18 marked ready for review
+11:56  gate       barrelsby#729: passed, PR 18 is ready for review
+11:56  memory     barrelsby: stored 1 package fix hint (@types/node)
+11:56  night      barrelsby#729@7520167 passed
+11:56  prep       barrelsby: reusing the clone, fetched origin
+11:57  prep       barrelsby#728: pushed night-shift/pr-728 (night-shift/base + upstream PR) at 1185854
+11:57  prep       barrelsby: opened draft PR #19 for night-shift/pr-728
+11:57  ci         Aryan7098/barrelsby@1185854: watching runs 50990367265
+11:58  ci         Aryan7098/barrelsby@1185854: all 2 jobs passed
+11:58  triage     barrelsby#728@1185854 passing
+11:58  prep       barrelsby: reusing the clone, fetched origin
+11:58  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:00  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:02  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:04  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:06  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:08  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:10  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:12  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:14  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:16  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:18  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:20  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:22  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:24  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:26  gate       barrelsby#728: SonarQube gate is NONE for PR 19, checking again in 2 min
+12:28  gate       barrelsby#728: SonarQube gate is NONE for PR 19 after 30 min, still waiting
+12:28  night      barrelsby#728@e89b21c waiting: SonarQube gate is NONE for PR 19
+12:28  prep       barrelsby: reusing the clone, fetched origin
+12:28  prep       barrelsby#727: pushed night-shift/pr-727 (night-shift/base + upstream PR) at 3975460
+12:28  prep       barrelsby: opened draft PR #20 for night-shift/pr-727
+12:29  ci         Aryan7098/barrelsby@3975460: watching runs 50995433134
+12:29  ci         Aryan7098/barrelsby@3975460: 1 failed, 1 cancelled of 2 jobs (build (22.x))
+12:29  triage     barrelsby#727@3975460 code-break: Test suite failed to run
+12:29  prep       barrelsby: reusing the clone, fetched origin
+12:29  fixer      barrelsby#727 attempt 1: worktree barrelsby-727 on night-shift/pr-727
+12:29  fixer      barrelsby#727 attempt 1: handing the upgrade to Tirion
+12:32  fixer      barrelsby#727 attempt 1: Tirion finished (completed, confidence medium), $0.59
+12:32  fixer      barrelsby#727 attempt 1: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+12:32  fixer      barrelsby#727 attempt 1: pushed 072d6c1 (7 files), $0.59
+12:32  ci         Aryan7098/barrelsby@072d6c1: watching runs 50996073620
+12:38  ci         Aryan7098/barrelsby@072d6c1: 1 failed, 1 cancelled of 2 jobs (build (20.x))
+12:38  triage     barrelsby#727@072d6c1 code-break: Test suite failed to run: ReferenceError: Cannot access '_require' before initialization
+12:38  prep       barrelsby: reusing the clone, fetched origin
+12:38  fixer      barrelsby#727 attempt 2: reusing worktree barrelsby-727, reset to origin/night-shift/pr-727
+12:38  fixer      barrelsby#727 attempt 2: handing the upgrade to Tirion
+12:38  fixer      barrelsby#727 attempt 2: Tirion finished (completed, confidence medium), $0.21
+12:39  fixer      barrelsby#727 attempt 2: pushed c2cd427 (1 files), $0.21
+12:39  ci         Aryan7098/barrelsby@c2cd427: watching runs 50997199397
+12:40  ci         Aryan7098/barrelsby@c2cd427: all 2 jobs passed
+12:40  triage     barrelsby#727@c2cd427 passing
+12:40  reviewer   barrelsby#727: reviewing c2cd427
+12:40  prep       barrelsby: reusing the clone, fetched origin
+12:40  fixer      barrelsby#727 review: reusing worktree barrelsby-727, reset to origin/night-shift/pr-727
+12:41  reviewer   barrelsby#727: approved: The fix deals with the real cause: yargs 18 and its dependencies ship only as ES modules, and Jest now turns them into CommonJS through babel-jest (transformIgnorePatterns in jest.config.js, babel.co…
+12:41  prep       barrelsby: reusing the clone, fetched origin
+12:41  gate       barrelsby#727: PR 20 marked ready for review
+12:41  gate       barrelsby#727: passed, PR 20 is ready for review
+12:41  memory     barrelsby: stored 1 package fix hint (yargs)
+12:41  night      barrelsby#727@3a8eb7b passed
+12:41  prep       barrelsby: reusing the clone, fetched origin
+12:41  prep       barrelsby#726: pushed night-shift/pr-726 (night-shift/base + upstream PR) at f91da6c
+12:41  prep       barrelsby: opened draft PR #21 for night-shift/pr-726
+12:41  ci         Aryan7098/barrelsby@f91da6c: watching runs 50997573081
+12:42  ci         Aryan7098/barrelsby@f91da6c: all 2 jobs passed
+12:42  triage     barrelsby#726@f91da6c passing
+12:42  prep       barrelsby: reusing the clone, fetched origin
+12:42  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:44  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:46  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:48  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:50  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:52  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:54  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:56  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+12:58  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+13:00  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+13:02  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+13:04  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+13:06  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+13:08  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+13:10  gate       barrelsby#726: SonarQube gate is NONE for PR 21, checking again in 2 min
+13:12  gate       barrelsby#726: SonarQube gate is NONE for PR 21 after 30 min, still waiting
+13:12  night      barrelsby#726@4e72414 waiting: SonarQube gate is NONE for PR 21
+13:12  prep       barrelsby: reusing the clone, fetched origin
+13:12  prep       barrelsby#725: pushed night-shift/pr-725 (night-shift/base + upstream PR) at 3978a7f
+13:12  prep       barrelsby: opened draft PR #22 for night-shift/pr-725
+13:13  ci         Aryan7098/barrelsby@3978a7f: watching runs 51002872789
+13:13  ci         Aryan7098/barrelsby@3978a7f: all 2 jobs passed
+13:13  triage     barrelsby#725@3978a7f passing
+13:13  prep       barrelsby: reusing the clone, fetched origin
+13:13  gate       barrelsby#725: SonarQube gate is NONE for PR 22, checking again in 2 min

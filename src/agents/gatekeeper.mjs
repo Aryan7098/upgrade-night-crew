@@ -266,17 +266,46 @@ export function checkDiffPolicy({ diff, before = '', after = '', packages = [], 
 const NOT_FOUND = /not found/i;
 
 /**
+ * Has SonarQube analysed the PR's head commit? The cheap check before any
+ * gate result is trusted: /api/project_pull_requests/list must have an entry
+ * for the PR whose commit.sha is `headSha`. Resolves {analysed, sha, reason,
+ * refused?}; a missing entry, no commit or another sha is not analysed yet.
+ */
+export async function sonarAnalysis({ sonar, projectKey, pullRequest, headSha }) {
+  const res = await sonar.get(`/api/project_pull_requests/list?project=${encodeURIComponent(projectKey)}`);
+  if (res.status === 401 || res.status === 403) {
+    return { analysed: false, sha: null, refused: true, reason: `SonarQube refused the request (${res.status}): check SONAR_TOKEN` };
+  }
+  if (res.status !== 200) return { analysed: false, sha: null, reason: `SonarQube answered ${res.status} for the PR list of ${projectKey}` };
+  const entry = (res.data?.pullRequests ?? []).find((p) => String(p?.key) === String(pullRequest));
+  const sha = typeof entry?.commit?.sha === 'string' ? entry.commit.sha : null;
+  if (sha && headSha && sha === headSha) return { analysed: true, sha, reason: '' };
+  return { analysed: false, sha, reason: `SonarQube has not analysed the head of PR ${pullRequest} (analysed ${sha ? short(sha) : 'none'}, head ${headSha ? short(headSha) : 'unknown'})` };
+}
+
+const every = (min) => (Number.isInteger(min) ? `${min} min` : `${Math.round(min * 60)} s`);
+
+/**
  * Poll the quality gate of a fork PR. Resolves
  * {status: 'OK'|'ERROR', conditions} or {status: 'waiting', reason}.
- * "Component ... of pull request 'N' not found" means no analysis yet: keep
- * polling, never a pass.
+ * The gate is only read once SonarQube has analysed `headSha` (sonarAnalysis):
+ * a result for an older commit is never a pass or a fail. "Component ... of
+ * pull request 'N' not found" means no analysis yet: keep polling. A
+ * timeoutMin of 0 asks once and never sleeps.
  */
-export async function waitForSonarGate({ sonar, projectKey, pullRequest, pollMin = SONAR_POLL_MIN, timeoutMin = SONAR_TIMEOUT_MIN, sleep = defaultSleep, now = Date.now, logger = log, label = '' }) {
+export async function waitForSonarGate({ sonar, projectKey, pullRequest, headSha, pollMin = SONAR_POLL_MIN, timeoutMin = SONAR_TIMEOUT_MIN, sleep = defaultSleep, now = Date.now, logger = log, label = '', nudge = null }) {
   const url = `/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}&pullRequest=${pullRequest}`;
   const started = now();
+  let deadline = started + timeoutMin * MINUTE_MS;
+  let nudged = false;
   let last = 'no answer yet';
   for (;;) {
+    let notAnalysed = false;
     try {
+      const analysis = await sonarAnalysis({ sonar, projectKey, pullRequest, headSha });
+      if (analysis.refused) return { status: 'waiting', reason: analysis.reason };
+      notAnalysed = !analysis.analysed;
+      if (!analysis.analysed) throw Object.assign(new Error(analysis.reason), { notYet: true });
       const res = await sonar.get(url);
       const projectStatus = res.data?.projectStatus;
       const message = res.data?.errors?.map((e) => e.msg).join('; ') ?? res.text;
@@ -290,13 +319,20 @@ export async function waitForSonarGate({ sonar, projectKey, pullRequest, pollMin
       else if (res.status === 200) last = `SonarQube gate is ${projectStatus?.status ?? 'unknown'} for PR ${pullRequest}`;
       else last = `SonarQube answered ${res.status} for PR ${pullRequest}`;
     } catch (err) {
-      last = `SonarQube could not be reached (${err.message})`;
+      last = err.notYet ? err.message : `SonarQube could not be reached (${err.message})`;
     }
-    if (now() - started >= timeoutMin * MINUTE_MS) {
-      logger('gate', `${label}: ${last} after ${timeoutMin} min, still waiting`);
+    // SonarQube Cloud sometimes leaves a PR analysis queued until the PR gets another
+    // event: after nudge.afterMin, close and reopen the PR once, then poll nudge.thenMin more.
+    // It only triggers an analysis; the result must still be for headSha.
+    if (notAnalysed && nudge && !nudged && now() - started >= nudge.afterMin * MINUTE_MS) {
+      nudged = true;
+      if (await nudge.run()) deadline = Math.max(deadline, now() + nudge.thenMin * MINUTE_MS);
+    }
+    if (now() >= deadline) {
+      logger('gate', `${label}: ${last}${timeoutMin > 0 ? ` after ${every(timeoutMin)}` : ''}, still waiting`);
       return { status: 'waiting', reason: last };
     }
-    logger('gate', `${label}: ${last}, checking again in ${pollMin} min`);
+    logger('gate', `${label}: ${last}, checking again in ${every(pollMin)}`);
     await sleep(pollMin * MINUTE_MS);
   }
 }
@@ -334,6 +370,100 @@ export async function prepTip(git, dir, defaultRef, headRef) {
 
 // ---------------------------------------------------------------------------
 // The fork PR: find, comment, mark ready
+
+// ---------------------------------------------------------------------------
+// Releasing a queued SonarQube analysis: close and reopen the crew's own fork PR
+
+const REOPEN_TRIES = 3;
+
+/** Only the crew's own PR on the fork: head branch night-shift/*, base repo = the fork. Never upstream. */
+export function isCrewPr(pr, target) {
+  return /^night-shift\//.test(String(pr?.head?.ref ?? '')) && pr?.base?.repo?.full_name === target.fork;
+}
+
+async function reopenPr(gh, target, number) {
+  let lastErr = null;
+  for (let i = 0; i < REOPEN_TRIES; i++) {
+    try {
+      await gh.patch(`/repos/${target.fork}/pulls/${number}`, { state: 'open' });
+      return;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
+async function clearReopenPending(statePath) {
+  const { reopenPending: _done, ...rest } = await readJson(statePath, {});
+  await writeJsonAtomic(statePath, rest);
+}
+
+/**
+ * Reopen a PR the crew closed to trigger SonarQube and a kill or a failed reopen
+ * left closed (state.reopenPending). findPr only sees open PRs, so this runs
+ * first. Never throws. Resolves false while the PR is still closed.
+ */
+export async function reopenPending({ gh, logger }, { target, statePath, label }) {
+  const pending = (await readJson(statePath, {})).reopenPending;
+  if (!pending?.pr) return true;
+  try {
+    const pr = await gh.get(`/repos/${target.fork}/pulls/${pending.pr}`);
+    if (isCrewPr(pr, target) && pr.state === 'closed' && !pr.merged_at) {
+      await reopenPr(gh, target, pending.pr);
+      logger('gate', `${label}: reopened PR ${pending.pr}, left closed after closing it to trigger SonarQube`);
+    }
+    await clearReopenPending(statePath);
+    return true;
+  } catch (err) {
+    logger('gate', `${label}: PR ${pending.pr} is still closed, reopening failed (${err.message}); trying again at the next re-check`);
+    return false;
+  }
+}
+
+/**
+ * SonarQube has not analysed `head`: close and reopen the crew's fork PR once
+ * per head sha (state.sonarTrigger) to release a queued analysis. No comment,
+ * no push, the draft state is left alone. state.reopenPending is written before
+ * the close and cleared after the reopen, so the PR is never left closed. Never
+ * sleeps, never throws. Resolves true when the PR was closed and reopened.
+ */
+export async function triggerSonarAnalysis({ gh, logger }, { target, pr, head, statePath, label, when }) {
+  const number = pr?.number ?? pr;
+  try {
+    const state = await readJson(statePath, {});
+    if (state.sonarTrigger?.sha === head) return false;
+    const full = pr?.head && pr?.base ? pr : await gh.get(`/repos/${target.fork}/pulls/${number}`);
+    if (!isCrewPr(full, target) || full.state === 'closed' || (full.head?.sha && full.head.sha !== head)) {
+      logger('gate', `${label}: PR ${number} is not the crew's open fork PR at ${short(head)}, not closing it`);
+      return false;
+    }
+    const at = new Date().toISOString();
+    await writeJsonAtomic(statePath, { ...state, sonarTrigger: { sha: head, pr: number, at }, reopenPending: { pr: number, sha: head, at } });
+    try {
+      await gh.patch(`/repos/${target.fork}/pulls/${number}`, { state: 'closed' });
+    } catch (err) {
+      // A timeout or a lost response may still have closed it: keep reopenPending and let the
+      // recovery look at the PR, reopen it if it is closed, and only then clear the flag.
+      // If that fails too, the flag stays for the next start or re-check.
+      logger('gate', `${label}: closing PR ${number} to trigger SonarQube failed (${err.message}); checking whether it was closed anyway`);
+      await reopenPending({ gh, logger }, { target, statePath, label });
+      return false;
+    }
+    try {
+      await reopenPr(gh, target, number);
+    } catch (err) {
+      logger('gate', `${label}: closed PR ${number} but reopening failed ${REOPEN_TRIES} times (${err.message}); trying again at the next re-check`);
+      return false;
+    }
+    await clearReopenPending(statePath);
+    logger('gate', `${label}: SonarQube has not analysed ${short(head)} ${when}, closed and reopened PR ${number} to trigger it`);
+    return true;
+  } catch (err) {
+    logger('gate', `${label}: could not close and reopen PR ${number} (${err.message})`);
+    return false;
+  }
+}
 
 async function findPr(gh, target, branch) {
   const owner = target.fork.split('/')[0];
@@ -478,7 +608,9 @@ const maxDiffLines = () => Number.parseInt(process.env.MAX_DIFF_LINES || '', 10)
  * logExcerpt, runIds, headSha?}). Resolves {status: 'passed'|'needs-human'|
  * 'policy-rejected'|'ci-failed'|'gate-failed'|'waiting', reasons, issues, prUrl, headSha}.
  * Options: target, state, gh, git, sonar, logger, workRoot, cloneDir, sleep,
- * now, sonarPollMin, sonarTimeoutMin, maxDiffLines.
+ * now, sonarPollMin, sonarTimeoutMin, maxDiffLines, sonarNudgeAfterMin and
+ * sonarAfterNudgeMin (close and reopen the PR once per head sha to release a
+ * queued SonarQube analysis, then poll that much longer).
  */
 export async function gate(job, ci, options = {}) {
   const ctx = context(options);
@@ -495,6 +627,10 @@ export async function gate(job, ci, options = {}) {
   const head = await revParse(ctx.git, dir, `origin/${branch}`);
   const result = (status, reasons = [], extra = {}) => ({ status, reasons, issues: [], prUrl: pr?.html_url ?? null, headSha: head, ...extra });
 
+  // A PR left closed by an earlier SonarQube trigger (kill, failed reopen) is reopened first.
+  if (!(await reopenPending(ctx, { target, statePath, label }))) {
+    return result('waiting', ['the fork PR is still closed after a SonarQube trigger; reopening it is retried']);
+  }
   const pr = await findPr(ctx.gh, target, branch);
   if (!pr) {
     ctx.logger('gate', `${label}: no open PR for ${branch}, waiting`);
@@ -541,12 +677,21 @@ export async function gate(job, ci, options = {}) {
     sonar: ctx.sonar,
     projectKey: target.sonarProjectKey,
     pullRequest: pr.number,
+    headSha: head,
     pollMin: options.sonarPollMin,
     timeoutMin: options.sonarTimeoutMin,
     sleep: options.sleep,
     now: options.now,
     logger: ctx.logger,
     label,
+    nudge:
+      typeof options.sonarNudgeAfterMin === 'number'
+        ? {
+            afterMin: options.sonarNudgeAfterMin,
+            thenMin: options.sonarAfterNudgeMin ?? 3,
+            run: () => triggerSonarAnalysis(ctx, { target, pr, head, statePath, label, when: `after ${every(options.sonarNudgeAfterMin)}` }),
+          }
+        : null,
   });
   if (sonar.status === 'waiting') return result('waiting', [sonar.reason]);
   if (sonar.status === 'ERROR') {
