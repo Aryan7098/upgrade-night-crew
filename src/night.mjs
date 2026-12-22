@@ -177,7 +177,9 @@ export function realOps(targets) {
 /**
  * Run the night. Resolves the exit code (0, or 2 on a Fixer config error).
  * options: targets, ops, logger, now, sleep, shiftEndAt, watchMs, heartbeatMs,
- * maxFixes, maxAttempts, retry, reporter.
+ * maxFixes, maxAttempts, retry, reporter, and from crew.mjs: shiftId (a new
+ * id starts a new shift, the saved one resumes it) and shouldStop() (truthy,
+ * or a reason string: finish the current job, write the report, end).
  */
 export async function runNight(options = {}) {
   const previousPin = setShiftDate(null);
@@ -209,7 +211,13 @@ async function runShift(options, hooks = {}) {
   // The shift date is fixed here, before the first log line, and never changes.
   const saved = await loadCheckpoint();
   let meta = await readJson(nightPath(), null);
-  const freshNight = !meta || now() >= meta.shiftEndAt;
+  // A shift started from Discord (crew.mjs) passes its own shiftId: it is the same
+  // shift (resumed after a kill) exactly when night.json carries that id.
+  const freshNight = options.shiftId ? !meta || meta.shiftId !== options.shiftId : !meta || now() >= meta.shiftEndAt;
+  const stopAsked = () => {
+    const why = options.shouldStop?.();
+    return why ? (typeof why === 'string' ? why : 'stop requested') : null;
+  };
   const shiftDate = (typeof saved?.shiftDate === 'string' && saved.shiftDate) || (freshNight ? localDate(new Date(now())) : meta.night);
   const saveMeta = async (fields) => {
     meta = { ...meta, ...fields };
@@ -217,7 +225,9 @@ async function runShift(options, hooks = {}) {
   };
   if (freshNight) {
     const shiftEndAt = options.shiftEndAt ?? shiftEndAfter(now(), options.shiftEnd ?? config.shiftEnd);
-    meta = { night: shiftDate, shiftEndAt, scouted: false, fixesUsed: 0 };
+    // The shift's two choices: which repos and when it ends (HH:MM).
+    const until = new Date(shiftEndAt).toTimeString().slice(0, 5);
+    meta = { night: shiftDate, shiftEndAt, scouted: false, fixesUsed: 0, repos: targets.map((t) => t.name), until, ...(options.shiftId ? { shiftId: options.shiftId } : {}) };
     await writeJsonAtomic(nightPath(), meta);
   } else if (meta.night !== shiftDate) {
     await saveMeta({ night: shiftDate });
@@ -279,8 +289,19 @@ async function runShift(options, hooks = {}) {
     }
     if (stopped) logger('night', `shift stopped at ${new Date(stopped.at).toTimeString().slice(0, 5)}: ${stopped.reason}`);
     else logger('night', 'shift ended');
+    try {
+      await saveMeta({ endedAt: stopped?.at ?? now(), ...(stopped ? { stopped } : {}) });
+    } catch (err) {
+      logger('night', `could not mark the shift ended in night.json: ${err?.message ?? err}`);
+    }
   }
   hooks.morning = morning;
+  /** A stop asked for (crew's "stop"): the current job has finished; one last re-check, then the report. */
+  const stopOnRequest = async (why) => {
+    await recheckWaiting({ force: true, refix: false });
+    await morning(why);
+    return 0;
+  };
   const stopEarly = async () => {
     await morning();
     return EXIT_CONFIG_ERROR;
@@ -437,7 +458,10 @@ async function runShift(options, hooks = {}) {
     }
     return 'ok';
   }
-  for (const target of targets) if ((await checkBaseOf(target)) === 'stop') return stopEarly();
+  for (const target of targets) {
+    if (stopAsked()) return stopOnRequest(stopAsked());
+    if ((await checkBaseOf(target)) === 'stop') return stopEarly();
+  }
 
   // 3. Scout and run the queue.
   async function scoutAll() {
@@ -459,6 +483,7 @@ async function runShift(options, hooks = {}) {
     const queue = await readJson(queuePath(), []);
     for (const job of roundRobin(Array.isArray(queue) ? queue : [], targets.map((t) => t.name))) {
       if (done.has(job.id) || waitForWatch.has(job.id) || !healthy.has(job.repo) || skippedRepos.has(job.repo)) continue;
+      if (stopAsked()) return 'requested';
       const first = noCiRepo(job.repo);
       if (first) {
         skippedRepos.add(job.repo);
@@ -471,11 +496,14 @@ async function runShift(options, hooks = {}) {
     }
     return 'ok';
   }
+  if (stopAsked()) return stopOnRequest(stopAsked());
   if (!meta.scouted) {
     await scoutAll();
     await saveMeta({ scouted: true });
   }
-  if ((await runQueue()) === 'stop') return stopEarly();
+  const queued = await runQueue();
+  if (queued === 'stop') return stopEarly();
+  if (queued === 'requested' || stopAsked()) return stopOnRequest(stopAsked());
 
   // 4. Keep watch until the shift ends (demo mode stops once the queue is empty).
 
@@ -554,14 +582,20 @@ async function runShift(options, hooks = {}) {
     }
     if (notYet > 0) notes.push(`${notYet} not analysed yet`);
     logger('night', `re-checked ${waiting.length} waiting gate${waiting.length === 1 ? '' : 's'}: ${notes.join('; ')}`);
-    for (const job of toFix) if ((await runJob(job, { refix: true })) === 'stop') return 'stop';
+    for (const job of toFix) {
+      // A stop asked for: no new Fixer run; the last pass ledgers it from refixPending.
+      if (stopAsked()) break;
+      if ((await runJob(job, { refix: true })) === 'stop') return 'stop';
+    }
     return 'ok';
   }
   if (!options.stopWhenIdle) {
     let nextWatch = now() + watchMs;
     let nextBeat = now() + heartbeatMs;
     while (now() < meta.shiftEndAt) {
+      if (stopAsked()) return stopOnRequest(stopAsked());
       await sleep(Math.max(0, Math.min(nextWatch, nextBeat, meta.shiftEndAt) - now()));
+      if (stopAsked()) return stopOnRequest(stopAsked());
       if (now() >= nextBeat) {
         const entries = [...done.values()];
         const waiting = entries.filter((e) => e.status === 'waiting').length;
@@ -576,7 +610,9 @@ async function runShift(options, hooks = {}) {
         }
         await scoutAll();
         // Deferred jobs have no ledger entry, so the queue runs them again here.
-        if ((await runQueue()) === 'stop') return stopEarly();
+        const watched = await runQueue();
+        if (watched === 'stop') return stopEarly();
+        if (watched === 'requested') return stopOnRequest(stopAsked());
         if ((await recheckWaiting()) === 'stop') return stopEarly();
         nextWatch += watchMs;
       }

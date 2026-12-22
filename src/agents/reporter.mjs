@@ -290,7 +290,12 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
   // Tirion cost: every attempted run (and review) recorded in the state files of jobs in this night's ledger.
   let cost = 0;
   let costKnown = false;
+  // Tirion sessions: every counted Fixer attempt, and every review Tirion ran (a review
+  // skipped before Tirion started has no cost and is not one).
+  let tirionSessions = 0;
   for (const id of new Set(finalEntries.map((e) => stateKeyOf(e.id)))) {
+    tirionSessions += (states[id]?.attempts ?? []).length;
+    tirionSessions += reviewsOf(states[id]).filter((r) => r && (r.status !== 'skipped' || typeof r.costUsd === 'number')).length;
     for (const attempt of [...(states[id]?.attempts ?? []), ...reviewsOf(states[id])]) {
       if (typeof attempt.costUsd === 'number' && Number.isFinite(attempt.costUsd)) {
         cost += attempt.costUsd;
@@ -341,6 +346,7 @@ export function computeFacts({ night, date, ledger = [], logEvents = [], states 
     timeline: timelineItems.sort((a, b) => a.ms - b.ms).map((item) => item.line),
     // The night stopped early (config error, unexpected error): when and why.
     stopped: stopped ? { time: hhmm(stopped.at), reason: oneLine(stopped.reason, 300) } : null,
+    tirionSessions,
     tirionCostUsd: Math.round(cost * 100) / 100,
     tirionCostKnown: costKnown,
     tirionCostText: costKnown ? `$${(Math.round(cost * 100) / 100).toFixed(2)}` : 'unknown',

@@ -5,7 +5,25 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 
-export const SECRET_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GITHUB_TOKEN', 'SONAR_TOKEN'];
+export const SECRET_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GITHUB_TOKEN', 'SONAR_TOKEN', 'DISCORD_BOT_TOKEN'];
+
+// Secret values a caller took out of process.env (crew does that with the
+// Discord token) but still wants kept out of every log line.
+const registeredSecrets = new Set();
+
+/** Keep `value` out of redact()'s output even after it leaves process.env. */
+export function registerSecret(value) {
+  if (typeof value === 'string' && value.length >= 6) registeredSecrets.add(value);
+}
+
+/** `text` with the value of every secret key (and registered secret) replaced by ***. */
+export function redact(text, env = process.env) {
+  let out = String(text);
+  const values = new Set(registeredSecrets);
+  for (const key of SECRET_KEYS) if (typeof env[key] === 'string' && env[key].length >= 6) values.add(env[key]);
+  for (const value of values) if (out.includes(value)) out = out.split(value).join('***');
+  return out;
+}
 
 /**
  * Load KEY=VALUE pairs from `file` into process.env without overriding

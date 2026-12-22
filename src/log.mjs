@@ -9,6 +9,8 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
+import { redact } from './env.mjs';
+
 const AGENT_WIDTH = 10;
 
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -79,12 +81,13 @@ export function log(agent, message, data = undefined) {
   const dir = runDayDir(now);
   mkdirSync(dir, { recursive: true });
 
-  const record = { ts: localIso(now), agent: String(agent), message: String(message) };
-  if (data !== undefined) record.data = data;
+  // No secret value (GITHUB_TOKEN, DISCORD_BOT_TOKEN, ...) ever reaches a log file or the console.
+  const record = { ts: localIso(now), agent: redact(agent), message: redact(message) };
+  if (data !== undefined) record.data = JSON.parse(redact(JSON.stringify(data)));
 
   const jsonPath = path.join(dir, 'night.log.jsonl');
   const textPath = path.join(dir, 'night.log');
-  const line = formatLine(agent, message, now);
+  const line = formatLine(record.agent, record.message, now);
   appendFileSync(jsonPath, `${JSON.stringify(record)}\n`, 'utf8');
   appendFileSync(textPath, `${line}\n`, 'utf8');
   if (process.env.NIGHT_SHIFT_QUIET !== '1') console.log(line);

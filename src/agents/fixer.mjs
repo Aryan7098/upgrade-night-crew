@@ -589,7 +589,7 @@ function npmCommand(npm) {
 export function npmEnv(userconfig, base = process.env) {
   const env = {};
   for (const [key, value] of Object.entries(base)) {
-    if (/^(?:GITHUB_TOKEN|SONAR_TOKEN|GH_TOKEN)$/i.test(key) || /^npm_config_/i.test(key)) continue;
+    if (/^(?:GITHUB_TOKEN|SONAR_TOKEN|GH_TOKEN|DISCORD_BOT_TOKEN)$/i.test(key) || /^npm_config_/i.test(key)) continue;
     env[key] = value;
   }
   env.NPM_CONFIG_USERCONFIG = userconfig;

@@ -44,6 +44,26 @@ Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncod
 - `npm run demo`: the same workflow on a local fixture repo, with no GitHub or SonarQube account (it still calls the real Tirion). State lives in `state-demo/`.
 - `npx night-shift scan <owner/repo>`: read-only; lists a repo's red Dependabot PRs with a triage of each.
 - `npm run review`: learn from closed, unmerged night-shift PRs.
+- `npm run crew`: Discord control (below).
+
+## Discord control
+
+Type a command in one Discord channel, log off, and the morning report arrives in the same channel. Crew reads the channel every 10 s through Omega's Discord connector; it needs no webhook and no public URL.
+
+1. [Discord Developer Portal](https://discord.com/developers/applications): New Application → Bot → Reset Token. Under Privileged Gateway Intents, turn on **Message Content Intent**.
+2. OAuth2 → URL Generator: scope `bot`, permissions View Channels, Read Message History and Send Messages. Open the URL and add the bot to your server.
+3. In Discord, turn on Developer Mode (Settings → Advanced), then right-click to copy the channel id, the server id and the user id of everyone allowed to give commands.
+4. In `.env`: `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `DISCORD_GUILD_ID` (used only to read the channel name) and `DISCORD_ALLOWED_USER_IDS` (comma separated; empty means nobody).
+5. `npm run crew`. It checks the setup and says what is wrong (a missing setting, a rejected token, no access to the channel, empty message text when Message Content Intent is off). When everything is fine it prints `crew is listening in #<channel>`.
+
+Commands (from allowed users only; bots are ignored):
+
+- `start [repo ...] [until HH:MM]`: no repos means every repo in `targets.json`, no time means `SHIFT_END`. An unknown repo or a bad time gets the valid choices back and starts nothing. One shift at a time.
+- `status`: the current job, the counts, waiting gates and the end time.
+- `stop`: the current job finishes, the report is written and the shift ends.
+- `help`
+
+Crew posts when the shift starts, one line per PR that is ready or needs a human, and a "Good morning" report under 2000 characters at the end. Message text is only compared with these commands and repo names; it never reaches a prompt, a shell or a path. Omega asks for approval before each post, and crew approves only `discord_send_message` to the configured channel; the delete tool is never created. The token is never logged and never passed to Tirion. If crew is killed, starting it again resumes the unfinished shift, never handles a message twice and never posts the report twice. On the very first start, older messages are ignored. If Discord is down or rate limited, crew logs it once and tries again later; the shift does not wait for it. `npm run night` works as before.
 
 ## How a night runs
 
