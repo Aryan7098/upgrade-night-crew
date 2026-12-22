@@ -90,7 +90,7 @@ function refusedPermissionLines(text) {
   return lines;
 }
 // Follow-up lines that name no tool: "permission: denied once: ...", "error: non-interactive prompt requested permission".
-const GENERIC_REFUSAL = /^(?:permission:\s*denied\b)|(?:non-interactive prompt requested permission)/i;
+const GENERIC_REFUSAL = /(?:^permission:\s*denied\b)|(?:non-interactive prompt requested permission)/i;
 
 /**
  * The refused permission to report, or null: the first refusal that names a
