@@ -73,9 +73,11 @@ describe('npm run check', () => {
     const publicRepo = await runChecks({ env: { ...ENV, REPORT_REPO: 'me/reports' }, targets: [], fetch: pub.fetch, exec: goodExec, nodeVersion: '24.1.0' });
     assert.equal(find(publicRepo, 'REPORT_REPO')[0].status, 'warn');
     assert.match(find(publicRepo, 'REPORT_REPO')[0].detail, /public: anyone can read the morning reports on night-shift\/reports/);
+    assert.match(find(publicRepo, 'REPORT_REPO')[0].detail, /write access cannot be confirmed until the first report is published; for a fine-grained token, add me\/reports under "Repository access" and give it Contents read\/write/);
     assert.ok(pub.requests.every((r) => r.method === 'GET'), 'read-only');
     const priv = await runChecks({ env: { ...ENV, REPORT_REPO: 'me/reports' }, targets: [], fetch: fakeFetch({ '/repos/me/reports': [200, { private: true, permissions: { push: true } }] }).fetch, exec: goodExec, nodeVersion: '24.1.0' });
     assert.equal(find(priv, 'REPORT_REPO')[0].status, 'ok');
+    assert.match(find(priv, 'REPORT_REPO')[0].detail, /write access cannot be confirmed until the first report is published/, 'push: true is the user, not the token');
     const noPush = await runChecks({ env: { ...ENV, REPORT_REPO: 'me/reports' }, targets: [], fetch: fakeFetch({ '/repos/me/reports': [200, { private: true, permissions: { push: false } }] }).fetch, exec: goodExec, nodeVersion: '24.1.0' });
     assert.equal(find(noPush, 'REPORT_REPO')[0].status, 'fix');
     const bad = await runChecks({ env: { ...ENV, REPORT_REPO: 'https://github.com/me/reports' }, targets: [], fetch: fakeFetch().fetch, exec: goodExec, nodeVersion: '24.1.0' });

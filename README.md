@@ -1,5 +1,10 @@
 # Upgrade Night Crew (Night Shift)
 
+[![test](https://github.com/Aryan7098/upgrade-night-crew/actions/workflows/test.yml/badge.svg)](https://github.com/Aryan7098/upgrade-night-crew/actions/workflows/test.yml)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=Aryan7098_night-shift-docs-drift&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Aryan7098_night-shift-docs-drift)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-brightgreen.svg)](package.json)
+
 Dependabot opens upgrade PRs; some go red because a major version broke the code, and they sit there. This project runs overnight on a list of repos. For each red Dependabot (or Renovate) PR it works out why CI is red, asks Tirion to fix real code breaks on a copy of the PR on a `night-shift/` branch (in your fork, or in your own repo), checks the fix on the project's own GitHub Actions CI and the SonarQube Cloud quality gate, and when the shift ends writes a report of what is ready, what needs a person and what failed.
 
 Built for the WeMakeDevs Night Shift hackathon. The design notes are in [planning/SPEC.md](planning/SPEC.md).
@@ -12,6 +17,7 @@ On 22 December 2026 the crew ran from 22:30 to 08:30 (9h 59m) with no restart, o
 - **Base repairs:** 1 ready, 2 failed.
 - **Tirion:** 41 sessions, $9.58.
 - **Where the 7 came from:** Tirion fixed the code of 1, its base repair made 5 more pass, and 1 passed with no code change.
+- **🎯 Omega's score:** 7 of 8 ready results have full proof; 16 of 25 jobs ended with a real test answer. Check it yourself, with no `.env` and no keys: `npm run score -- 2026-12-22/rebuilt`.
 
 | See for yourself | Link |
 |---|---|
@@ -22,6 +28,12 @@ On 22 December 2026 the crew ran from 22:30 to 08:30 (9h 59m) with no restart, o
 | Morning report | [runs/2026-12-22/rebuilt/morning-report.md](runs/2026-12-22/rebuilt/morning-report.md) |
 
 The crew itself never opens pull requests on the original projects: its PRs stay on `night-shift/` branches in the forks.
+
+| Sent to the original projects by a person (all open, not merged) | |
+|---|---|
+| [mercurius-federation PR 275](https://github.com/mercurius-js/mercurius-federation/pull/275) | The crew found this bug during the night; its fix was corrected by a person using Claude Code before sending. |
+| [CodelyTV PR 20](https://github.com/CodelyTV/awesome-typescript-examples/pull/20) | The crew's CI repair, with the actions pinned to commit SHAs. |
+| [npm-package-json-lint PR 2119](https://github.com/tclindner/npm-package-json-lint/pull/2119) | Written with Tirion. |
 
 The Reviewer rejected 2 of Tirion's fixes and the diff policy blocked 2 more. For example, at 00:02 it refused a fix that removed the Node 18 tests.
 
@@ -118,9 +130,12 @@ Then `npm run night`, or `npm run crew` and `start` in Discord.
 - `npx night-shift scan <owner/repo>`: read-only; lists a repo's red Dependabot PRs with a triage of each.
 - `npm run review`: learn from closed, unmerged night-shift PRs.
 - `npm run crew`: Discord control (below); `npm run crew -- --demo` runs the demo job instead.
-- `npm run check`: the read-only setup check (it also checks `REPORT_REPO` when set).
+- `npm run check`: the read-only setup check (it also checks `REPORT_REPO` when set; GitHub only tells it your own rights on that repo, so the token's write access is first proven when a report is published. For a fine-grained token, add the repo under "Repository access" with Contents read/write).
 - `REPORT_REPO=owner/repo` (optional, off by default): after each shift the morning report is published to `runs/<shift date>/morning-report.md` on the branch `night-shift/reports` of that repo (created if needed, `[skip ci]` in the commit message; no other branch is written), and Discord links to it. In a public repo the reports are public. If publishing fails, the log says so and Discord shows the local path; a restart never publishes or posts twice.
 - `npm test`: the test suite (on Windows PowerShell with scripts disabled, `npm.cmd test`).
+- `npm run coverage`: the test suite with Node's built-in coverage (`--experimental-test-coverage`, `src/` only). Measured on 23 December 2026: 95.53% of lines (84.06% of branches, 94.48% of functions).
+- `npm run score -- <folder>`: Omega's score of a night from `runs/<folder>/results.json` only (no `.env`, no keys); writes `eval.json` next to it. The end of every shift runs it by itself.
+- Each shift appends a trace to `runs/<shift date>/trace.jsonl`: one span per job, one per workflow step inside it, with ids and outcomes only (job id, step, route or status, sha, duration, cost). Omega's anonymous telemetry is off unless you set `OMEGA_TELEMETRY`.
 - `node --test --test-name-pattern="pull the plug" test/night.test.mjs`: only the kill-and-resume tests; they kill a night inside each of the 7 steps at the same time and restart it.
 
 ## Discord control
@@ -185,4 +200,5 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer.
 - **Claude Code**: planning and review of the work ([planning/](planning/)).
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
+- **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.

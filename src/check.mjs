@@ -186,9 +186,12 @@ export async function runChecks(options = {}) {
   else {
     try {
       const repo = await createGitHub({ token: env.GITHUB_TOKEN, fetch: options.fetch, logger: () => {}, maxRetries: 0 }).get(`/repos/${reportRepo}`);
-      if (!repo?.permissions?.push) fix('REPORT_REPO', `the token cannot push to ${reportRepo}: give it Contents read/write on that repo`);
-      else if (repo.private) ok('REPORT_REPO', `${reportRepo} (private): reports go to ${REPORTS_BRANCH}`);
-      else warn('REPORT_REPO', `${reportRepo} is public: anyone can read the morning reports on ${REPORTS_BRANCH}`);
+      // permissions.push is the user's right on the repo, not the token's: a fine-grained
+      // token may still be unable to write there. Only the first published report proves it.
+      const unproven = `write access cannot be confirmed until the first report is published; for a fine-grained token, add ${reportRepo} under "Repository access" and give it Contents read/write`;
+      if (!repo?.permissions?.push) fix('REPORT_REPO', `you cannot push to ${reportRepo}: use a repo you can write to, and give the token Contents read/write on it`);
+      else if (repo.private) ok('REPORT_REPO', `${reportRepo} (private): reports go to ${REPORTS_BRANCH}; ${unproven}`);
+      else warn('REPORT_REPO', `${reportRepo} is public: anyone can read the morning reports on ${REPORTS_BRANCH}; ${unproven}`);
     } catch (err) {
       if (err.status === 404 || err.status === 403) fix('REPORT_REPO', `the token cannot see ${reportRepo}: create the repo or give the token access to it`);
       else fix('REPORT_REPO', `GitHub answered ${err.status ?? 'nothing'}: try again later`);
