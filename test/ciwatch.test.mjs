@@ -32,6 +32,10 @@ const job = (id, status, conclusion) => ({
   html_url: `https://github.com/${FORK}/actions/runs/111/job/${id}`,
 });
 
+const runOf = (runId) => `/repos/${FORK}/actions/runs/${runId}`;
+const run = (id, status, attempt = 1) => ({ id, status, run_attempt: attempt });
+const jobIn = (runId, id, status, conclusion) => ({ id, run_id: runId, name: `job ${id}`, status, conclusion, html_url: `https://github.com/${FORK}/actions/runs/${runId}/job/${id}` });
+
 function setup(routes) {
   const stub = stubFetch(routes);
   const gh = createGitHub({ token: 'test-token', fetch: stub.fetch, logger: () => {} });
@@ -119,6 +123,7 @@ describe('waitForCi', () => {
 
   it('re-polls saved runIds instead of waiting for new check runs', async () => {
     const { options, calls, logs } = setup({
+      [runOf(111)]: [{ body: run(111, 'in_progress') }, { body: run(111, 'completed') }],
       [jobsOf(111)]: [
         { body: { jobs: [job(9, 'in_progress', null)] } },
         { body: { jobs: [job(9, 'completed', 'failure')] } },
@@ -140,13 +145,103 @@ describe('waitForCi', () => {
     assert.equal(elapsedMin(), 40);
   });
 
-  it('rerunFailedJobs posts once per run', async () => {
-    const { options, calls } = setup({ [`/repos/${FORK}/actions/runs/111/rerun-failed-jobs`]: { status: 201 } });
-    await rerunFailedJobs(FORK, [111], options);
+  it('rerunFailedJobs notes the attempt, saves it before the POST, posts once and waits for the new attempt', async () => {
+    const saved = [];
+    const { options, calls } = setup({
+      [runOf(111)]: [{ body: run(111, 'completed', 1) }, { body: run(111, 'completed', 1) }, { body: run(111, 'queued', 2) }],
+      [`/repos/${FORK}/actions/runs/111/rerun-failed-jobs`]: { status: 201 },
+    });
+    const result = await rerunFailedJobs(FORK, [111], { ...options, onBefore: (a) => saved.push({ a, posted: calls.some((c) => c.method === 'POST') }) });
+    assert.deepEqual(result, { minAttempts: { 111: 2 } });
+    assert.deepEqual(saved, [{ a: { 111: 1 }, posted: false }], 'saved before the POST');
     assert.deepEqual(
       calls.map((call) => [call.method, call.key]),
-      [['POST', `/repos/${FORK}/actions/runs/111/rerun-failed-jobs`]],
+      [['GET', runOf(111)], ['POST', `/repos/${FORK}/actions/runs/111/rerun-failed-jobs`], ['GET', runOf(111)], ['GET', runOf(111)]],
     );
+  });
+});
+
+describe('waitForCi after a re-run (client_js, 23 Dec)', () => {
+  // Run 222: the finished 1-job changelog run. Run 333: the main CI run, re-run from attempt 1.
+  const CHANGELOG = { [runOf(222)]: { body: run(222, 'completed', 1) }, [jobsOf(222)]: { body: { jobs: [jobIn(222, 1, 'completed', 'success')] } } };
+  const matrix = (status, conclusion) => [jobIn(333, 5, status, conclusion), jobIn(333, 6, status, conclusion)];
+
+  it('an empty job list, then queued, then passed: success only once the re-run finished, never "all 1 jobs passed"', async () => {
+    const { options, logs, elapsedMin } = setup({
+      ...CHANGELOG,
+      [runOf(333)]: [{ body: run(333, 'queued', 2) }, { body: run(333, 'queued', 2) }, { body: run(333, 'completed', 2) }],
+      [jobsOf(333)]: [{ body: { jobs: [] } }, { body: { jobs: matrix('queued', null) } }, { body: { jobs: matrix('completed', 'success') } }],
+    });
+    const result = await waitForCi(FORK, SHA, { ...options, runIds: [222, 333], minAttempts: { 333: 2 } });
+    assert.equal(result.conclusion, 'success');
+    assert.equal(elapsedMin(), 1, 'two polls of 30 s');
+    assert.ok(!logs.some((l) => l.includes('all 1 jobs passed')), logs.join('\n'));
+    assert.equal(logs.at(-1), 'ci Aryan7098/barrelsby@abcdef0: all 3 jobs passed');
+  });
+
+  it('the same, ending in a failure', async () => {
+    const { options, logs } = setup({
+      ...CHANGELOG,
+      [runOf(333)]: [{ body: run(333, 'queued', 2) }, { body: run(333, 'in_progress', 2) }, { body: run(333, 'completed', 2) }],
+      [jobsOf(333)]: [{ body: { jobs: [] } }, { body: { jobs: matrix('queued', null) } }, { body: { jobs: [jobIn(333, 5, 'completed', 'failure'), jobIn(333, 6, 'completed', 'success')] } }],
+      [`/repos/${FORK}/actions/jobs/5/logs`]: { body: 'Error: boom\n##[error]Process completed with exit code 1.' },
+    });
+    const result = await waitForCi(FORK, SHA, { ...options, runIds: [222, 333], minAttempts: { 333: 2 } });
+    assert.equal(result.conclusion, 'failure');
+    assert.deepEqual(result.failedJobs.map((j) => j.jobId), [5]);
+    assert.equal(logs.at(-1), 'ci Aryan7098/barrelsby@abcdef0: 1 failed of 3 jobs (job 5)');
+  });
+
+  it('GitHub still shows the old, finished attempt at first: it is never read as the result', async () => {
+    const { options } = setup({
+      ...CHANGELOG,
+      [runOf(333)]: [{ body: run(333, 'completed', 1) }, { body: run(333, 'in_progress', 2) }, { body: run(333, 'completed', 2) }],
+      [jobsOf(333)]: [{ body: { jobs: matrix('completed', 'cancelled') } }, { body: { jobs: matrix('in_progress', null) } }, { body: { jobs: matrix('completed', 'success') } }],
+    });
+    const result = await waitForCi(FORK, SHA, { ...options, runIds: [222, 333], minAttempts: { 333: 2 } });
+    assert.equal(result.conclusion, 'success');
+  });
+
+  it('a run that stays empty until the timeout is a timeout, never a pass and never "no CI"', async () => {
+    const { options, elapsedMin, logs } = setup({ ...CHANGELOG, [runOf(333)]: { body: run(333, 'queued', 2) }, [jobsOf(333)]: { body: { jobs: [] } } });
+    const result = await waitForCi(FORK, SHA, { ...options, runIds: [222, 333], minAttempts: { 333: 2 }, timeoutMin: 40 });
+    assert.equal(result.conclusion, 'timeout');
+    assert.equal(elapsedMin(), 40);
+    assert.ok(!logs.some((l) => /jobs passed|no CI ran/.test(l)), logs.join('\n'));
+    // Completed on GitHub but with no jobs at all: still never a pass.
+    const empty = setup({ [runOf(333)]: { body: run(333, 'completed', 1) }, [jobsOf(333)]: { body: { jobs: [] } } });
+    assert.equal((await waitForCi(FORK, SHA, { ...empty.options, runIds: [333], timeoutMin: 5 })).conclusion, 'timeout');
+  });
+
+  it('a new attempt GitHub never shows is logged, and the wait that follows does not report success', async () => {
+    const { options, logs } = setup({
+      ...CHANGELOG,
+      [runOf(333)]: { body: run(333, 'completed', 1) },
+      [`/repos/${FORK}/actions/runs/333/rerun-failed-jobs`]: { status: 201 },
+      [jobsOf(333)]: { body: { jobs: matrix('completed', 'success') } },
+    });
+    const { minAttempts } = await rerunFailedJobs(FORK, [333], options);
+    assert.deepEqual(minAttempts, { 333: 2 });
+    assert.match(logs.at(-1), /does not show the new attempt of run 333 after 60 s; the old result never counts/);
+    const result = await waitForCi(FORK, SHA, { ...options, runIds: [222, 333], minAttempts, timeoutMin: 10 });
+    assert.equal(result.conclusion, 'timeout');
+  });
+
+  it('a restart with saved run ids and attempts: a run already re-run is not posted again, and the wait counts the new attempt', async () => {
+    const { options, calls } = setup({
+      ...CHANGELOG,
+      [runOf(333)]: [{ body: run(333, 'queued', 2) }, { body: run(333, 'queued', 2) }, { body: run(333, 'in_progress', 2) }, { body: run(333, 'completed', 2) }],
+      [jobsOf(333)]: [{ body: { jobs: [] } }, { body: { jobs: matrix('completed', 'success') } }],
+    });
+    const { minAttempts } = await rerunFailedJobs(FORK, [333], { ...options, before: { 333: 1 } });
+    assert.deepEqual(minAttempts, { 333: 2 });
+    assert.ok(!calls.some((c) => c.method === 'POST'), 'not posted twice');
+    const result = await waitForCi(FORK, SHA, { ...options, runIds: [222, 333], minAttempts });
+    assert.equal(result.conclusion, 'success');
+    // Saved, but killed before the POST: GitHub still shows the old attempt, so it is posted now.
+    const fresh = setup({ [runOf(333)]: [{ body: run(333, 'completed', 1) }, { body: run(333, 'queued', 2) }], [`/repos/${FORK}/actions/runs/333/rerun-failed-jobs`]: { status: 201 } });
+    await rerunFailedJobs(FORK, [333], { ...fresh.options, before: { 333: 1 } });
+    assert.equal(fresh.calls.filter((c) => c.method === 'POST').length, 1);
   });
 });
 

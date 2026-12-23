@@ -237,11 +237,12 @@ export async function watchAndTriage(fork, sha, baseCi, options = {}) {
   let ci = await waitForCi(fork, sha, wait);
   let result = triage(ci, baseCi);
   let rerun = false;
+  let minAttempts = {};
   const runIds = [...new Set(ci.failedJobs.map((job) => job.runId).filter(Boolean))];
   if (result.class === 'flaky-infra' && runIds.length > 0) {
     logger('triage', `${fork}@${short(sha)} looks flaky (${result.keyLine}), re-running once`);
     try {
-      await rerunFailedJobs(fork, runIds, { gh, logger });
+      ({ minAttempts } = await rerunFailedJobs(fork, runIds, { gh, logger, ...(wait.sleep ? { sleep: wait.sleep } : {}), ...(wait.now ? { now: wait.now } : {}) }));
       rerun = true;
     } catch (err) {
       if (!(err instanceof GitHubError) || err.status < 400 || err.status > 499) throw err;
@@ -252,7 +253,7 @@ export async function watchAndTriage(fork, sha, baseCi, options = {}) {
       result = { class: 'code-break', keyLine: result.keyLine };
     }
     if (rerun) {
-      ci = await waitForCi(fork, sha, { ...wait, runIds });
+      ci = await waitForCi(fork, sha, { ...wait, runIds, minAttempts });
       result = triage(ci, baseCi);
     }
   }
