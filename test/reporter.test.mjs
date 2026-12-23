@@ -382,7 +382,7 @@ describe('the morning story', () => {
     assert.match(discord, /☕ \*\*Your coffee-break list\*\*\nNothing is ready for review this time\.\n/);
     assert.ok(!discord.includes('Star of the night'), 'no fix, no base repair, no restart: no star');
     assert.match(renderTemplate(facts), /## ☕ Your coffee-break list\nNothing is ready for review this time\./);
-    assert.match(renderHtml(renderTemplate(facts), facts), /<p class="empty">Nothing is ready for review this time\.<\/p>/);
+    assert.match(renderHtml(renderTemplate(facts), facts), /<p class="sub empty">Nothing is ready for review this time\.<\/p>/);
   });
 
   it('part 2: a night with a restart always says so; with nothing else to praise the restart is the star', () => {
@@ -435,15 +435,15 @@ describe('the morning story', () => {
     assert.ok(renderDiscordReport(facts).length <= 1200);
   });
 
-  it('part 3: HTML: a sunrise page with big numbers, cards, a timeline, no scripts or external files, all log text escaped', () => {
+  it('part 3: HTML: a punch clock with a time card, a rack of cards, a diary, no scripts or external files, all log text escaped', () => {
     const facts = facts22();
     const html = renderHtml(renderTemplate(facts), facts);
     assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
-    assert.match(html, /background: linear-gradient\(180deg, #0b1633/);
-    assert.match(html, /@media \(max-width: 560px\)/);
-    assert.match(html, /<div class="stat"><b>2<\/b><span>ready<\/span><small>1 upgrades \+ 1 base<\/small><\/div><div class="stat"><b>5<\/b><span>beat us<\/span>/);
-    assert.match(html, new RegExp(`<li class="card base"><b>awesome-typescript-examples base</b><p>[^<]*<a class="pr" href="${AWE}/2">PR 2</a></p></li>`));
-    assert.match(html, /<ul class="timeline">\n<li><time>22:30<\/time> <span class="emoji">🌙<\/span>/);
+    assert.match(html, /@media\(max-width:520px\)/);
+    assert.match(html, /<dt>Ready<\/dt><dd>2<\/dd><\/div><div class="no"><dt>Beat us<\/dt><dd>5<\/dd>/);
+    assert.match(html, /<small>Ready: 1 upgrade \+ 1 base\.<br>Beat us: 3 upgrades \+ 2 bases\.<\/small>/);
+    assert.match(html, new RegExp(`<li class="base"><article class="card"><h3><b>base</b>awesome-typescript-examples</h3><p>[^<]*</p><span class="mark">Merge first</span></article><div class="lip"><a href="${AWE}/2">PR 2</a></div></li>`));
+    assert.match(html, /<section class="log"><div class="wrap"><h2 class="t">Night diary<\/h2><ol><li><time>22:30<\/time><i>night<\/i>/);
     assert.match(html, /<details><summary>Raw errors<\/summary>/);
     assert.ok(!/<script|<link|src=|@import|url\(/i.test(html), 'no scripts or external files');
     assert.match(html, /TypeError: &lt;b&gt;boom&lt;\/b&gt;/);
@@ -571,10 +571,10 @@ describe('morning report files', () => {
     assert.match(md, /3 code breaks handed to Tirion/);
     assert.match(md, /Fix hint: yargs 17\.7\.2 → 18\.0\.0 in barrelsby/);
     assert.match(html, /^<!doctype html>/);
-    assert.match(html, /<h2>☕ Your coffee-break list<\/h2>/);
-    assert.match(html, /<h2>💥 What beat us<\/h2>/);
+    assert.match(html, /<h2 class="t">Your coffee-break list<\/h2>/);
+    assert.match(html, /<h2 class="t">What beat us<\/h2>/);
     assert.match(html, /<details><summary>What we learned<\/summary>/);
-    assert.match(html, /<a class="pr" href="https:\/\/github\.com\/Aryan7098\/barrelsby\/pull\/2">PR 2<\/a>/);
+    assert.match(html, /<div class="lip"><a href="https:\/\/github\.com\/Aryan7098\/barrelsby\/pull\/2">PR 2<\/a><\/div>/);
     assert.ok(quietLogs.some((line) => line.includes('reporter morning report for 2026-12-22: model unavailable') && line.includes('using the plain template')), quietLogs.join('\n'));
     assert.ok(quietLogs.some((line) => line.includes('wrote runs/2026-12-22/morning-report.md and morning-report.html (template)')));
   });

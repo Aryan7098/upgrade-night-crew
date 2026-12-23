@@ -300,19 +300,22 @@ describe('the report page itself', () => {
     assert.match(html, new RegExp(`<meta property="og:description" content="${description}">`));
     assert.match(html, /<title>Morning report 2026-12-22: 1 ready, 1 beat us<\/title>/);
     assert.match(html, /<meta property="og:title" content="Morning report 2026-12-22: 1 ready, 1 beat us">/);
-    assert.match(html, new RegExp(`<meta name="theme-color" content="${PAGE_COLORS.night}">`));
-    assert.match(html, new RegExp(`<footer>[^]*<a href="morning-report\\.md">The report as markdown</a> · <a href="${PROJECT_URL}">The project on GitHub</a></footer>`));
+    assert.match(html, /<meta name="theme-color" content="#b7c8b8">/);
+    assert.equal(PAGE_COLORS.wall, '#b7c8b8');
+    assert.match(html, new RegExp(`<footer>[^]*<a href="morning-report\\.md">The report as markdown</a> <a href="${PROJECT_URL}">The project on GitHub</a>[^]*</footer>`));
     assert.equal((html.match(/<footer>[^]*<\/footer>/)[0].match(/<a /g) ?? []).length, 2, 'nothing else in the footer');
   });
 
   it('the rebuilt 22 December page keeps its numbers', () => {
     const page = readFileSync(new globalThis.URL('../runs/2026-12-22/rebuilt/morning-report.html', import.meta.url), 'utf8');
     assert.match(page, /<meta name="description" content="Good morning! 8 ready, 14 beat us, \$9\.58, 9h 59m">/);
-    assert.match(page, /<div class="stat"><b>8<\/b><span>ready<\/span>/);
+    assert.match(page, /<div><dt>Ready<\/dt><dd>8<\/dd><\/div><div class="no"><dt>Beat us<\/dt><dd>14<\/dd><\/div>/);
+    assert.match(page, /<dt>Tirion cost<\/dt><dd>\$9\.58<\/dd>/);
+    assert.match(page, /<small>Ready: 7 upgrades \+ 1 base\.<br>Beat us: 12 upgrades \+ 2 bases\.<\/small>/);
     assert.ok(!/<script/i.test(page));
   });
 
-  it('every text colour reaches 4.5:1 against the opaque colour behind it, also in the night band', () => {
+  it('every text colour reaches 4.5:1 against the opaque colour behind it, also where the wall fades', () => {
     const lum = (hex) => {
       const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -323,10 +326,13 @@ describe('the report page itself', () => {
     assert.ok(!/background: rgba\(255, 255, 255/.test(html));
   });
 
-  it('nothing forces sideways scrolling at 375 px: long words wrap, the table has a fixed layout', () => {
-    assert.match(html, /main \{[^}]*overflow-wrap: anywhere/);
-    assert.match(html, /table \{[^}]*table-layout: fixed/);
-    assert.match(html, /@media \(max-width: 560px\) \{[^\n]*\.stats \{ grid-template-columns: 1fr 1fr; \}/);
-    assert.ok(!/width: \d{3,}px/.test(html.replace(/max-width: \d+px/g, '')), 'no fixed width wider than a phone');
+  it('nothing forces sideways scrolling at 375 px: long words wrap, one card per row, the clock fits', () => {
+    assert.match(html, /\.wrap\{[^}]*overflow-wrap:anywhere/);
+    assert.match(html, /\.hero\{[^}]*overflow:hidden/, 'the 3D clock never widens the page');
+    assert.match(html, /@media\(max-width:520px\)\{\.rack\{grid-template-columns:1fr/);
+    assert.match(html, /@media\(max-width:820px\)\{[^@]*table,tbody,tr,td\{display:block\}/);
+    // 375 px less 2 x 18 px of padding: nothing fixed may be wider.
+    const widths = [...html.matchAll(/(?<![-\w])width:(\d{1,5})px/g)].map((m) => Number(m[1]));
+    assert.ok(widths.length > 0 && widths.every((w) => w <= 339), widths.join(', '));
   });
 });

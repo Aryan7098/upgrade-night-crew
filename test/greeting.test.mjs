@@ -57,7 +57,7 @@ describe('the reports greet by the real end and say "Shift"', () => {
     const md = renderTemplate(facts);
     assert.match(md, /^🌅 \*\*Good morning! The night crew is clocking out\.\*\*\nWe took on 0 broken upgrades in 7h 30m \(23:00 → 06:30\)\./);
     assert.ok(!/Night shift|night stopped/i.test(md));
-    assert.match(renderHtml(md, facts), /<h1>🌅 Good morning! The night crew is clocking out\.<\/h1><p>We took on 0 broken upgrades in 7h 30m \(23:00 → 06:30\)/);
+    assert.match(renderHtml(md, facts), /<h1>Good morning! The night crew is clocking out\.<\/h1><p class="lead">We took on 0 broken upgrades in 7h 30m \(23:00 → 06:30\)/);
     assert.match(renderDiscordReport(facts), /^🌅 \*\*Good morning! The night crew is clocking out\.\*\*\nWe took on 0 broken upgrades in 7h 30m \(23:00 → 06:30\)\./);
   });
 
