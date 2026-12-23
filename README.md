@@ -41,6 +41,22 @@ The report was rebuilt from the same saved data after the report format was impr
 
 <a href="runs/2026-12-22/rebuilt/morning-report.md"><img src="docs/morning-report.png" width="600" alt="The morning report of the 22 December 2026 night shift"></a>
 
+## One fix, start to finish
+
+Dependabot's upgrade of chai from 4.5.0 to 6.3.0 in passport-saml was red: chai 6 is ESM-only, so the CommonJS tests couldn't load it on Node 18. On 22 December the crew took it from red to ready in 4 minutes, with no human involved:
+
+| Time | What happened |
+|---|---|
+| 01:49 | The Node 18 test job fails (1 of 10 jobs); Triage calls it a code break. |
+| 01:50 | Tirion finishes the fix: commit [07ebd95](https://github.com/Aryan7098/passport-saml/commit/07ebd953c91a7f64bfbf41822760e2f0d0316c05), 5 files. |
+| 01:52 | All 10 CI jobs pass, Node 18 to 26. |
+| 01:52 | A second, read-only Tirion session reviews the change and approves it. |
+| 01:53 | The SonarQube gate passes and [PR 9](https://github.com/Aryan7098/passport-saml/pull/9) is marked ready for review. |
+
+Cost: $0.29 for the fix and $0.40 for the review.
+
+It wasn't sent to the original project: its maintainer plans chai 6 for version 6.0.0, which drops Node 18 ([node-saml/passport-saml PR 1006](https://github.com/node-saml/passport-saml/pull/1006)).
+
 ## Try it in 2 minutes
 
 Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncode/tirion) CLI signed in (`tirion auth login`). No GitHub token, SonarQube account or `.env` is needed.
