@@ -65,6 +65,23 @@ describe('npm run check', () => {
     assert.match(out, /Everything a night needs is in place\./);
   });
 
+  it('REPORT_REPO: off by default (OK), a public repo is a WARN, a private one OK, a bad value or no push access a FIX; only GETs', async () => {
+    const off = await runChecks({ env: ENV, targets: [], fetch: fakeFetch().fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.equal(find(off, 'REPORT_REPO')[0].status, 'ok');
+    assert.match(find(off, 'REPORT_REPO')[0].detail, /stays local/);
+    const pub = fakeFetch({ '/repos/me/reports': [200, { private: false, permissions: { push: true } }] });
+    const publicRepo = await runChecks({ env: { ...ENV, REPORT_REPO: 'me/reports' }, targets: [], fetch: pub.fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.equal(find(publicRepo, 'REPORT_REPO')[0].status, 'warn');
+    assert.match(find(publicRepo, 'REPORT_REPO')[0].detail, /public: anyone can read the morning reports on night-shift\/reports/);
+    assert.ok(pub.requests.every((r) => r.method === 'GET'), 'read-only');
+    const priv = await runChecks({ env: { ...ENV, REPORT_REPO: 'me/reports' }, targets: [], fetch: fakeFetch({ '/repos/me/reports': [200, { private: true, permissions: { push: true } }] }).fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.equal(find(priv, 'REPORT_REPO')[0].status, 'ok');
+    const noPush = await runChecks({ env: { ...ENV, REPORT_REPO: 'me/reports' }, targets: [], fetch: fakeFetch({ '/repos/me/reports': [200, { private: true, permissions: { push: false } }] }).fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.equal(find(noPush, 'REPORT_REPO')[0].status, 'fix');
+    const bad = await runChecks({ env: { ...ENV, REPORT_REPO: 'https://github.com/me/reports' }, targets: [], fetch: fakeFetch().fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.match(find(bad, 'REPORT_REPO')[0].detail, /must be owner\/repo/);
+  });
+
   it('names the exact thing to fix for tools and settings', async () => {
     const exec = async (command, args) => (command === 'git' ? { code: -1, stdout: '' } : args[0] === 'auth' ? { code: 1, stdout: '' } : { code: 0, stdout: 'tirion 1\n' });
     const results = await runChecks({ env: { SHIFT_END: '25:00' }, targets: TARGETS, fetch: fakeFetch().fetch, exec, nodeVersion: '22.11.0', envFileExists: false });

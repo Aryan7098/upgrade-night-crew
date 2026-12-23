@@ -15,6 +15,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { learnedOn } from '../memory.mjs';
+import { publishReport } from '../publish.mjs';
 import { localDate, log, runsDir } from '../log.mjs';
 import { queuePath, readJson, readLedger, stateDir } from '../state.mjs';
 
@@ -1156,7 +1157,9 @@ export async function report(options = {}) {
   // The dashboard is built from the facts; model prose gets the plain page of its own text.
   await writeFile(htmlPath, renderHtml(text, usedTemplate ? facts : { ...facts, view: undefined }), 'utf8');
   logger('reporter', `wrote runs/${folder}/morning-report.md and morning-report.html (${usedTemplate ? 'template' : 'model'})`);
-  return { ...facts, reportText: text, usedTemplate };
+  // REPORT_REPO (off by default): publish the markdown once per shift; never throws, never waits long.
+  const reportUrl = options.publish === false ? null : await publishReport({ folder, markdown: `${text}\n`, env: options.env ?? process.env, gh: options.publishGh ?? null, logger, root: options.runsDir ?? runsDir() });
+  return { ...facts, reportText: text, usedTemplate, reportUrl };
 }
 
 async function main(argv) {

@@ -19,6 +19,7 @@ import { checkDiscordSetup, crewSettings } from './crew.mjs';
 import { createDiscord } from './discord.mjs';
 import { loadEnv, redact, registerSecret, SECRET_KEYS, settings } from './env.mjs';
 import { createGitHub } from './github.mjs';
+import { reportRepoSetting, REPORTS_BRANCH } from './publish.mjs';
 import { createSonar } from './sonar.mjs';
 import { isOwnRepo } from './targets.mjs';
 
@@ -175,6 +176,23 @@ export async function runChecks(options = {}) {
     }
   } else if (targets.length > 0) {
     fix('GitHub forks', 'not checked: set GITHUB_TOKEN first');
+  }
+
+  // --- REPORT_REPO: where the morning report is published (optional, off by default) ---
+  const reportRepo = reportRepoSetting(env);
+  if (!reportRepo) ok('REPORT_REPO', 'not set: the morning report stays local (runs/<shift date>/)');
+  else if (reportRepo.error) fix('REPORT_REPO', `${reportRepo.error}: fix it in .env or remove it`);
+  else if (!env.GITHUB_TOKEN) fix('REPORT_REPO', 'not checked: set GITHUB_TOKEN first');
+  else {
+    try {
+      const repo = await createGitHub({ token: env.GITHUB_TOKEN, fetch: options.fetch, logger: () => {}, maxRetries: 0 }).get(`/repos/${reportRepo}`);
+      if (!repo?.permissions?.push) fix('REPORT_REPO', `the token cannot push to ${reportRepo}: give it Contents read/write on that repo`);
+      else if (repo.private) ok('REPORT_REPO', `${reportRepo} (private): reports go to ${REPORTS_BRANCH}`);
+      else warn('REPORT_REPO', `${reportRepo} is public: anyone can read the morning reports on ${REPORTS_BRANCH}`);
+    } catch (err) {
+      if (err.status === 404 || err.status === 403) fix('REPORT_REPO', `the token cannot see ${reportRepo}: create the repo or give the token access to it`);
+      else fix('REPORT_REPO', `GitHub answered ${err.status ?? 'nothing'}: try again later`);
+    }
   }
 
   // --- SonarQube Cloud: each project ---------------------------------------------

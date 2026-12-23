@@ -35,6 +35,7 @@ import { DEMO_TARGET, runDemoShift } from './demo.mjs';
 import { channelPermissions, createDiscord, PERMISSIONS } from './discord.mjs';
 import { loadEnv, registerSecret, settings } from './env.mjs';
 import { localDate, log, runsDir } from './log.mjs';
+import { readReportLink } from './publish.mjs';
 import { handleSignals, nightPath, runNight, shiftEndAfter } from './night.mjs';
 import { checkpointPath, queuePath, readJson, readLedger, stateDir, writeJsonAtomic } from './state.mjs';
 
@@ -901,7 +902,9 @@ export function createCrew(options) {
     const facts = await shiftFacts(shift, { demo: config.demo === true });
     const reportPath = facts ? path.relative(process.cwd(), path.join(runsDir(), facts.night, 'morning-report.md')).replaceAll('\\', '/') : '';
     // A little room is left so `report` can repost it under a "Last report" title.
-    const text = facts ? renderDiscordReport(facts, { reportPath, limit: DISCORD_LIMIT - 1 - LAST_REPORT_ROOM }) : `${greetingFor(shift.endedAt ?? now())}. The shift ${shift.id} ended, but its saved state could not be read: see runs/.`;
+    // The published report (REPORT_REPO), else the local path.
+    const reportUrl = facts ? await readReportLink(facts.night) : null;
+    const text = facts ? renderDiscordReport(facts, { reportPath, reportUrl, limit: DISCORD_LIMIT - 1 - LAST_REPORT_ROOM }) : `${greetingFor(shift.endedAt ?? now())}. The shift ${shift.id} ended, but its saved state could not be read: see runs/.`;
     // "sent" and the text for `report`, in one write.
     const markSent = async () => {
       state = { ...state, shift: { ...state.shift, posted: { ...state.shift.posted, report: 'sent' } }, lastReport: { shiftId: shift.id, text, at: now(), date: localDate(new Date(now())) } };
