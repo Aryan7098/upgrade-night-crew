@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 
 import { learnedOn } from '../memory.mjs';
 import { publishReport } from '../publish.mjs';
+import { scoreFolder, scoreLine } from '../score.mjs';
 import { localDate, log, runsDir } from '../log.mjs';
 import { queuePath, readJson, readLedger, stateDir } from '../state.mjs';
 
@@ -413,7 +414,89 @@ export function computeFacts({ night, date, ledger = [], logEvents: allLogEvents
     beatUs: failures.length,
   };
   facts.view = storyOf(facts, ctx, failures);
+  facts.results = jobResults(ctx);
   return facts;
+}
+
+// ---------------------------------------------------------------------------
+// results.json: one entry per finished job of the shift, ids and outcomes only
+// (no log text, no excerpts, no tokens, no user ids). A value not saved is null.
+
+/** "2 failed, 1 cancelled of 14 jobs" / "all 5 jobs passed" of the last CI run on `sha`, from the CI Watcher's log line. */
+export function ciJobCounts(repo, sha, logEvents) {
+  const empty = { passed: null, failed: null, cancelled: null, total: null };
+  if (!repo || !sha) return empty;
+  const label = new RegExp(`/${reEscape(repo)}@${reEscape(String(sha).slice(0, 7))}: `);
+  const ends = logEvents.filter((e) => e.agent === 'ci' && label.test(String(e.message ?? '')) && / jobs\b/.test(String(e.message)) && /(?:passed|failed|cancelled|of \d+ jobs)/.test(String(e.message)));
+  const last = ends.at(-1);
+  if (!last) return empty;
+  const rest = String(last.message).slice(String(last.message).indexOf(': ') + 2);
+  const all = /^all (\d+) jobs passed/.exec(rest);
+  if (all) return { passed: Number(all[1]), failed: 0, cancelled: 0, total: Number(all[1]) };
+  const total = /of (\d+) jobs/.exec(rest);
+  if (!total) return empty;
+  const failed = Number(/(\d+) failed/.exec(rest)?.[1] ?? 0);
+  const cancelled = Number(/(\d+) cancelled/.exec(rest)?.[1] ?? 0);
+  // The older "1 of 10 jobs failed" form.
+  const older = /^(\d+) of (\d+) jobs failed/.exec(rest);
+  const failedAll = older ? Number(older[1]) : failed;
+  return { passed: Number(total[1]) - failedAll - cancelled, failed: failedAll, cancelled, total: Number(total[1]) };
+}
+
+const STATUS_REASON = { healthy: 'the base CI passes as it is', waiting: 'waiting on the SonarQube quality gate' };
+
+/** Why a job that is not ready ended, in fixed plain words; null when no reason was saved. */
+function plainReason(entry, ctx) {
+  if (entry.status === 'passed') return null;
+  if (STATUS_REASON[entry.status]) return STATUS_REASON[entry.status];
+  if (entry.status === 'needs-human') {
+    const head = oneLine(entry.reason ?? '', 400).split(':')[0].trim().slice(0, 120);
+    return head ? `needs a person: ${head}` : null;
+  }
+  if (entry.status === 'no-ci') return isBaseId(entry.id) && otherCiRuns(repoOfId(entry.id), ctx.logEvents) ? NO_CI_BASE : 'no CI ran on the fork';
+  const key = causeKey(entry, ctx);
+  if (key === 'unknown') return null;
+  return CAUSES[key]?.one ?? STATUS_TEXT[entry.status] ?? null;
+}
+
+const shaOrNull = (sha) => (typeof sha === 'string' && /^[0-9a-f]{7,40}$/i.test(sha) ? sha : null);
+
+function jobResults(ctx) {
+  const { states, logEvents, finalEntries, inShift } = ctx;
+  return finalEntries.map((entry) => {
+    const repo = repoOfId(entry.id);
+    const state = states[stateKeyOf(entry.id)] ?? null;
+    const headSha = shaOrNull(state?.headSha);
+    const attempts = state ? (state.attempts ?? []).filter((a) => inShift(a?.at)) : null;
+    const reviewSaved = state?.review && inShift(state.review.at) ? state.review : null;
+    const gateSaved = state?.gate && inShift(state.gate.at) ? state.gate : null;
+    const ciSha = shaOrNull(state?.ci?.headSha);
+    const ci = state?.ci && headSha && ciSha === headSha ? state.ci : null;
+    const reviews = (state?.reviews ?? (state?.review ? [state.review] : [])).filter((r) => r && inShift(r.at));
+    const sessions = [...(attempts ?? []), ...reviews];
+    const costs = sessions.map((s) => s.costUsd).filter((c) => typeof c === 'number' && Number.isFinite(c));
+    let costUsd = null;
+    if (state && sessions.length === 0) costUsd = 0;
+    else if (costs.length > 0) costUsd = Math.round(costs.reduce((a, b) => a + b, 0) * 100) / 100;
+    return {
+      id: entry.id,
+      kind: isBaseId(entry.id) ? 'base' : 'upgrade',
+      status: entry.status ?? null,
+      ready: entry.status === 'passed',
+      reason: plainReason(entry, ctx),
+      attempts: attempts ? attempts.length : null,
+      tirionChanged: attempts ? attempts.some((a) => a.status === 'pushed') : null,
+      headSha,
+      ci: {
+        conclusion: ci?.conclusion ?? null,
+        sha: ci ? ciSha : null,
+        jobs: ci ? ciJobCounts(repo, headSha, logEvents) : { passed: null, failed: null, cancelled: null, total: null },
+      },
+      review: { status: reviewSaved?.status ?? null, sha: shaOrNull(reviewSaved?.sha) },
+      gate: { status: gateSaved?.status ?? null, sha: shaOrNull(gateSaved?.headSha) },
+      costUsd,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -592,7 +675,7 @@ export function nightDiary(logEvents, { repoCount = 0, finalEntries = [] } = {})
     .sort((a, b) => a.priority - b.priority)
     .slice(0, 8)
     .sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0))
-    .map(({ emoji, time, agent, text }) => ({ emoji, time, agent, text }));
+    .map(({ emoji, time, agent, text, priority }) => ({ emoji, time, agent, text, priority }));
 }
 
 // ---------------------------------------------------------------------------
@@ -770,7 +853,7 @@ const details = (summary, lines) => [`<details><summary>${summary}</summary>`, '
 export function renderTemplate(facts) {
   const v = facts.view;
   const checks = facts.checks ?? { demo: false, proof: 'CI + SonarQube gate' };
-  const head = [v.opening, v.sentence, '', v.numbers];
+  const head = [v.opening, v.sentence, '', v.numbers, ...(facts.omegaScore ? [facts.omegaScore] : [])];
   // The full version says why an early stop happened; Discord only says when.
   const stoppedWhy = (n) => (n.startsWith('🛑') && facts.stopped?.reason && !n.includes(facts.stopped.reason) ? n.replace(/\.$/, `: ${facts.stopped.reason}`) : n);
   const notes = [...v.notes.map(stoppedWhy), ...(checks.demo ? ['🧪 Demo mode: fixes were checked by local tests (node --test) and the diff policy; SonarQube skipped in demo mode.'] : [])];
@@ -780,7 +863,9 @@ export function renderTemplate(facts) {
   if (v.villain) star.push(`- 🦹 **Villain of the night**: ${v.villain}`);
   if (v.caught) star.push(`- 🕵️ **Caught at ${v.caught.time}**: ${v.caught.text}`);
   const starPart = star.length > 0 ? ['', '## ⭐ Star and villain', ...star] : [];
-  const diaryPart = v.diary.length > 0 ? ['', '## 📓 Night diary', ...v.diary.map((d) => `- ${d.emoji} ${d.time} ${d.agent}: ${d.text}`)] : [];
+  // Short of room, the diary drops its least wanted lines first (never below 6).
+  let diary = v.diary;
+  const diaryPart = () => (diary.length > 0 ? ['', '## 📓 Night diary', ...diary.map((d) => `- ${d.emoji} ${d.time} ${d.agent}: ${d.text}`)] : []);
   const beatPart = ['', '## 💥 What beat us'];
   if (v.beat.length === 0) beatPart.push('Nothing beat us: every job that reached the crew was proven or is waiting.');
   else beatPart.push('| Repo | How many | Why |', '|---|---:|---|', ...v.beat.map((r) => `| ${cell(r.repo)} | ${r.count} | ${cell(r.why)} |`));
@@ -802,14 +887,19 @@ export function renderTemplate(facts) {
   // The coffee-break list gets the lines left over; the rest of it goes in a closed block.
   const items = v.list.map((item, i) => `${i + 1}. ${listLine(item)}`);
   const listHead = ['', '## ☕ Your coffee-break list'];
-  const fixed = head.length + listHead.length + starPart.length + diaryPart.length + beatPart.length + 1 + blocks.length;
   let shown = items.length === 0 ? ['Nothing is ready for review this time.'] : items;
+  const fixedLines = () => head.length + listHead.length + starPart.length + diaryPart().length + beatPart.length + 1 + blocks.length;
+  while (fixedLines() + shown.length > MAX_VISIBLE_LINES && diary.length > 6) {
+    const drop = diary.reduce((worst, d) => ((d.priority ?? 0) > (worst.priority ?? 0) ? d : worst));
+    diary = diary.filter((d) => d !== drop);
+  }
+  const fixed = fixedLines();
   if (fixed + shown.length > MAX_VISIBLE_LINES) {
     const room = Math.max(1, MAX_VISIBLE_LINES - fixed - 1);
     blocks.unshift(details(`${items.length - room} more PRs`, items.slice(room)));
     shown = items.slice(0, room);
   }
-  return [...head, ...listHead, ...shown, ...starPart, ...diaryPart, ...beatPart, '', ...blocks.flat(), ''].join('\n');
+  return [...head, ...listHead, ...shown, ...starPart, ...diaryPart(), ...beatPart, '', ...blocks.flat(), ''].join('\n');
 }
 
 /** The numbers behind the story, per repo and for the night (inside a closed block). */
@@ -1036,6 +1126,7 @@ function dashboardHtml(facts) {
 <header><h1>${escapeHtml(v.opening.replaceAll('**', ''))}</h1><p>${escapeHtml(v.sentence)}</p></header>
 <main>
 <div class="stats">${stats}</div>
+${facts.omegaScore ? `<p class="note score">${escapeHtml(facts.omegaScore)}</p>` : ''}
 ${notes}
 <section><h2>☕ Your coffee-break list</h2><ul class="cards">
 ${cards}
@@ -1119,6 +1210,21 @@ export async function report(options = {}) {
   const queue = Array.isArray(queued) ? queued : [];
   const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null, demo: options.demo === true, startedAt, queue });
 
+  const folder = options.folder ?? date;
+  const dir = path.join(options.runsDir ?? runsDir(), folder);
+  mkdirSync(dir, { recursive: true });
+  const { writeFile } = await import('node:fs/promises');
+  // results.json and Omega's score (eval.json) next to the report. Neither can stop the report.
+  const results = { night, folder, attemptLimit: Number.isInteger(options.attemptLimit) ? options.attemptLimit : null, jobs: facts.results };
+  try {
+    await writeFile(path.join(dir, 'results.json'), `${JSON.stringify(results, null, 2)}\n`, 'utf8');
+    const score = await (options.scoreFolder ?? scoreFolder)(dir, { root: options.runsDir ?? runsDir() });
+    facts.omegaScore = scoreLine(score);
+    logger('reporter', `${facts.omegaScore} (runs/${folder}/eval.json)`);
+  } catch (err) {
+    logger('reporter', `could not score the night with Omega (${err?.message ?? err}), going on without the score`);
+  }
+
   let text = null;
   let why = '';
   const generate = options.generate === undefined ? defaultGenerate : options.generate;
@@ -1147,12 +1253,8 @@ export async function report(options = {}) {
     logger('reporter', `morning report for ${date}: written by the Omega model`);
   }
 
-  const folder = options.folder ?? date;
-  const dir = path.join(options.runsDir ?? runsDir(), folder);
-  mkdirSync(dir, { recursive: true });
   const mdPath = path.join(dir, 'morning-report.md');
   const htmlPath = path.join(dir, 'morning-report.html');
-  const { writeFile } = await import('node:fs/promises');
   await writeFile(mdPath, `${text}\n`, 'utf8');
   // The dashboard is built from the facts; model prose gets the plain page of its own text.
   await writeFile(htmlPath, renderHtml(text, usedTemplate ? facts : { ...facts, view: undefined }), 'utf8');

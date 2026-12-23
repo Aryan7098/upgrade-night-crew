@@ -16,11 +16,13 @@
     "crew": "node src/crew.mjs",
     "check": "node src/check.mjs",
     "demo": "node src/demo.mjs",
-    "review": "node src/review.mjs"
+    "review": "node src/review.mjs",
+    "score": "node src/score.mjs"
   },
   "license": "MIT",
   "dependencies": {
     "@future-agi/omega-core": "^1.8.3",
-    "@future-agi/omega-memory": "^1.8.3"
+    "@future-agi/omega-memory": "^1.8.3",
+    "@future-agi/omega-sdk": "^1.8.3"
   }
 }

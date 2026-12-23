@@ -1,0 +1,732 @@
+{
+  "night": "2026-12-22",
+  "folder": "2026-12-22/rebuilt",
+  "attemptLimit": 3,
+  "jobs": [
+    {
+      "id": "passport-saml#base@2026-12-22",
+      "kind": "base",
+      "status": "healthy",
+      "ready": false,
+      "reason": "the base CI passes as it is",
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "cb3578d6b8007ee5628ef0593ed08cce0aed2118",
+      "ci": {
+        "conclusion": "success",
+        "sha": "cb3578d6b8007ee5628ef0593ed08cce0aed2118",
+        "jobs": {
+          "passed": 10,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 10
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "leasot#base@2026-12-22",
+      "kind": "base",
+      "status": "healthy",
+      "ready": false,
+      "reason": "the base CI passes as it is",
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "d2264d841ef691e0f4892fdb8bb7a8e28ad83857",
+      "ci": {
+        "conclusion": "success",
+        "sha": "d2264d841ef691e0f4892fdb8bb7a8e28ad83857",
+        "jobs": {
+          "passed": 5,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 5
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "client_js#base@2026-12-22",
+      "kind": "base",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 1,
+      "tirionChanged": false,
+      "headSha": "b2c4e2211a01afb101dcabd2e02fbcd84b77c809",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "b2c4e2211a01afb101dcabd2e02fbcd84b77c809",
+        "jobs": {
+          "passed": 12,
+          "failed": 0,
+          "cancelled": 2,
+          "total": 14
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.21
+    },
+    {
+      "id": "pino-caller#base@2026-12-22",
+      "kind": "base",
+      "status": "no-ci",
+      "ready": false,
+      "reason": "the base check started no CI, so its upgrades were tested on their own",
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "4d480e6e1d077e06ce5eece810ab01fa692947ab",
+      "ci": {
+        "conclusion": "no-ci",
+        "sha": "4d480e6e1d077e06ce5eece810ab01fa692947ab",
+        "jobs": {
+          "passed": null,
+          "failed": null,
+          "cancelled": null,
+          "total": null
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "mercurius-federation#base@2026-12-22",
+      "kind": "base",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "df37c1b5a239f6eae53361c228b4953aebea5651",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "df37c1b5a239f6eae53361c228b4953aebea5651",
+        "jobs": {
+          "passed": 11,
+          "failed": 0,
+          "cancelled": 3,
+          "total": 14
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.85
+    },
+    {
+      "id": "awesome-typescript-examples#base@2026-12-22",
+      "kind": "base",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 1,
+      "tirionChanged": true,
+      "headSha": "95ae2bba19e4b590298a0661d5511a32e466defa",
+      "ci": {
+        "conclusion": "success",
+        "sha": "95ae2bba19e4b590298a0661d5511a32e466defa",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "95ae2bba19e4b590298a0661d5511a32e466defa"
+      },
+      "costUsd": 0.11
+    },
+    {
+      "id": "passport-saml#1004@0542089",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "still failed CI after Tirion's tries",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "9fafdfefe870cbca33054dd9f5427c31d7d48a76",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "9fafdfefe870cbca33054dd9f5427c31d7d48a76",
+        "jobs": {
+          "passed": 9,
+          "failed": 1,
+          "cancelled": 0,
+          "total": 10
+        }
+      },
+      "review": {
+        "status": "rejected",
+        "sha": "5f1d60efca53562c90275cf884fd02763141bd17"
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.91
+    },
+    {
+      "id": "leasot#343@83ec6ff",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "needed files outside the allowed folders",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "08bd22f689c1da26ffb0d25755065cc170553857",
+      "ci": {
+        "conclusion": "success",
+        "sha": "08bd22f689c1da26ffb0d25755065cc170553857",
+        "jobs": {
+          "passed": 5,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 5
+        }
+      },
+      "review": {
+        "status": "approved",
+        "sha": "08bd22f689c1da26ffb0d25755065cc170553857"
+      },
+      "gate": {
+        "status": "policy-rejected",
+        "sha": "08bd22f689c1da26ffb0d25755065cc170553857"
+      },
+      "costUsd": 1.08
+    },
+    {
+      "id": "pino-caller#206@8209876",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "still failed CI after Tirion's tries",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "3aec9aa8eb33fb3cc73edd4d29f47298cfd653d8",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "3aec9aa8eb33fb3cc73edd4d29f47298cfd653d8",
+        "jobs": {
+          "passed": 4,
+          "failed": 2,
+          "cancelled": 10,
+          "total": 16
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.52
+    },
+    {
+      "id": "awesome-typescript-examples#19@39db280",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "4cc593d0dbf5a3de71e07a6fa956c65113038b1d",
+      "ci": {
+        "conclusion": "success",
+        "sha": "4cc593d0dbf5a3de71e07a6fa956c65113038b1d",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "4cc593d0dbf5a3de71e07a6fa956c65113038b1d"
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "passport-saml#996@7bcf03a",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "1feb97424c715fd43008da6c6f663b9985a3a419",
+      "ci": {
+        "conclusion": "success",
+        "sha": "1feb97424c715fd43008da6c6f663b9985a3a419",
+        "jobs": {
+          "passed": 10,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 10
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "1feb97424c715fd43008da6c6f663b9985a3a419"
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "pino-caller#204@90e0201",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "273a3ec5d90a51e602d66961ea13d040e170206a",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "273a3ec5d90a51e602d66961ea13d040e170206a",
+        "jobs": {
+          "passed": 13,
+          "failed": 0,
+          "cancelled": 3,
+          "total": 16
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.73
+    },
+    {
+      "id": "awesome-typescript-examples#17@0708234",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "7e9ea0e5bd9406ff21eb11e1f0bc275545c830e9",
+      "ci": {
+        "conclusion": "success",
+        "sha": "7e9ea0e5bd9406ff21eb11e1f0bc275545c830e9",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "7e9ea0e5bd9406ff21eb11e1f0bc275545c830e9"
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "passport-saml#995@d1ae8eb",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "still failed CI after Tirion's tries",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "c950a3a5c5ad693d856bb6f4948644a4f4b952e9",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "c950a3a5c5ad693d856bb6f4948644a4f4b952e9",
+        "jobs": {
+          "passed": 5,
+          "failed": 4,
+          "cancelled": 0,
+          "total": 9
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.64
+    },
+    {
+      "id": "pino-caller#203@6fd71ff",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 1,
+      "tirionChanged": false,
+      "headSha": "6fd71ffb539588c1ec86f66c6869cf24fe37bcba",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "6fd71ffb539588c1ec86f66c6869cf24fe37bcba",
+        "jobs": {
+          "passed": 6,
+          "failed": 0,
+          "cancelled": 2,
+          "total": 8
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.17
+    },
+    {
+      "id": "awesome-typescript-examples#15@24dc416",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "a6377c57acb2d00a3cea3c1f1528085969ce65ab",
+      "ci": {
+        "conclusion": "success",
+        "sha": "a6377c57acb2d00a3cea3c1f1528085969ce65ab",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "a6377c57acb2d00a3cea3c1f1528085969ce65ab"
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "passport-saml#994@a40e467",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 1,
+      "tirionChanged": true,
+      "headSha": "07ebd953c91a7f64bfbf41822760e2f0d0316c05",
+      "ci": {
+        "conclusion": "success",
+        "sha": "07ebd953c91a7f64bfbf41822760e2f0d0316c05",
+        "jobs": {
+          "passed": 10,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 10
+        }
+      },
+      "review": {
+        "status": "approved",
+        "sha": "07ebd953c91a7f64bfbf41822760e2f0d0316c05"
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "07ebd953c91a7f64bfbf41822760e2f0d0316c05"
+      },
+      "costUsd": 0.69
+    },
+    {
+      "id": "pino-caller#200@2abe5db",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 1,
+      "tirionChanged": false,
+      "headSha": "2abe5db732173d5fa49ba8e1630344daac4c9ea5",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "2abe5db732173d5fa49ba8e1630344daac4c9ea5",
+        "jobs": {
+          "passed": 6,
+          "failed": 0,
+          "cancelled": 2,
+          "total": 8
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.17
+    },
+    {
+      "id": "awesome-typescript-examples#14@2ead471",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "5b2082a6a5c08c06d84ee826b2328238238c5885",
+      "ci": {
+        "conclusion": "success",
+        "sha": "5b2082a6a5c08c06d84ee826b2328238238c5885",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "5b2082a6a5c08c06d84ee826b2328238238c5885"
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "passport-saml#993@c65bb98",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "still failed CI after Tirion's tries",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "a4652a0370c5327b1aaf135567b4b7b338b91d04",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "a4652a0370c5327b1aaf135567b4b7b338b91d04",
+        "jobs": {
+          "passed": 6,
+          "failed": 2,
+          "cancelled": 0,
+          "total": 8
+        }
+      },
+      "review": {
+        "status": "rejected",
+        "sha": "ecfb56fadf27aecb95035d19accc87d2bd7a006a"
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.75
+    },
+    {
+      "id": "pino-caller#198@573196f",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "8048ffd1a1b85ab9c7d0340db3994cfaa731017f",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "8048ffd1a1b85ab9c7d0340db3994cfaa731017f",
+        "jobs": {
+          "passed": 13,
+          "failed": 0,
+          "cancelled": 3,
+          "total": 16
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 1.02
+    },
+    {
+      "id": "awesome-typescript-examples#13@cdd2e48",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "needed files outside the allowed folders",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "75f933fbb3d42eaf8fee514d8a6dc541493d4e19",
+      "ci": {
+        "conclusion": "success",
+        "sha": "75f933fbb3d42eaf8fee514d8a6dc541493d4e19",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": "approved",
+        "sha": "75f933fbb3d42eaf8fee514d8a6dc541493d4e19"
+      },
+      "gate": {
+        "status": "policy-rejected",
+        "sha": "75f933fbb3d42eaf8fee514d8a6dc541493d4e19"
+      },
+      "costUsd": 1.08
+    },
+    {
+      "id": "pino-caller#197@3df7eae",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "d2a726bff59f065f604f1e80696a298271729837",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "d2a726bff59f065f604f1e80696a298271729837",
+        "jobs": {
+          "passed": 12,
+          "failed": 0,
+          "cancelled": 4,
+          "total": 16
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.49
+    },
+    {
+      "id": "awesome-typescript-examples#11@4c0074c",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "98732cdd47dbd9263a4beec2f7dc6c582b0265f4",
+      "ci": {
+        "conclusion": "success",
+        "sha": "98732cdd47dbd9263a4beec2f7dc6c582b0265f4",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "98732cdd47dbd9263a4beec2f7dc6c582b0265f4"
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "pino-caller#195@e8de42b",
+      "kind": "upgrade",
+      "status": "gave-up",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 1,
+      "tirionChanged": false,
+      "headSha": "e8de42b081363374d603aa8928646eed9391bf92",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "e8de42b081363374d603aa8928646eed9391bf92",
+        "jobs": {
+          "passed": 6,
+          "failed": 0,
+          "cancelled": 2,
+          "total": 8
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0.16
+    }
+  ]
+}

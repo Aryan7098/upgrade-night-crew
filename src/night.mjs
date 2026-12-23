@@ -277,11 +277,12 @@ async function runShift(options, hooks = {}) {
     allowed: () => meta.fixesUsed < maxFixes,
     use: () => saveMeta({ fixesUsed: meta.fixesUsed + 1 }),
   };
+  const maxAttempts = options.maxAttempts ?? (Number.parseInt(process.env.MAX_ATTEMPTS || '', 10) || DEFAULT_MAX_ATTEMPTS);
   const { workflow, registry } = createUpgradeWorkflow({
     ops,
     logger,
     budget,
-    maxAttempts: options.maxAttempts ?? (Number.parseInt(process.env.MAX_ATTEMPTS || '', 10) || DEFAULT_MAX_ATTEMPTS),
+    maxAttempts,
     retry: options.retry,
     savedRunIds: (job, sha) => (current?.jobId === job.id ? current.runIds?.[sha] : undefined),
     onRunIds: async (job, sha, ids) => {
@@ -321,6 +322,8 @@ async function runShift(options, hooks = {}) {
         ...(meta.startedAt !== undefined ? { startedAt: meta.startedAt } : {}),
         endedAt: stopped?.at ?? now(),
         ...(stopped ? { stopped } : {}),
+        // results.json and Omega's score: the limit within_limits checks against.
+        attemptLimit: maxAttempts,
       });
     } catch (err) {
       logger('night', `morning report failed: ${err?.message ?? err}`);
