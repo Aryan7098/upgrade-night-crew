@@ -283,7 +283,7 @@ describe('night: routes', () => {
     assert.equal(entry.status, 'ci-cancelled');
     assert.equal(entry.reason, NO_RUNNER);
     const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
-    assert.ok(text.includes(`- demo#1@ccccccc: ci-cancelled — ${NO_RUNNER}`), text);
+    assert.ok(text.includes(`- demo #1: CI cancelled — ${NO_RUNNER}`), text);
     assert.ok(!text.includes('Ready for review'), text);
   });
 

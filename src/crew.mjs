@@ -210,6 +210,8 @@ export function renderDiscordReport(facts, { limit = DISCORD_LIMIT - 1, folder =
   const repos = `${facts.repoCount} repo${facts.repoCount === 1 ? '' : 's'}`;
   const progress = kind === 'progress';
   const head = [progress ? `${PROGRESS_TITLE}: shift started ${shift.startTime || '?'}, ends ${until || '?'}, ${repos}.` : `${facts.greeting ?? 'Hello'}. Shift ${shift.startTime || '?'} → ${shift.endTime || '?'}, ${repos}.`];
+  // The result first: ready, gave up, PRs to review.
+  if (facts.resultLine) head.push(facts.resultLine);
   if (facts.stopped) head.push(`Stopped early at ${facts.stopped.time || '?'}: ${cut(facts.stopped.reason, 160)}`);
   for (const c of facts.endTimeChanges ?? []) head.push(`End time changed from ${c.from} to ${c.to} at ${c.at}.`);
   // Only the checks that really ran.
@@ -218,19 +220,26 @@ export function renderDiscordReport(facts, { limit = DISCORD_LIMIT - 1, folder =
   const stats = `Tirion sessions: ${facts.tirionSessions ?? 0} · Tirion cost: ${cost}`;
   const foot = progress ? [`Hours so far: ${shift.text} · ${stats}`] : [`Hours: ${shift.text} · ${stats}`, `Full report: ${reportPath}`];
 
-  const ready = (facts.ready ?? []).map((r) => `- ${r.id}${r.prUrl ? ` ${r.prUrl}` : ''}`);
+  // Base repairs first: the upgrades built on them need them merged first.
+  const isBase = (r) => /#base(?:@|$)/.test(r.id);
+  const readyList = facts.ready ?? [];
+  const ready = [...readyList.filter(isBase), ...readyList.filter((r) => !isBase(r))].map((r) => `- ${r.id}${isBase(r) ? ' (base repair, merge first)' : ''}${r.prUrl ? ` ${r.prUrl}` : ''}`);
   const human = [
     ...(facts.needsHuman ?? []).map((r) => `- ${r.id}${r.prUrl ? ` ${r.prUrl}` : ''}${r.reason ? ` (${cut(r.reason, 120)})` : ''}`),
     ...(facts.waiting ?? []).map((r) => `- ${r.id}${r.prUrl ? ` ${r.prUrl}` : ''} (still waiting on SonarQube)`),
   ];
-  const failed = [
-    ...(facts.gaveUp ?? []).map((g) => `- ${g.id}: gave up${g.reason ? ` (${cut(g.reason, 120)})` : ''}`),
-    ...(facts.otherFailures ?? []).map((f) => `- ${f.id}: ${f.status}${f.reason ? ` (${cut(f.reason, 120)})` : ''}`),
-  ];
+  // Failures grouped by repo and cause (computeFacts), else one per job.
+  const failedCount = facts.result?.failed ?? (facts.gaveUp ?? []).length + (facts.otherFailures ?? []).length;
+  const failed = facts.whatWentWrong
+    ? facts.whatWentWrong.map((line) => `- ${cut(line, 160)}`)
+    : [
+        ...(facts.gaveUp ?? []).map((g) => `- ${g.id}: gave up${g.reason ? ` (${cut(g.reason, 120)})` : ''}`),
+        ...(facts.otherFailures ?? []).map((f) => `- ${f.id}: ${f.status}${f.reason ? ` (${cut(f.reason, 120)})` : ''}`),
+      ];
   const sections = [
     [`Ready for review (${ready.length}):`, ready],
     [`Needs a human (${human.length}):`, human],
-    [`Failed (${failed.length}):`, failed],
+    [`Failed (${facts.whatWentWrong ? failedCount : failed.length}):`, failed],
   ];
 
   const size = (lines) => lines.join('\n').length;

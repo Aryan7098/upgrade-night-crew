@@ -51,7 +51,7 @@ describe('one report per shift', () => {
     assert.ok(!md.includes('barrelsby'), md);
     assert.match(md, /, 1 repo, 1 red Dependabot PR\./);
     assert.match(md, /^ {2}leasot: 1 red PR; base CI healthy; 1 went green with no code change\.$/m);
-    assert.match(md, /Ready for review: leasot#7@aaaaaaa/);
+    assert.match(md, /- leasot #7: green with no code change/);
     const start = new Date(second.startedAt).toTimeString().slice(0, 5);
     assert.match(md, new RegExp(`Shift ${start} → `));
   });
@@ -117,7 +117,7 @@ describe('one report per shift', () => {
     const md = renderTemplate(computeFacts({ night, date: night, ledger, logEvents, repoNames: ['barrelsby', 'passport-saml', 'leasot', 'pino-caller'], startedAt: at('2026-12-22T16:19:00'), endedAt: at('2026-12-22T17:00:00') }));
     assert.match(md, /^ {2}barrelsby: 0 red PRs\.$/m);
     assert.match(md, /^ {2}passport-saml: 1 red PR\.$/m);
-    assert.match(md, /^ {2}leasot: not checked this shift; base CI base-broken\.$/m);
+    assert.match(md, /^ {2}leasot: not checked this shift; base CI: the base is broken\.$/m);
     assert.match(md, /^ {2}pino-caller: not checked this shift\.$/m);
   });
 
