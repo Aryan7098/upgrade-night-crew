@@ -1,0 +1,253 @@
+{"ts":"2026-12-22T14:54:31.093+05:30","agent":"crew","message":"crew is listening in #night-shift"}
+{"ts":"2026-12-22T14:54:32.018+05:30","agent":"crew","message":"first start: older messages in the channel are ignored"}
+{"ts":"2026-12-22T14:54:42.821+05:30","agent":"crew","message":"help from user 902135675573391400"}
+{"ts":"2026-12-22T14:55:27.888+05:30","agent":"crew","message":"status from user 902135675573391400"}
+{"ts":"2026-12-22T16:19:43.191+05:30","agent":"crew","message":"crew is listening in #night-shift"}
+{"ts":"2026-12-22T16:19:54.280+05:30","agent":"crew","message":"start from user 902135675573391400"}
+{"ts":"2026-12-22T16:19:54.287+05:30","agent":"crew","message":"shift crew-1584885678905360506 starting: barrelsby, ends 17:30"}
+{"ts":"2026-12-22T16:19:54.298+05:30","agent":"night","message":"shift started, ends 17:30, 1 repos, Tirion 0/60"}
+{"ts":"2026-12-22T16:19:54.991+05:30","agent":"prep","message":"barrelsby: fork master synced with upstream (none)","data":{"message":"This branch is not behind the upstream bencoveney:master."}}
+{"ts":"2026-12-22T16:19:57.356+05:30","agent":"prep","message":"barrelsby: cloned Aryan7098/barrelsby (blob-less)"}
+{"ts":"2026-12-22T16:20:00.203+05:30","agent":"prep","message":"barrelsby: pushed night-shift/base at f30811f"}
+{"ts":"2026-12-22T16:20:03.382+05:30","agent":"prep","message":"barrelsby: opened draft PR #23 for night-shift/base"}
+{"ts":"2026-12-22T16:20:34.693+05:30","agent":"ci","message":"Aryan7098/barrelsby@f30811f: watching runs 51038436976"}
+{"ts":"2026-12-22T16:20:34.700+05:30","agent":"ci","message":"Aryan7098/barrelsby@f30811f: 1 failed, 3 cancelled of 4 jobs (build (12.x))"}
+{"ts":"2026-12-22T16:20:37.896+05:30","agent":"triage","message":"barrelsby#base@f30811f flaky-infra: Cache service responded with 400"}
+{"ts":"2026-12-22T16:20:38.485+05:30","agent":"ci","message":"Aryan7098/barrelsby: re-running the failed jobs of run 51038436976"}
+{"ts":"2026-12-22T16:20:38.528+05:30","agent":"ci","message":"Aryan7098/barrelsby@f30811f: re-polling saved runs 51038436976"}
+{"ts":"2026-12-22T16:20:49.808+05:30","agent":"crew","message":"repos from user 902135675573391400"}
+{"ts":"2026-12-22T16:21:09.921+05:30","agent":"ci","message":"Aryan7098/barrelsby@f30811f: 1 failed, 3 cancelled of 4 jobs (build (12.x))"}
+{"ts":"2026-12-22T16:21:12.104+05:30","agent":"triage","message":"barrelsby#base@f30811f flaky-infra: Cache service responded with 400"}
+{"ts":"2026-12-22T16:21:12.203+05:30","agent":"crew","message":"report from user 902135675573391400"}
+{"ts":"2026-12-22T16:21:13.537+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:21:15.625+05:30","agent":"fixer","message":"barrelsby#base attempt 1: worktree barrelsby-base on night-shift/base"}
+{"ts":"2026-12-22T16:21:15.835+05:30","agent":"fixer","message":"barrelsby#base attempt 1: handing the base CI to Tirion"}
+{"ts":"2026-12-22T16:21:34.904+05:30","agent":"crew","message":"until from user 902135675573391400"}
+{"ts":"2026-12-22T16:21:34.910+05:30","agent":"crew","message":"end time changed from 17:30 to 17:00 at 16:21 (user 902135675573391400)"}
+{"ts":"2026-12-22T16:22:15.141+05:30","agent":"fixer","message":"barrelsby#base attempt 1: Tirion finished (completed, confidence medium), $0.23"}
+{"ts":"2026-12-22T16:22:18.353+05:30","agent":"fixer","message":"barrelsby#base attempt 1: pushed ad79f4b (5 files), $0.23"}
+{"ts":"2026-12-22T16:22:18.827+05:30","agent":"fixer","message":"barrelsby#base attempt 1: needs a human, the branch drops Node 12, 14, 16, 17 (CI matrix no longer tests Node 12, 14, 16, 17); keeping the PR a draft"}
+{"ts":"2026-12-22T16:22:51.706+05:30","agent":"ci","message":"Aryan7098/barrelsby@ad79f4b: watching runs 51038879593"}
+{"ts":"2026-12-22T16:23:22.429+05:30","agent":"ci","message":"Aryan7098/barrelsby@ad79f4b: 1 failed, 1 cancelled of 2 jobs (build (20.x))"}
+{"ts":"2026-12-22T16:23:24.917+05:30","agent":"triage","message":"barrelsby#base@ad79f4b code-break: builder/builder module has a › buildBarrels function that › uses the structure option and › should use the flat builder if in flat mode: AssertError: expected buildFlatBarrel to be called twice but was called once [Tests: 8 failed, 72 passed, 80 total]"}
+{"ts":"2026-12-22T16:23:26.288+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:23:27.203+05:30","agent":"fixer","message":"barrelsby#base attempt 2: reusing worktree barrelsby-base, reset to origin/night-shift/base"}
+{"ts":"2026-12-22T16:23:27.215+05:30","agent":"fixer","message":"barrelsby#base attempt 2: handing the base CI to Tirion"}
+{"ts":"2026-12-22T16:24:20.075+05:30","agent":"fixer","message":"barrelsby#base attempt 2: Tirion finished (completed, confidence medium), $0.23"}
+{"ts":"2026-12-22T16:24:20.116+05:30","agent":"fixer","message":"barrelsby#base attempt 2: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
+{"ts":"2026-12-22T16:24:29.234+05:30","agent":"fixer","message":"barrelsby#base attempt 2: pushed 3ea4321 (2 files), $0.23"}
+{"ts":"2026-12-22T16:25:02.881+05:30","agent":"ci","message":"Aryan7098/barrelsby@3ea4321: watching runs 51039299985"}
+{"ts":"2026-12-22T16:25:33.604+05:30","agent":"ci","message":"Aryan7098/barrelsby@3ea4321: all 2 jobs passed"}
+{"ts":"2026-12-22T16:25:33.615+05:30","agent":"triage","message":"barrelsby#base@3ea4321 passing"}
+{"ts":"2026-12-22T16:25:35.484+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:25:38.160+05:30","agent":"gate","message":"barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s"}
+{"ts":"2026-12-22T16:26:08.826+05:30","agent":"gate","message":"barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s"}
+{"ts":"2026-12-22T16:26:39.242+05:30","agent":"gate","message":"barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s"}
+{"ts":"2026-12-22T16:27:12.366+05:30","agent":"gate","message":"barrelsby#base: SonarQube has not analysed 3ea4321 after 90 s, closed and reopened PR 23 to trigger it"}
+{"ts":"2026-12-22T16:27:12.370+05:30","agent":"gate","message":"barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s"}
+{"ts":"2026-12-22T16:27:21.962+05:30","agent":"crew","message":"until from user 902135675573391400"}
+{"ts":"2026-12-22T16:27:21.992+05:30","agent":"crew","message":"end time changed from 17:00 to 17:45 at 16:27 (user 902135675573391400)"}
+{"ts":"2026-12-22T16:27:43.280+05:30","agent":"gate","message":"barrelsby#base: everything passed, but it drops Node 12, 14, 16, 17: stays a draft for a human"}
+{"ts":"2026-12-22T16:27:44.792+05:30","agent":"night","message":"barrelsby#base@2026-12-22 needs-human: drops Node 12, 14, 16, 17: CI matrix no longer tests Node 12, 14, 16, 17"}
+{"ts":"2026-12-22T16:27:44.797+05:30","agent":"night","message":"barrelsby: base CI is green (needs a human: drops Node 12, 14, 16, 17), upgrades build on night-shift/base"}
+{"ts":"2026-12-22T16:27:46.705+05:30","agent":"scout","message":"barrelsby#732 brace-expansion 1.1.11 → 1.1.21, red since 2026-10-02","data":{"id":"barrelsby#732@d3e1782"}}
+{"ts":"2026-12-22T16:27:47.234+05:30","agent":"scout","message":"barrelsby#731 js-yaml 3.14.1 → 3.15.2, red since 2026-09-09","data":{"id":"barrelsby#731@af5e2dd"}}
+{"ts":"2026-12-22T16:27:47.749+05:30","agent":"scout","message":"barrelsby#730 browserslist 4.19.1 → 4.28.8, red since 2026-09-04","data":{"id":"barrelsby#730@df51c1c"}}
+{"ts":"2026-12-22T16:27:48.358+05:30","agent":"scout","message":"barrelsby#729 @types/node 18.14.6 → 26.1.1, red since 2026-07-16","data":{"id":"barrelsby#729@7520167"}}
+{"ts":"2026-12-22T16:27:48.864+05:30","agent":"scout","message":"barrelsby#728 prettier 3.0.2 → 3.9.5, red since 2026-07-16","data":{"id":"barrelsby#728@e89b21c"}}
+{"ts":"2026-12-22T16:27:49.386+05:30","agent":"scout","message":"barrelsby#727 yargs 17.7.2 → 18.0.0, red since 2026-07-16","data":{"id":"barrelsby#727@3a8eb7b"}}
+{"ts":"2026-12-22T16:27:49.891+05:30","agent":"scout","message":"barrelsby#726 @types/signale 1.4.4 → 1.4.7, red since 2026-07-16","data":{"id":"barrelsby#726@4e72414"}}
+{"ts":"2026-12-22T16:27:50.412+05:30","agent":"scout","message":"barrelsby#725 snyk 1.1114.0 → 1.1306.0, red since 2026-07-16","data":{"id":"barrelsby#725@00a9123"}}
+{"ts":"2026-12-22T16:27:50.417+05:30","agent":"scout","message":"barrelsby: 8 red bot PRs queued"}
+{"ts":"2026-12-22T16:27:51.214+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:27:55.438+05:30","agent":"prep","message":"barrelsby#732: pushed night-shift/pr-732 (night-shift/base + upstream PR) at 94456d6"}
+{"ts":"2026-12-22T16:27:58.599+05:30","agent":"prep","message":"barrelsby: opened draft PR #24 for night-shift/pr-732"}
+{"ts":"2026-12-22T16:28:29.730+05:30","agent":"ci","message":"Aryan7098/barrelsby@94456d6: watching runs 51039960665"}
+{"ts":"2026-12-22T16:29:00.450+05:30","agent":"ci","message":"Aryan7098/barrelsby@94456d6: all 2 jobs passed"}
+{"ts":"2026-12-22T16:29:00.465+05:30","agent":"triage","message":"barrelsby#732@94456d6 passing"}
+{"ts":"2026-12-22T16:29:01.718+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:29:04.597+05:30","agent":"gate","message":"barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s"}
+{"ts":"2026-12-22T16:29:35.473+05:30","agent":"gate","message":"barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s"}
+{"ts":"2026-12-22T16:30:06.208+05:30","agent":"gate","message":"barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s"}
+{"ts":"2026-12-22T16:30:39.378+05:30","agent":"gate","message":"barrelsby#732: SonarQube has not analysed 94456d6 after 90 s, closed and reopened PR 24 to trigger it"}
+{"ts":"2026-12-22T16:30:39.380+05:30","agent":"gate","message":"barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s"}
+{"ts":"2026-12-22T16:31:12.544+05:30","agent":"gate","message":"barrelsby#732: PR 24 marked ready for review"}
+{"ts":"2026-12-22T16:31:15.224+05:30","agent":"gate","message":"barrelsby#732: passed, PR 24 is ready for review"}
+{"ts":"2026-12-22T16:31:15.237+05:30","agent":"memory","message":"barrelsby: stored 1 package fix hint (brace-expansion)"}
+{"ts":"2026-12-22T16:31:15.256+05:30","agent":"night","message":"barrelsby#732@d3e1782 passed"}
+{"ts":"2026-12-22T16:31:16.277+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:31:20.445+05:30","agent":"prep","message":"barrelsby#731: pushed night-shift/pr-731 (night-shift/base + upstream PR) at 324359b"}
+{"ts":"2026-12-22T16:31:23.811+05:30","agent":"prep","message":"barrelsby: opened draft PR #25 for night-shift/pr-731"}
+{"ts":"2026-12-22T16:31:55.042+05:30","agent":"ci","message":"Aryan7098/barrelsby@324359b: watching runs 51040632527"}
+{"ts":"2026-12-22T16:32:25.763+05:30","agent":"ci","message":"Aryan7098/barrelsby@324359b: all 2 jobs passed"}
+{"ts":"2026-12-22T16:32:25.777+05:30","agent":"triage","message":"barrelsby#731@324359b passing"}
+{"ts":"2026-12-22T16:32:26.735+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:32:29.931+05:30","agent":"gate","message":"barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s"}
+{"ts":"2026-12-22T16:33:00.684+05:30","agent":"gate","message":"barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s"}
+{"ts":"2026-12-22T16:33:31.815+05:30","agent":"gate","message":"barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s"}
+{"ts":"2026-12-22T16:34:04.998+05:30","agent":"gate","message":"barrelsby#731: SonarQube has not analysed 324359b after 90 s, closed and reopened PR 25 to trigger it"}
+{"ts":"2026-12-22T16:34:04.999+05:30","agent":"gate","message":"barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s"}
+{"ts":"2026-12-22T16:34:37.051+05:30","agent":"gate","message":"barrelsby#731: PR 25 marked ready for review"}
+{"ts":"2026-12-22T16:34:40.010+05:30","agent":"gate","message":"barrelsby#731: passed, PR 25 is ready for review"}
+{"ts":"2026-12-22T16:34:40.027+05:30","agent":"memory","message":"barrelsby: stored 1 package fix hint (js-yaml)"}
+{"ts":"2026-12-22T16:34:40.044+05:30","agent":"night","message":"barrelsby#731@af5e2dd passed"}
+{"ts":"2026-12-22T16:34:41.087+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:34:45.919+05:30","agent":"prep","message":"barrelsby#730: pushed night-shift/pr-730 (night-shift/base + upstream PR) at cf4ae31"}
+{"ts":"2026-12-22T16:34:48.855+05:30","agent":"prep","message":"barrelsby: opened draft PR #26 for night-shift/pr-730"}
+{"ts":"2026-12-22T16:35:20.152+05:30","agent":"ci","message":"Aryan7098/barrelsby@cf4ae31: watching runs 51041293654"}
+{"ts":"2026-12-22T16:35:50.872+05:30","agent":"ci","message":"Aryan7098/barrelsby@cf4ae31: all 2 jobs passed"}
+{"ts":"2026-12-22T16:35:50.888+05:30","agent":"triage","message":"barrelsby#730@cf4ae31 passing"}
+{"ts":"2026-12-22T16:35:51.940+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:35:54.990+05:30","agent":"gate","message":"barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s"}
+{"ts":"2026-12-22T16:36:25.660+05:30","agent":"gate","message":"barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s"}
+{"ts":"2026-12-22T16:36:56.726+05:30","agent":"gate","message":"barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s"}
+{"ts":"2026-12-22T16:37:31.194+05:30","agent":"gate","message":"barrelsby#730: SonarQube has not analysed cf4ae31 after 90 s, closed and reopened PR 26 to trigger it"}
+{"ts":"2026-12-22T16:37:31.195+05:30","agent":"gate","message":"barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s"}
+{"ts":"2026-12-22T16:38:04.396+05:30","agent":"gate","message":"barrelsby#730: PR 26 marked ready for review"}
+{"ts":"2026-12-22T16:38:07.026+05:30","agent":"gate","message":"barrelsby#730: passed, PR 26 is ready for review"}
+{"ts":"2026-12-22T16:38:07.063+05:30","agent":"memory","message":"barrelsby: stored 1 package fix hint (browserslist)"}
+{"ts":"2026-12-22T16:38:07.171+05:30","agent":"night","message":"barrelsby#730@df51c1c passed"}
+{"ts":"2026-12-22T16:38:08.846+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:38:17.411+05:30","agent":"prep","message":"barrelsby#729: pushed night-shift/pr-729 (night-shift/base + upstream PR) at 3d2dfa8"}
+{"ts":"2026-12-22T16:38:20.202+05:30","agent":"prep","message":"barrelsby: opened draft PR #27 for night-shift/pr-729"}
+{"ts":"2026-12-22T16:38:51.273+05:30","agent":"ci","message":"Aryan7098/barrelsby@3d2dfa8: watching runs 51042000409"}
+{"ts":"2026-12-22T16:39:21.846+05:30","agent":"ci","message":"Aryan7098/barrelsby@3d2dfa8: 1 failed, 1 cancelled of 2 jobs (build (18.x))"}
+{"ts":"2026-12-22T16:39:24.012+05:30","agent":"triage","message":"barrelsby#729@3d2dfa8 code-break: node_modules/@types/node/ffi.d.ts(94,21): error TS1139: Type parameter declaration expected."}
+{"ts":"2026-12-22T16:39:24.829+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:39:25.190+05:30","agent":"fixer","message":"barrelsby#729 attempt 1: worktree barrelsby-729 on night-shift/pr-729"}
+{"ts":"2026-12-22T16:39:25.359+05:30","agent":"fixer","message":"barrelsby#729 attempt 1: memory gave 1 past fix/lesson for barrelsby"}
+{"ts":"2026-12-22T16:39:25.364+05:30","agent":"fixer","message":"barrelsby#729 attempt 1: memory hint: Proven fix in barrelsby for @types/node 18.14.6 → 26.1.1: @types/node 26 uses syntax that TypeScript 4.9.5 can't parse, causing TS1139 in ffi.d.ts."}
+{"ts":"2026-12-22T16:39:25.375+05:30","agent":"fixer","message":"barrelsby#729 attempt 1: handing the upgrade to Tirion"}
+{"ts":"2026-12-22T16:40:47.388+05:30","agent":"fixer","message":"barrelsby#729 attempt 1: Tirion finished (completed, confidence medium), $0.26"}
+{"ts":"2026-12-22T16:40:47.434+05:30","agent":"fixer","message":"barrelsby#729 attempt 1: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
+{"ts":"2026-12-22T16:41:10.044+05:30","agent":"fixer","message":"barrelsby#729 attempt 1: pushed ddc6c1d (2 files), $0.26"}
+{"ts":"2026-12-22T16:41:42.927+05:30","agent":"ci","message":"Aryan7098/barrelsby@ddc6c1d: watching runs 51042571221"}
+{"ts":"2026-12-22T16:42:13.637+05:30","agent":"ci","message":"Aryan7098/barrelsby@ddc6c1d: all 2 jobs passed"}
+{"ts":"2026-12-22T16:42:13.645+05:30","agent":"triage","message":"barrelsby#729@ddc6c1d passing"}
+{"ts":"2026-12-22T16:42:13.651+05:30","agent":"reviewer","message":"barrelsby#729: reviewing ddc6c1d"}
+{"ts":"2026-12-22T16:42:14.494+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:42:14.647+05:30","agent":"fixer","message":"barrelsby#729 review: reusing worktree barrelsby-729, reset to origin/night-shift/pr-729"}
+{"ts":"2026-12-22T16:42:53.230+05:30","agent":"reviewer","message":"barrelsby#729: approved: Upgrading typescript to ^5.9.3 fixes the real cause: TS 4.9.5 can't parse @types/node 26's ffi.d.ts (TS1139). jest, ts-jest and @types/jest moving to 29 is required because ts-jest 27 only allows Typ…"}
+{"ts":"2026-12-22T16:42:54.059+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:42:55.852+05:30","agent":"gate","message":"barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s"}
+{"ts":"2026-12-22T16:43:26.216+05:30","agent":"gate","message":"barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s"}
+{"ts":"2026-12-22T16:43:56.887+05:30","agent":"gate","message":"barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s"}
+{"ts":"2026-12-22T16:44:29.784+05:30","agent":"gate","message":"barrelsby#729: SonarQube has not analysed ddc6c1d after 90 s, closed and reopened PR 27 to trigger it"}
+{"ts":"2026-12-22T16:44:29.785+05:30","agent":"gate","message":"barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s"}
+{"ts":"2026-12-22T16:45:00.465+05:30","agent":"gate","message":"barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s"}
+{"ts":"2026-12-22T16:45:32.327+05:30","agent":"gate","message":"barrelsby#729: PR 27 marked ready for review"}
+{"ts":"2026-12-22T16:45:34.970+05:30","agent":"gate","message":"barrelsby#729: passed, PR 27 is ready for review"}
+{"ts":"2026-12-22T16:45:34.979+05:30","agent":"memory","message":"barrelsby: stored 1 package fix hint (@types/node)"}
+{"ts":"2026-12-22T16:45:34.994+05:30","agent":"night","message":"barrelsby#729@7520167 passed"}
+{"ts":"2026-12-22T16:45:35.766+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:45:39.852+05:30","agent":"prep","message":"barrelsby#728: pushed night-shift/pr-728 (night-shift/base + upstream PR) at b6e7c30"}
+{"ts":"2026-12-22T16:45:42.846+05:30","agent":"prep","message":"barrelsby: opened draft PR #28 for night-shift/pr-728"}
+{"ts":"2026-12-22T16:45:43.381+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:46:04.021+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:46:04.478+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:46:13.885+05:30","agent":"ci","message":"Aryan7098/barrelsby@b6e7c30: watching runs 51043455607"}
+{"ts":"2026-12-22T16:46:25.146+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:46:25.595+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:46:44.482+05:30","agent":"ci","message":"Aryan7098/barrelsby@b6e7c30: all 2 jobs passed"}
+{"ts":"2026-12-22T16:46:44.538+05:30","agent":"triage","message":"barrelsby#728@b6e7c30 passing"}
+{"ts":"2026-12-22T16:46:45.934+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:46:46.285+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:46:46.821+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:46:51.158+05:30","agent":"gate","message":"barrelsby#728: PR 28 marked ready for review"}
+{"ts":"2026-12-22T16:46:53.608+05:30","agent":"gate","message":"barrelsby#728: passed, PR 28 is ready for review"}
+{"ts":"2026-12-22T16:46:53.614+05:30","agent":"memory","message":"barrelsby: stored 1 package fix hint (prettier)"}
+{"ts":"2026-12-22T16:46:53.635+05:30","agent":"night","message":"barrelsby#728@e89b21c passed"}
+{"ts":"2026-12-22T16:46:54.444+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:46:58.452+05:30","agent":"prep","message":"barrelsby#727: pushed night-shift/pr-727 (night-shift/base + upstream PR) at 7bb7f79"}
+{"ts":"2026-12-22T16:47:01.237+05:30","agent":"prep","message":"barrelsby: opened draft PR #29 for night-shift/pr-727"}
+{"ts":"2026-12-22T16:47:07.520+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:47:08.017+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:47:28.702+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:47:29.233+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:47:32.255+05:30","agent":"ci","message":"Aryan7098/barrelsby@7bb7f79: watching runs 51043704272"}
+{"ts":"2026-12-22T16:47:49.773+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:47:50.175+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:48:02.822+05:30","agent":"ci","message":"Aryan7098/barrelsby@7bb7f79: 1 failed, 1 cancelled of 2 jobs (build (20.x))"}
+{"ts":"2026-12-22T16:48:04.572+05:30","agent":"triage","message":"barrelsby#727@7bb7f79 code-break: Test suite failed to run"}
+{"ts":"2026-12-22T16:48:05.485+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:48:05.852+05:30","agent":"fixer","message":"barrelsby#727 attempt 1: worktree barrelsby-727 on night-shift/pr-727"}
+{"ts":"2026-12-22T16:48:05.892+05:30","agent":"fixer","message":"barrelsby#727 attempt 1: memory gave 1 past fix/lesson for barrelsby"}
+{"ts":"2026-12-22T16:48:05.893+05:30","agent":"fixer","message":"barrelsby#727 attempt 1: memory hint: Proven fix in barrelsby for yargs 17.7.2 → 18.0.0: Adapted to yargs 18 (ESM-only, no global instance).; Set babel-plugin-transform-import-meta to { module…"}
+{"ts":"2026-12-22T16:48:05.894+05:30","agent":"fixer","message":"barrelsby#727 attempt 1: handing the upgrade to Tirion"}
+{"ts":"2026-12-22T16:48:10.851+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:48:11.734+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:48:32.425+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:48:33.331+05:30","agent":"crew","message":"Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-22T16:48:54.362+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-22T16:49:56.455+05:30","agent":"fixer","message":"barrelsby#727 attempt 1: Tirion finished (completed, confidence medium), $0.46"}
+{"ts":"2026-12-22T16:49:56.490+05:30","agent":"fixer","message":"barrelsby#727 attempt 1: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
+{"ts":"2026-12-22T16:50:05.114+05:30","agent":"fixer","message":"barrelsby#727 attempt 1: pushed 278d067 (8 files), $0.46"}
+{"ts":"2026-12-22T16:50:37.890+05:30","agent":"ci","message":"Aryan7098/barrelsby@278d067: watching runs 51044303391"}
+{"ts":"2026-12-22T16:51:08.486+05:30","agent":"ci","message":"Aryan7098/barrelsby@278d067: 1 failed of 2 jobs (build (18.x))"}
+{"ts":"2026-12-22T16:51:10.747+05:30","agent":"triage","message":"barrelsby#727@278d067 code-break: Test suite failed to run"}
+{"ts":"2026-12-22T16:51:11.611+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:51:11.791+05:30","agent":"fixer","message":"barrelsby#727 attempt 2: reusing worktree barrelsby-727, reset to origin/night-shift/pr-727"}
+{"ts":"2026-12-22T16:51:11.794+05:30","agent":"fixer","message":"barrelsby#727 attempt 2: memory gave 1 past fix/lesson for barrelsby"}
+{"ts":"2026-12-22T16:51:11.795+05:30","agent":"fixer","message":"barrelsby#727 attempt 2: memory hint: Proven fix in barrelsby for yargs 17.7.2 → 18.0.0: Adapted to yargs 18 (ESM-only, no global instance).; Set babel-plugin-transform-import-meta to { module…"}
+{"ts":"2026-12-22T16:51:11.796+05:30","agent":"fixer","message":"barrelsby#727 attempt 2: handing the upgrade to Tirion"}
+{"ts":"2026-12-22T16:51:51.089+05:30","agent":"fixer","message":"barrelsby#727 attempt 2: Tirion finished (completed, confidence medium), $0.20"}
+{"ts":"2026-12-22T16:51:53.980+05:30","agent":"fixer","message":"barrelsby#727 attempt 2: pushed af0a327 (2 files), $0.20"}
+{"ts":"2026-12-22T16:51:54.209+05:30","agent":"fixer","message":"barrelsby#727 attempt 2: needs a human, the branch drops Node 6, 18 (CI matrix no longer tests Node 18; package.json engines.node \">=6.0.0\" -> \"^20.19.0 || ^22.12.0 || >=23\"); keeping the PR a draft"}
+{"ts":"2026-12-22T16:52:26.919+05:30","agent":"ci","message":"Aryan7098/barrelsby@af0a327: watching runs 51044664310"}
+{"ts":"2026-12-22T16:52:57.502+05:30","agent":"ci","message":"Aryan7098/barrelsby@af0a327: all 2 jobs passed"}
+{"ts":"2026-12-22T16:52:57.533+05:30","agent":"triage","message":"barrelsby#727@af0a327 passing"}
+{"ts":"2026-12-22T16:52:57.575+05:30","agent":"reviewer","message":"barrelsby#727: reviewing af0a327"}
+{"ts":"2026-12-22T16:52:58.848+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:52:59.558+05:30","agent":"fixer","message":"barrelsby#727 review: reusing worktree barrelsby-727, reset to origin/night-shift/pr-727"}
+{"ts":"2026-12-22T16:53:51.598+05:30","agent":"reviewer","message":"barrelsby#727: approved: Fixes the real cause: Jest couldn't parse ESM-only yargs 18, so babel-jest now converts yargs and its ESM-only dependencies to CommonJS. The code is adapted to yargs 18 having no global instance: arg…"}
+{"ts":"2026-12-22T16:53:52.421+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:53:54.576+05:30","agent":"gate","message":"barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s"}
+{"ts":"2026-12-22T16:54:26.488+05:30","agent":"gate","message":"barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s"}
+{"ts":"2026-12-22T16:54:57.209+05:30","agent":"gate","message":"barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s"}
+{"ts":"2026-12-22T16:55:30.391+05:30","agent":"gate","message":"barrelsby#727: SonarQube has not analysed af0a327 after 90 s, closed and reopened PR 29 to trigger it"}
+{"ts":"2026-12-22T16:55:30.393+05:30","agent":"gate","message":"barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s"}
+{"ts":"2026-12-22T16:56:01.930+05:30","agent":"gate","message":"barrelsby#727: everything passed, but it drops Node 6, 18: stays a draft for a human"}
+{"ts":"2026-12-22T16:56:03.485+05:30","agent":"night","message":"barrelsby#727@3a8eb7b needs-human: drops Node 6, 18: CI matrix no longer tests Node 18; package.json engines.node \">=6.0.0\" -> \"^20.19.0 || ^22.12.0 || >=23\""}
+{"ts":"2026-12-22T16:56:04.642+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:56:09.410+05:30","agent":"prep","message":"barrelsby#726: pushed night-shift/pr-726 (night-shift/base + upstream PR) at aa0a1ac"}
+{"ts":"2026-12-22T16:56:12.407+05:30","agent":"prep","message":"barrelsby: opened draft PR #30 for night-shift/pr-726"}
+{"ts":"2026-12-22T16:56:43.601+05:30","agent":"ci","message":"Aryan7098/barrelsby@aa0a1ac: watching runs 51045488184"}
+{"ts":"2026-12-22T16:57:14.332+05:30","agent":"ci","message":"Aryan7098/barrelsby@aa0a1ac: all 2 jobs passed"}
+{"ts":"2026-12-22T16:57:14.347+05:30","agent":"triage","message":"barrelsby#726@aa0a1ac passing"}
+{"ts":"2026-12-22T16:57:15.392+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:57:19.494+05:30","agent":"gate","message":"barrelsby#726: PR 30 marked ready for review"}
+{"ts":"2026-12-22T16:57:22.070+05:30","agent":"gate","message":"barrelsby#726: passed, PR 30 is ready for review"}
+{"ts":"2026-12-22T16:57:22.081+05:30","agent":"memory","message":"barrelsby: stored 1 package fix hint (@types/signale)"}
+{"ts":"2026-12-22T16:57:22.096+05:30","agent":"night","message":"barrelsby#726@4e72414 passed"}
+{"ts":"2026-12-22T16:57:22.953+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:57:27.617+05:30","agent":"prep","message":"barrelsby#725: pushed night-shift/pr-725 (night-shift/base + upstream PR) at 506d020"}
+{"ts":"2026-12-22T16:57:30.485+05:30","agent":"prep","message":"barrelsby: opened draft PR #31 for night-shift/pr-725"}
+{"ts":"2026-12-22T16:58:01.629+05:30","agent":"ci","message":"Aryan7098/barrelsby@506d020: watching runs 51045738872"}
+{"ts":"2026-12-22T16:58:32.208+05:30","agent":"ci","message":"Aryan7098/barrelsby@506d020: all 2 jobs passed"}
+{"ts":"2026-12-22T16:58:32.226+05:30","agent":"triage","message":"barrelsby#725@506d020 passing"}
+{"ts":"2026-12-22T16:58:33.023+05:30","agent":"prep","message":"barrelsby: reusing the clone, fetched origin"}
+{"ts":"2026-12-22T16:58:36.897+05:30","agent":"gate","message":"barrelsby#725: PR 31 marked ready for review"}
+{"ts":"2026-12-22T16:58:39.559+05:30","agent":"gate","message":"barrelsby#725: passed, PR 31 is ready for review"}
+{"ts":"2026-12-22T16:58:39.569+05:30","agent":"memory","message":"barrelsby: stored 1 package fix hint (snyk)"}
+{"ts":"2026-12-22T16:58:39.589+05:30","agent":"night","message":"barrelsby#725@00a9123 passed"}
+{"ts":"2026-12-22T17:08:39.597+05:30","agent":"night","message":"heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60"}
+{"ts":"2026-12-22T17:18:39.602+05:30","agent":"night","message":"heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60"}
+{"ts":"2026-12-22T17:28:39.595+05:30","agent":"night","message":"heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60"}
+{"ts":"2026-12-22T17:28:40.967+05:30","agent":"scout","message":"barrelsby#732 brace-expansion 1.1.11 → 1.1.21, red since 2026-10-02","data":{"id":"barrelsby#732@d3e1782"}}
+{"ts":"2026-12-22T17:28:41.474+05:30","agent":"scout","message":"barrelsby#731 js-yaml 3.14.1 → 3.15.2, red since 2026-09-09","data":{"id":"barrelsby#731@af5e2dd"}}
+{"ts":"2026-12-22T17:28:41.979+05:30","agent":"scout","message":"barrelsby#730 browserslist 4.19.1 → 4.28.8, red since 2026-09-04","data":{"id":"barrelsby#730@df51c1c"}}
+{"ts":"2026-12-22T17:28:42.512+05:30","agent":"scout","message":"barrelsby#729 @types/node 18.14.6 → 26.1.1, red since 2026-07-16","data":{"id":"barrelsby#729@7520167"}}
+{"ts":"2026-12-22T17:28:43.037+05:30","agent":"scout","message":"barrelsby#728 prettier 3.0.2 → 3.9.5, red since 2026-07-16","data":{"id":"barrelsby#728@e89b21c"}}
+{"ts":"2026-12-22T17:28:43.562+05:30","agent":"scout","message":"barrelsby#727 yargs 17.7.2 → 18.0.0, red since 2026-07-16","data":{"id":"barrelsby#727@3a8eb7b"}}
+{"ts":"2026-12-22T17:28:44.078+05:30","agent":"scout","message":"barrelsby#726 @types/signale 1.4.4 → 1.4.7, red since 2026-07-16","data":{"id":"barrelsby#726@4e72414"}}
+{"ts":"2026-12-22T17:28:44.605+05:30","agent":"scout","message":"barrelsby#725 snyk 1.1114.0 → 1.1306.0, red since 2026-07-16","data":{"id":"barrelsby#725@00a9123"}}
+{"ts":"2026-12-22T17:28:44.616+05:30","agent":"scout","message":"barrelsby: 8 red bot PRs queued"}
+{"ts":"2026-12-22T17:38:39.594+05:30","agent":"night","message":"heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60"}
+{"ts":"2026-12-22T17:45:00.027+05:30","agent":"reporter","message":"morning report for 2026-12-22: model unavailable (no Omega model provider is configured for the Reporter; numbers and the plain template were computed in code), using the plain template"}
+{"ts":"2026-12-22T17:45:00.031+05:30","agent":"reporter","message":"wrote runs/2026-12-22/morning-report.md and morning-report.html (template)"}
+{"ts":"2026-12-22T17:45:00.032+05:30","agent":"night","message":"shift ended"}
+{"ts":"2026-12-22T17:45:00.036+05:30","agent":"crew","message":"shift crew-1584885678905360506 ended, the report goes to Discord next"}
+{"ts":"2026-12-22T17:45:07.448+05:30","agent":"crew","message":"posted the morning report to Discord (1194 characters)"}
+{"ts":"2026-12-22T18:11:11.897+05:30","agent":"crew","message":"help from user 902135675573391400"}
+{"ts":"2026-12-22T18:11:34.422+05:30","agent":"crew","message":"stop from user 902135675573391400"}
+{"ts":"2026-12-22T18:32:04.479+05:30","agent":"night","message":"process stopped (SIGINT)"}
