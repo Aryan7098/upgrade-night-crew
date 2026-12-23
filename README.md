@@ -9,6 +9,14 @@ Dependabot opens upgrade PRs; some go red because a major version broke the code
 
 **[Watch the demo video (2:28)](https://youtu.be/UWnpmSXrvqU)** or [open the morning report of 22 December](https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-22/morning-report.html).
 
+**Proof, in one minute**
+
+- **A real night:** 9h 59m on real open-source projects. 7 of 19 red upgrades and 1 CI repair ended ready for review, for $9.58. [Full log](runs/2026-12-22/night.log)
+- **Approved in a real project:** [mercurius-federation PR 275](https://github.com/mercurius-js/mercurius-federation/pull/275). The crew hit the failing test; a person corrected the fix and sent it. Not merged yet.
+- **We pulled the plug:** stopped with Ctrl+C, then `picked up again from step 2 of 7`. [Log](runs/2026-12-23/night.log)
+- **Built with Tirion:** read the [real build sessions](docs/build-journal.md#tirions-build-sessions), prompts and answers.
+- **Checked:** 471 tests, 95.7% line coverage, and the SonarQube gate passes on `main`.
+
 Built for the WeMakeDevs Night Shift hackathon. The design notes are in [planning/SPEC.md](planning/SPEC.md).
 
 ## What it did on its first full night
@@ -165,7 +173,7 @@ Then `npm run night`, or `npm run crew` and `start` in Discord.
 - `REPORT_REPO=owner/repo` (optional, off by default): after each shift the morning report is published to `runs/<shift date>/morning-report.md` and `morning-report.html` on the branch `night-shift/reports` of that repo, with an empty `.nojekyll` and an `index.html` that sends visitors to the newest report (created if needed, `[skip ci]` in the commit messages; no other branch or path is written), and Discord links to it. In a public repo the reports are public. If publishing fails, the log says so and Discord shows the local path; a restart never publishes or posts twice.
 - `REPORT_SITE=https://<user>.github.io/<repo>` (optional, off by default, needs `REPORT_REPO`): to open the report as a web page, turn on GitHub Pages in that repo (Settings > Pages > Deploy from a branch > `night-shift/reports` > `/ (root)`) and set its address here. After publishing, the crew asks for `<REPORT_SITE>/runs/<shift date>/morning-report.html` every 5 s for up to 2 minutes; once it answers, Discord links to the page, otherwise to the markdown file on GitHub, and the log says why. `npm run check` shows whether it is set and valid.
 - `npm test`: the test suite (on Windows PowerShell with scripts disabled, `npm.cmd test`).
-- `npm run coverage`: the test suite with Node's built-in coverage (`--experimental-test-coverage`, `src/` only). Measured on 23 December 2026: 95.60% of lines (84.34% of branches, 94.36% of functions).
+- `npm run coverage`: the test suite with Node's built-in coverage (`--experimental-test-coverage`, `src/` only). Measured on 23 December 2026: 95.72% of lines (84.6% of branches, 94.53% of functions).
 - `npm run score -- <folder>`: Omega's score of a night from `runs/<folder>/results.json` only (no `.env`, no keys); writes `eval.json` next to it. The end of every shift runs it by itself.
 - Each shift appends a trace to `runs/<shift date>/trace.jsonl`: one span per job, one per workflow step inside it, with ids and outcomes only (job id, step, route or status, sha, duration, cost). Omega's anonymous telemetry is off unless you set `OMEGA_TELEMETRY`.
 - `node --test --test-name-pattern="pull the plug" test/night.test.mjs`: only the kill-and-resume tests; they kill a night inside each of the 7 steps at the same time and restart it.
@@ -233,7 +241,7 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 ## Tools used
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
-- **Claude Code**: planning, prompts, review and debugging, seven commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, and the 23 December run), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+- **Claude Code**: planning, prompts, review and debugging, eight commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, and the proof list with the session links), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.

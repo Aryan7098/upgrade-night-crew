@@ -11,16 +11,16 @@ How Upgrade Night Crew was built, from git log and Tirion's saved sessions. Time
 
 ## Tirion's build sessions
 
-Cost is Tirion's own estimate.
+Cost is Tirion's own estimate. Each link opens the session as Tirion exported it: the prompts and Tirion's answers, without tool output.
 
 | Session | Cost | What was built |
 |---|---|---|
-| 20 Dec 21:46 to 22:10 | $2.31 | The foundation (crash-safe state, night log, env loader, tests, CI) and a first Scout. |
-| 21 Dec 13:12 to 20:51 | $33.92 | The crew itself: GitHub helper, Scout for red Dependabot PRs, Prep, CI Watcher, Triage, the Fixer (Tirion in a worktree), the Gatekeeper with SonarQube, and the night loop as one Omega workflow per upgrade. |
-| 21 Dec 22:58 to 22 Dec 00:50 | $3.18 | A shift's files stay in one folder across midnight; a refused protected-file edit gives up that job instead of stopping the night. |
-| 22 Dec 08:12 to 14:13 | $24.69 | Refusals, lockfiles and outages no longer stop a shift; the Reviewer; the gate only counts the exact commit SonarQube analysed; round-robin queue. |
-| 22 Dec 14:22 to 19:31 | $42.77 | Discord control (start, until, report, repos), the Discord demo, the setup check, own-repo support and write guards. |
-| 23 Dec from 10:37 | $34.26 by 13:57 | Resume tests for a kill in every step, re-running cancelled CI, the new morning report and web page, Omega scoring and tracing, base repair reviews, and this README work. |
+| [20 Dec 21:46 to 22:10](https://aryan7098.github.io/upgrade-night-crew/sessions/2026-12-20-2146.html) | $2.31 | The foundation (crash-safe state, night log, env loader, tests, CI) and a first Scout. |
+| [21 Dec 13:12 to 20:51](https://aryan7098.github.io/upgrade-night-crew/sessions/2026-12-21-1312.html) | $33.92 | The crew itself: GitHub helper, Scout for red Dependabot PRs, Prep, CI Watcher, Triage, the Fixer (Tirion in a worktree), the Gatekeeper with SonarQube, and the night loop as one Omega workflow per upgrade. |
+| [21 Dec 22:58 to 22 Dec 00:50](https://aryan7098.github.io/upgrade-night-crew/sessions/2026-12-21-2258.html) | $3.18 | A shift's files stay in one folder across midnight; a refused protected-file edit gives up that job instead of stopping the night. |
+| [22 Dec 08:12 to 14:13](https://aryan7098.github.io/upgrade-night-crew/sessions/2026-12-22-0812.html) | $24.69 | Refusals, lockfiles and outages no longer stop a shift; the Reviewer; the gate only counts the exact commit SonarQube analysed; round-robin queue. |
+| [22 Dec 14:22 to 19:31](https://aryan7098.github.io/upgrade-night-crew/sessions/2026-12-22-1422.html) | $42.77 | Discord control (start, until, report, repos), the Discord demo, the setup check, own-repo support and write guards. |
+| [23 Dec 10:37 to 16:15](https://aryan7098.github.io/upgrade-night-crew/sessions/2026-12-23-1037.html) | $49.18 | Resume tests for a kill in every step, re-running cancelled CI, the new morning report and web page, Omega scoring and tracing, base repair reviews, README work, the punch-clock report page, and the CI Watcher fix. |
 
 The 5 commits from 21 Dec, 21:11 to 21:29 (memory, report, demo mode, scan) were also written with Tirion, but that session is no longer in Tirion's saved list, so its cost is missing.
 
@@ -37,4 +37,4 @@ The 5 commits from 21 Dec, 21:11 to 21:29 (memory, report, demo mode, scan) were
 
 ## What Claude Code did
 
-Planning, prompts, review and debugging, seven commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, and the 23 December run), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+Planning, prompts, review and debugging, eight commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, and the proof list with the session links), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
