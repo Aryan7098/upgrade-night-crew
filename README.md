@@ -7,6 +7,8 @@
 
 Dependabot opens upgrade PRs; some go red because a major version broke the code, and they sit there. This project runs overnight on a list of repos. For each red Dependabot (or Renovate) PR it works out why CI is red, asks Tirion to fix real code breaks on a copy of the PR on a `night-shift/` branch (in your fork, or in your own repo), checks the fix on the project's own GitHub Actions CI and the SonarQube Cloud quality gate, and when the shift ends writes a report of what is ready, what needs a person and what failed.
 
+**[Watch the demo video (2:28)](https://youtu.be/UWnpmSXrvqU)** or [open the morning report of 22 December](https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-22/morning-report.html).
+
 Built for the WeMakeDevs Night Shift hackathon. The design notes are in [planning/SPEC.md](planning/SPEC.md).
 
 ## What it did on its first full night
@@ -221,7 +223,7 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 ## Tools used
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
-- **Claude Code**: planning, prompts, review and debugging, five commits (two checklist updates, the night log, one commit of Tirion's changes, and the new report picture), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+- **Claude Code**: planning, prompts, review and debugging, six commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, and the video link), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.
