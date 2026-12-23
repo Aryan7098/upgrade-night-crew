@@ -95,6 +95,7 @@ Then `npm run night`, or `npm run crew` and `start` in Discord.
 - `npm run crew`: Discord control (below); `npm run crew -- --demo` runs the demo job instead.
 - `npm run check`: the read-only setup check.
 - `npm test`: the test suite (on Windows PowerShell with scripts disabled, `npm.cmd test`).
+- `node --test --test-name-pattern="pull the plug" test/night.test.mjs`: only the kill-and-resume tests; they kill a night inside each of the 7 steps at the same time and restart it.
 
 ## Discord control
 

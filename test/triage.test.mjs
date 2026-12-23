@@ -103,6 +103,13 @@ describe('triage rules', () => {
     assert.equal(triage(ci('  3 failing\n##[error]The operation was canceled.')).class, 'code-break');
   });
 
+  it('only cancelled jobs are ci-cancelled, never a code break; a real failure beside them is not', () => {
+    assert.deepEqual(triage({ ...ci(''), allCancelled: true }), { class: 'ci-cancelled', keyLine: 'GitHub cancelled the CI jobs (no runner)' });
+    const broken = ci('TypeError: x is not a function\n##[error]Process completed with exit code 1.');
+    assert.equal(triage({ ...broken, allCancelled: false }).class, 'code-break');
+    assert.equal(triage({ ...broken, allCancelled: true }, broken).class, 'ci-cancelled', 'not base-broken either');
+  });
+
   it('a generic exit-code line never makes two failures "the same"', () => {
     const generic = ci('##[error]Process completed with exit code 1.');
     assert.equal(triage(generic, generic).class, 'code-break');

@@ -169,12 +169,14 @@ async function finish({ gh, fork, label, checks, runIds, logger }) {
   logger('ci', `${label}: ${failureSummary(broken.length, cancelled.length, checks.length)} (${names})`);
   // A cancelled job's log only says it was cancelled: read a real failure's.
   const excerpt = await logExcerpt(fork, named[0].jobId, { gh, logger });
-  return { conclusion: 'failure', failedJobs, logExcerpt: excerpt, runIds };
+  // Every red job was cancelled (e.g. GitHub found no runner): not a code break.
+  return { conclusion: 'failure', failedJobs, logExcerpt: excerpt, runIds, allCancelled: broken.length === 0 };
 }
 
 /**
  * Wait for CI on `sha` in `fork`. Resolves
- * {conclusion: 'success'|'failure'|'timeout'|'no-ci', failedJobs, logExcerpt, runIds}.
+ * {conclusion: 'success'|'failure'|'timeout'|'no-ci', failedJobs, logExcerpt, runIds}
+ * (a failure also has allCancelled: true when every red job was cancelled).
  * onRunIds(runIds) is called whenever new workflow runs appear, so the caller
  * can checkpoint them before the wait ends.
  */
