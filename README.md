@@ -4,6 +4,31 @@ Dependabot opens upgrade PRs; some go red because a major version broke the code
 
 Built for the WeMakeDevs Night Shift hackathon. The design notes are in [planning/SPEC.md](planning/SPEC.md).
 
+## What it did on its first full night
+
+On 22 December 2026 the crew ran from 22:30 to 08:30 (9h 59m) with no restart, on real open-source projects. Its last job ended at 04:57.
+
+- **Upgrades:** 19 red upgrades tried, 7 ready, 12 given up.
+- **Base repairs:** 1 ready, 2 failed.
+- **Tirion:** 41 sessions, $9.58.
+- **Where the 7 came from:** Tirion fixed the code of 1, its base repair made 5 more pass, and 1 passed with no code change.
+
+| See for yourself | Link |
+|---|---|
+| Base repair on the fork | [awesome-typescript-examples PR 2](https://github.com/Aryan7098/awesome-typescript-examples/pull/2) |
+| The same CI fix sent to the original project by a person, with the actions pinned to commit SHAs (open, not merged) | [CodelyTV PR 20](https://github.com/CodelyTV/awesome-typescript-examples/pull/20) |
+| chai 4 to 6 fix, green on Node 18 to 26 | [passport-saml PR 9](https://github.com/Aryan7098/passport-saml/pull/9) |
+| Full log | [runs/2026-12-22/night.log](runs/2026-12-22/night.log) |
+| Morning report | [runs/2026-12-22/rebuilt/morning-report.md](runs/2026-12-22/rebuilt/morning-report.md) |
+
+The crew itself never opens pull requests on the original projects: its PRs stay on `night-shift/` branches in the forks.
+
+The Reviewer rejected 2 of Tirion's fixes and the diff policy blocked 2 more. For example, at 00:02 it refused a fix that removed the Node 18 tests.
+
+The report was rebuilt from the same saved data after the report format was improved; the original is in [runs/2026-12-22/](runs/2026-12-22/).
+
+<a href="runs/2026-12-22/rebuilt/morning-report.md"><img src="docs/morning-report.png" width="600" alt="The morning report of the 22 December 2026 night shift"></a>
+
 ## Try it in 2 minutes
 
 Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncode/tirion) CLI signed in (`tirion auth login`). No GitHub token, SonarQube account or `.env` is needed.
