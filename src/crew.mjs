@@ -30,7 +30,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { computeFacts, greetingFor, isReportOpening, loadLogEvents, loadStateFiles } from './agents/reporter.mjs';
+import { computeFacts, doneText, greetingFor, isReportOpening, loadLogEvents, loadStateFiles } from './agents/reporter.mjs';
 import { DEMO_TARGET, runDemoShift } from './demo.mjs';
 import { channelPermissions, createDiscord, PERMISSIONS } from './discord.mjs';
 import { loadEnv, registerSecret, settings } from './env.mjs';
@@ -205,7 +205,8 @@ export function endTimeProblem(nowMs, endMs) {
  * ends with "…and N more". kind 'progress' is the mid-shift "Progress so far":
  * it never starts with a greeting, so it is never taken for the end-of-shift report.
  */
-export function renderDiscordReport(facts, { limit = DISCORD_LIMIT - 1, folder = facts.night, reportPath = `runs/${folder}/morning-report.md`, kind = 'morning', until = null } = {}) {
+export function renderDiscordReport(facts, { limit = DISCORD_LIMIT - 1, folder = facts.night, reportPath = `runs/${folder}/morning-report.md`, reportUrl = null, kind = 'morning', until = null } = {}) {
+  if (kind !== 'progress' && facts.view) return renderStory(facts, { limit, reportPath, reportUrl });
   const shift = facts.shift ?? { text: '0h 00m' };
   const repos = `${facts.repoCount} repo${facts.repoCount === 1 ? '' : 's'}`;
   const progress = kind === 'progress';
@@ -260,6 +261,92 @@ export function renderDiscordReport(facts, { limit = DISCORD_LIMIT - 1, folder =
   let text = out.join('\n');
   if (text.length > limit) text = `${text.slice(0, limit - 1)}…`;
   return text;
+}
+
+/** The end-of-shift Discord message is short: at most this many characters. */
+export const STORY_LIMIT = 1200;
+
+/**
+ * The end-of-shift message from facts.view (reporter.mjs), at most 1200
+ * characters: greeting and one sentence, the numbers, restarts or an early
+ * stop, a coffee-break list of 3 items at most, star, villain, caught, and the
+ * link to the full story. No raw error text, commit SHAs or job ids.
+ */
+function renderStory(facts, { limit, reportPath, reportUrl }) {
+  const v = facts.view;
+  const max = Math.min(limit, STORY_LIMIT);
+  const masked = (item) => (item.prUrl ? ` [PR ${item.prNumber ?? 'link'}](<${item.prUrl}>)` : '');
+  const firstPackage = (packages) => {
+    const all = String(packages ?? '').split(', ').filter(Boolean);
+    return all.length > 1 ? `${all[0]} and ${all.length - 1} more` : (all[0] ?? '');
+  };
+  const coffee = (item) => `**${item.label}**${item.packages ? ` ${firstPackage(item.packages)}` : ''}: ${doneText(item)}.${masked(item)}`;
+  const READY = new Set(['base', 'tirion', 'green']);
+  const ready = v.list.filter((l) => READY.has(l.kind));
+  const rest = (items) => {
+    const n = (kind) => items.filter((l) => l.kind === kind).length;
+    const parts = [
+      n('base') && `${n('base')} more base repair${n('base') === 1 ? '' : 's'}`,
+      n('tirion') && `${n('tirion')} more fixed by Tirion`,
+      n('green') && `${n('green')} green with no code change`,
+      n('human') && `${n('human')} draft${n('human') === 1 ? '' : 's'} needing a human`,
+      n('waiting') && `${n('waiting')} waiting on SonarQube`,
+    ].filter(Boolean);
+    return `${items.length} more PR${items.length === 1 ? '' : 's'}: ${parts.join(', ')}. All in the full story.`;
+  };
+  // `room`: how many PRs get their own line before the "N more" line (fewer when the message is too long).
+  const listFor = (room) => {
+    if (ready.length === 0) return null;
+    if (v.list.length <= 3 && room >= 3) return v.list.map((item, i) => `${i + 1}. ${coffee(item)}`);
+    const shown = v.list.filter((l) => l.kind === 'base' || l.kind === 'tirion').slice(0, Math.min(2, room));
+    return [...shown.map((item, i) => `${i + 1}. ${coffee(item)}`), `${shown.length + 1}. ${rest(v.list.filter((l) => !shown.includes(l)))}`];
+  };
+  let list;
+  if (ready.length === 0) {
+    const others = v.list.length;
+    list = ['Nothing is ready for review this time.', ...(others > 0 ? [`${others} draft${others === 1 ? '' : 's'} still need${others === 1 ? 's' : ''} a human or SonarQube; see the full story.`] : [])];
+  } else if (v.list.length <= 3) {
+    list = v.list.map((item, i) => `${i + 1}. ${coffee(item)}`);
+  } else {
+    // A base repair first, then Tirion's fixes, then one line for the rest.
+    const shown = v.list.filter((l) => l.kind === 'base' || l.kind === 'tirion').slice(0, 2);
+    list = [...shown.map((item, i) => `${i + 1}. ${coffee(item)}`), `${shown.length + 1}. ${rest(v.list.filter((l) => !shown.includes(l)))}`];
+  }
+  const link = reportUrl ? `[morning-report.md](<${reportUrl}>)` : `\`${reportPath}\``;
+  // Optional lines, dropped from the end of this list first when the message is too long.
+  const optional = [
+    v.star ? ['star', `⭐ **Star of the night**: ${v.star}`] : null,
+    v.villain ? ['villain', `🦹 **Villain of the night**: ${v.villain}`] : null,
+    v.caught ? ['caught', `🕵️ **Caught at ${v.caught.time}**: ${v.caught.text}`] : null,
+    ...(facts.endTimeChanges ?? []).map((c) => ['end', `⏰ End time moved from ${c.from} to ${c.to} at ${c.at}.`]),
+  ].filter(Boolean);
+  const build = (keep) => {
+    const pick = (name) => keep.filter(([n]) => n === name).map(([, line]) => line);
+    const lines = [v.opening, v.sentence, v.numbers, ...v.notes, ...pick('end')];
+    if (facts.checks?.demo) lines.push('🧪 Checked by: local tests (demo mode); SonarQube skipped in demo mode.');
+    lines.push('', '☕ **Your coffee-break list**', ...list);
+    const highlights = [...pick('star'), ...pick('villain'), ...pick('caught')];
+    if (highlights.length > 0) lines.push('', ...highlights);
+    lines.push('', `📖 **Read the full story**: ${link}`);
+    return lines.join('\n');
+  };
+  let keep = optional;
+  let text = build(keep);
+  const dropOrder = ['end', 'caught', 'villain', 'star'];
+  for (const name of dropOrder) {
+    if (text.length <= max) break;
+    keep = keep.filter(([n]) => n !== name);
+    text = build(keep);
+  }
+  // Still too long: fewer PRs on lines of their own (the count line covers them), star back if it fits.
+  for (const room of [1, 0]) {
+    if (text.length <= max || ready.length === 0) break;
+    list = listFor(room);
+    text = build(keep);
+    const withStar = build([...keep, ...optional.filter(([n]) => n === 'star' && !keep.some(([k]) => k === 'star'))]);
+    if (withStar.length <= max) text = withStar;
+  }
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
 /** The status reply, from night.json, the checkpoint and the ledger. */
@@ -332,8 +419,8 @@ export async function shiftFacts(shift, { demo = false, at = null } = {}) {
   if (!meta || meta.shiftId !== shift.id) return null;
   const endedAt = at ?? meta.endedAt ?? meta.shiftEndAt;
   const date = localDate(new Date(endedAt));
-  const [ledger, logEvents, states] = await Promise.all([readLedger(), loadLogEvents(meta.night, date), loadStateFiles()]);
-  return computeFacts({ night: meta.night, date, ledger, logEvents, states, repoNames: meta.repos ?? shift.repos, endedAt, stopped: meta.stopped ?? null, demo, startedAt: meta.startedAt ?? null });
+  const [ledger, logEvents, states, queue] = await Promise.all([readLedger(), loadLogEvents(meta.night, date), loadStateFiles(), readJson(queuePath(), [])]);
+  return computeFacts({ night: meta.night, date, ledger, logEvents, states, queue: Array.isArray(queue) ? queue : [], repoNames: meta.repos ?? shift.repos, endedAt, stopped: meta.stopped ?? null, demo, startedAt: meta.startedAt ?? null });
 }
 
 // ---------------------------------------------------------------------------

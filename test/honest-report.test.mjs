@@ -52,7 +52,8 @@ describe('reports claim only the checks that ran', () => {
     assert.equal(facts.checks.demo, false);
     assert.match(renderTemplate(facts), /fixed and proven on CI \+ SonarQube gate/);
     assert.match(renderTemplate(facts), /SonarQube sent 0 fixes back/);
-    assert.match(renderDiscordReport(facts), /Checked by: CI and the SonarQube quality gate\./);
+    // The short Discord message claims no check at all; the full story names them.
+    assert.doesNotMatch(renderDiscordReport(facts), /local tests|demo mode/);
   });
 
   it('model prose that mentions SonarQube in a demo is replaced by the template', async () => {

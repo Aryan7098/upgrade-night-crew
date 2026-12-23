@@ -1,26 +1,15 @@
-Good morning. Shift 22:30 → 08:30, 6 repos.
-In short: 8 ready, 14 gave up, 8 PRs to review.
-End time changed from 05:30 to 08:30 at 23:46.
-Checked by: CI and the SonarQube quality gate.
+🌅 **Good morning! The night crew is clocking out.**
+We took on 19 broken upgrades in 9h 59m (22:30 → 08:30).
+✅ **8 ready** (7 upgrades + 1 base repair) · 💥 **14 beat us** (12 upgrades + 2 bases) · 💸 **$9.58**
+⏰ End time moved from 05:30 to 08:30 at 23:46.
 
-Ready for review (8):
-- awesome-typescript-examples#base@2026-12-22 (base repair, merge first) https://github.com/Aryan7098/awesome-typescript-examples/pull/2
-- awesome-typescript-examples#19@39db280 https://github.com/Aryan7098/awesome-typescript-examples/pull/3
-- passport-saml#996@7bcf03a https://github.com/Aryan7098/passport-saml/pull/7
-- awesome-typescript-examples#17@0708234 https://github.com/Aryan7098/awesome-typescript-examples/pull/4
-- awesome-typescript-examples#15@24dc416 https://github.com/Aryan7098/awesome-typescript-examples/pull/5
-- passport-saml#994@a40e467 https://github.com/Aryan7098/passport-saml/pull/9
-- awesome-typescript-examples#14@2ead471 https://github.com/Aryan7098/awesome-typescript-examples/pull/6
-- awesome-typescript-examples#11@4c0074c https://github.com/Aryan7098/awesome-typescript-examples/pull/8
-Needs a human (0): none.
-Failed (15):
-- passport-saml #993: gave up after 3 Tirion attempts — ✖ ERROR: TypeError: Cannot read properties of undefined (reading 'run')
-- passport-saml #995: gave up after 3 Tirion attempts — 54:63 error Expected "done" callback to be handled mocha/handle-done-callback
-- passport-saml #1004: gave up after 3 Tirion attempts — Error [ERR_REQUIRE_ESM]: require() of ES Module /home/runner/work/passport-saml/passport-saml/node_modul…
-- leasot #343: gave up after 3 Tirion attempts — changes files outside src, lib, tests, spec, config and .github/workflows: tools/typedoc/package.json
-- client_js base: gave up after 1 Tirion attempt — the last CI run only had cancelled jobs, none failed; its upgrades were skipped tonight (how many is not known…
-- pino-caller base: no CI ran — enable Actions on the fork
-- …and 5 more
+☕ **Your coffee-break list**
+1. **awesome-typescript-examples base**: base CI repaired by Tirion; merge it first, 5 ready upgrades build on it. [PR 2](<https://github.com/Aryan7098/awesome-typescript-examples/pull/2>)
+2. **passport-saml #994** chai 4.5.0 → 6.3.0: fixed by Tirion in 1 attempt, Reviewer approved. [PR 9](<https://github.com/Aryan7098/passport-saml/pull/9>)
+3. 6 more PRs: 6 green with no code change. All in the full story.
 
-Hours: 9h 59m · Tirion sessions: 41 · Tirion cost: $9.58
-Full report: runs/2026-12-22/rebuilt/morning-report.md
+⭐ **Star of the night**: Tirion fixed passport-saml #994 (chai 4.5.0 → 6.3.0) in 1 attempt, and the Reviewer approved it.
+🦹 **Villain of the night**: 8 of 14 failed jobs ended with cancelled CI jobs, not failing tests.
+🕵️ **Caught at 00:02**: a fix for passport-saml #1004 that made Node 18 pass by removing the Node 18 tests. Nice try. Sent back.
+
+📖 **Read the full story**: `runs/2026-12-22/rebuilt/morning-report.md`
