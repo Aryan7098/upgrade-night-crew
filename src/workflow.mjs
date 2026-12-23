@@ -11,7 +11,8 @@
 //   review: a second, read-only Tirion session judges the Fixer's change; base jobs and
 //   jobs without a pushed fix go straight on. approved/skipped → gate; rejected → fix,
 //   or needs-human when no attempts or budget remain. It never uses MAX_FIXES.
-//   needs-human, no-ci, timeout, base-broken, gave-up, budget, config-error, waiting, passed → out
+//   ci-cancelled (only cancelled jobs): rerun once like flaky-infra, cancelled again → out, never fix
+//   needs-human, no-ci, timeout, base-broken, ci-cancelled, gave-up, budget, config-error, waiting, passed → out
 //
 // A loop pass re-runs its body nodes with their original upstream input, so
 // nothing travels between steps but the job and a route. Everything a step
@@ -137,6 +138,10 @@ export function createSteps(deps) {
       case 'flaky-infra':
         if (!state.reruns?.[state.headSha]) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
         return fixOrEnd(job, state, result.keyLine);
+      // Only cancelled jobs: re-run once, then end; never the Fixer, never the gate.
+      case 'ci-cancelled':
+        if (!state.reruns?.[state.headSha]) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
+        return end(job, 'ci-cancelled', result.keyLine);
       case 'base-broken':
         return end(job, 'base-broken', result.keyLine);
       case 'no-ci':
@@ -179,6 +184,7 @@ export function createSteps(deps) {
       const state = await readJson(jobStatePath(job), {});
       const res = await rerunOnce(job, state);
       if (res.ok) return { job, route: 'wait' };
+      if (state.class === 'ci-cancelled') return end(job, 'ci-cancelled', `${state.keyLine}; the re-run failed: ${res.reason}`);
       return fixOrEnd(job, state, state.keyLine ?? 'flaky CI that could not be re-run');
     },
 
@@ -230,10 +236,13 @@ export function createSteps(deps) {
       let { state, result } = await classify(job);
       let next = routeTriage(job, state, result, true);
       if (next.route === 'rerun-inline') {
-        if ((await rerunOnce(job, state)).ok) {
+        const res = await rerunOnce(job, state);
+        if (res.ok) {
           await waitCi(job);
           ({ state, result } = await classify(job));
           next = routeTriage(job, state, result, true);
+        } else if (result.class === 'ci-cancelled') {
+          next = end(job, 'ci-cancelled', `${result.keyLine}; the re-run failed: ${res.reason}`);
         } else {
           next = fixOrEnd(job, state, result.keyLine);
         }

@@ -12,7 +12,7 @@ import { report } from '../src/agents/reporter.mjs';
 import { localDate, log, shiftDate } from '../src/log.mjs';
 import { nightPath, roundRobin, runNight, shiftEndAfter } from '../src/night.mjs';
 import { checkpointPath, ledgerPath, queuePath, readJson, readLedger, writeJsonAtomic } from '../src/state.mjs';
-import { createUpgradeWorkflow, progressOf } from '../src/workflow.mjs';
+import { createUpgradeWorkflow, PIPELINE, progressOf } from '../src/workflow.mjs';
 
 const childScript = fileURLToPath(new URL('./fixtures/night-child.mjs', import.meta.url));
 
@@ -31,10 +31,10 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 // Pull the plug (cookbook 39): SIGKILL while wait_ci polls, then restart.
 
-function startChild(recordFile, { killOnWaiting }) {
+function startChild(recordFile, { killOnWaiting, env = {} }) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [childScript], {
-      env: { ...process.env, CHILD_RECORD: recordFile, NIGHT_SHIFT_QUIET: '1', SHIFT_MS: '3000' },
+      env: { ...process.env, CHILD_RECORD: recordFile, NIGHT_SHIFT_QUIET: '1', SHIFT_MS: '3000', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stderr = '';
@@ -71,7 +71,7 @@ describe('night: pull the plug', () => {
     const after = (await fs.readFile(recordFile, 'utf8')).trim().split('\n').slice(before.length);
     assert.ok(!after.some((l) => l.startsWith('prep demo#1')), `prep ran again: ${after.join(' | ')}`);
     assert.ok(!after.includes('push night-shift/pr-1'), 'no second push');
-    assert.ok(after.includes('wait demo#1@ccccccc [777]'), 're-polls the saved run');
+    assert.ok(after.includes('wait demo#1@ccccccc ddd [777]'), 're-polls the saved run');
     assert.ok(after.includes('gate demo#1@ccccccc success'));
     assert.deepEqual(after.slice(-2), ['report', 'exit 0']);
 
@@ -85,6 +85,62 @@ describe('night: pull the plug', () => {
     const nightLog = await fs.readFile(path.join(dir, 'runs', localDate(), 'night.log'), 'utf8');
     assert.match(nightLog, /picked up again from step 2 of 7 \(demo#1@ccccccc\): wait_ci/);
     assert.match(nightLog, /shift started/);
+  });
+
+  // The upgrade's step for a record line of the child, or for a triage line of the night log.
+  const stepOfRecord = (line) => {
+    if (line.startsWith('prep demo#1')) return 'prep';
+    if (line.startsWith('wait demo#1@ccccccc ddd')) return 'wait_ci';
+    if (line.startsWith('fix demo#1')) return 'fix';
+    if (line.startsWith('wait demo#1@ccccccc eee')) return 'recheck_ci';
+    if (line.startsWith('review demo#1')) return 'review';
+    if (line.startsWith('gate demo#1')) return 'gate';
+    return null;
+  };
+
+  // Kill inside one step, restart, and return what the restart did.
+  async function killInStep(step) {
+    const caseDir = path.join(dir, step);
+    const env = { NIGHT_SHIFT_STATE_DIR: path.join(caseDir, 'state'), NIGHT_SHIFT_RUNS_DIR: path.join(caseDir, 'runs') };
+    const recordFile = path.join(caseDir, 'record.txt');
+    await fs.mkdir(caseDir, { recursive: true });
+    const first = await startChild(recordFile, { killOnWaiting: true, env: { ...env, KILL_STEP: step } });
+    assert.notEqual(first.code, 0, `${step}: not killed: ${first.stderr}`);
+    const before = (await fs.readFile(recordFile, 'utf8')).trim().split('\n');
+    assert.equal(before.at(-1), 'blocking', `${step}: ${before.join(' | ')}`);
+    const logFile = path.join(caseDir, 'runs', localDate(), 'night.log');
+    const logBefore = (await fs.readFile(logFile, 'utf8')).length;
+
+    const second = await startChild(recordFile, { killOnWaiting: false, env: { ...env, KILL_STEP: '' } });
+    assert.equal(second.code, 0, `${step}: ${second.stderr}`);
+    const after = (await fs.readFile(recordFile, 'utf8')).trim().split('\n').slice(before.length);
+    const logAfter = (await fs.readFile(logFile, 'utf8')).slice(logBefore);
+    const ledger = (await fs.readFile(path.join(caseDir, 'state', 'ledger.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    // Steps in the order they ran after the restart: triage has no operation, its log line counts.
+    const ran = [];
+    const triageLine = logAfter.split('\n').findIndex((l) => /triage +demo#1@ddddddd code-break/.test(l));
+    for (const line of after) {
+      const s = stepOfRecord(line);
+      if (s === 'fix' && triageLine !== -1) ran.push('triage');
+      if (s) ran.push(s);
+    }
+    return { after, logAfter, ledger, ran };
+  }
+
+  it('a SIGKILL inside any of the 7 steps is resumed from that step, the later steps run once, one ledger entry', async () => {
+    const results = await Promise.all(PIPELINE.map((step) => killInStep(step)));
+    PIPELINE.forEach((step, i) => {
+      const { after, logAfter, ledger, ran } = results[i];
+      assert.match(logAfter, new RegExp(`picked up again from step ${i + 1} of 7 \\(demo#1@ccccccc\\): ${step}\\n`), `${step}: ${logAfter}`);
+      assert.deepEqual([...new Set(ran)], PIPELINE.slice(i), `${step}: ran ${ran.join(', ')} | ${after.join(' | ')}`);
+      assert.deepEqual(ran, PIPELINE.slice(i), `${step}: a step ran twice: ${ran.join(', ')}`);
+      const entries = ledger.filter((e) => e.id === 'demo#1@ccccccc');
+      assert.equal(entries.length, 1, `${step}: ${JSON.stringify(entries)}`);
+      assert.equal(entries[0].status, 'passed', `${step}: ${JSON.stringify(entries[0])}`);
+    });
   });
 });
 
@@ -210,6 +266,76 @@ describe('night: routes', () => {
     const { code } = await night(ops);
     assert.equal(code, 0);
     assert.deepEqual(calls.slice(-5), ['prep demo#1@ccccccc', 'wait upgrade ddd []', 'rerun [55]', 'wait upgrade ddd [55]', 'gate upgrade']);
+  });
+
+  // GitHub found no runner and cancelled the jobs (client_js#base, 22 Dec): no job really failed.
+  const cancelled = () => ({ ...red(''), allCancelled: true });
+  const NO_RUNNER = 'GitHub cancelled the CI jobs (no runner)';
+
+  it('only cancelled jobs are re-run once; cancelled again ends as ci-cancelled: no Tirion, no gate, the report says why', async () => {
+    const { ops, calls } = stubOps({ ci: (job) => (job.base ? green() : cancelled()), fix: () => ({ status: 'gave-up' }) });
+    const reporter = async (args) => report({ ...args, generate: null, repoNames: ['demo'], learned: { fixes: [], lessons: [] } });
+    const { code } = await night(ops, { reporter });
+    assert.equal(code, 0);
+    assert.deepEqual(calls.slice(-4), ['prep demo#1@ccccccc', 'wait upgrade ddd []', 'rerun [55]', 'wait upgrade ddd [55]']);
+    assert.ok(!calls.includes('fix upgrade') && !calls.includes('gate upgrade'), calls.join(' | '));
+    const entry = (await readLedger()).find((e) => e.id === JOB.id);
+    assert.equal(entry.status, 'ci-cancelled');
+    assert.equal(entry.reason, NO_RUNNER);
+    const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
+    assert.ok(text.includes(`- demo#1@ccccccc: ci-cancelled — ${NO_RUNNER}`), text);
+    assert.ok(!text.includes('Ready for review'), text);
+  });
+
+  it('cancelled jobs that pass on the re-run go on as passing, without Tirion', async () => {
+    let waits = 0;
+    const { ops, calls } = stubOps({
+      ci: (job, sha, runIds) => {
+        if (job.base) return green();
+        waits += 1;
+        return waits === 1 ? cancelled() : green(runIds);
+      },
+      fix: () => ({ status: 'gave-up' }),
+    });
+    await night(ops);
+    assert.deepEqual(calls.slice(-4), ['wait upgrade ddd []', 'rerun [55]', 'wait upgrade ddd [55]', 'gate upgrade']);
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'passed');
+  });
+
+  it('a real failure next to cancelled jobs is a code break for Tirion, as before', async () => {
+    const { ops, calls } = stubOps({
+      ci: (job) => (job.base ? green() : { ...red('TypeError: chai.use is not a function\n##[error]Process completed with exit code 1.'), allCancelled: false }),
+      fix: () => ({ status: 'gave-up', reason: 'no change' }),
+    });
+    await night(ops);
+    assert.ok(calls.includes('fix upgrade'), calls.join(' | '));
+    assert.ok(!calls.some((c) => c.startsWith('rerun')), calls.join(' | '));
+    assert.equal((await readLedger()).find((e) => e.id === JOB.id).status, 'gave-up');
+  });
+
+  it('cancelled twice on the re-check after a fix ends as ci-cancelled, with no second Tirion attempt', async () => {
+    const fixed = 'f'.repeat(40);
+    const { ops, calls } = stubOps({
+      ci: (job, sha) => (job.base ? green() : sha === fixed ? cancelled() : red('TypeError: boom\n##[error]Process completed with exit code 1.')),
+      fix: () => ({ status: 'pushed', sha: fixed }),
+    });
+    await night(ops);
+    assert.deepEqual(calls.slice(-4), ['fix upgrade', 'wait upgrade fff []', 'rerun [55]', 'wait upgrade fff [55]']);
+    assert.equal(calls.filter((c) => c === 'fix upgrade').length, 1);
+    assert.ok(!calls.includes('gate upgrade'));
+    const entry = (await readLedger()).find((e) => e.id === JOB.id);
+    assert.deepEqual([entry.status, entry.reason], ['ci-cancelled', NO_RUNNER]);
+  });
+
+  it('a base whose jobs are only cancelled, twice, is ci-cancelled: no Tirion, its upgrades wait', async () => {
+    const { ops, calls } = stubOps({ ci: (job) => (job.base ? cancelled() : green()), fix: () => ({ status: 'gave-up' }) });
+    const { logs } = await night(ops);
+    assert.ok(!calls.includes('fix base'), calls.join(' | '));
+    assert.equal(calls.filter((c) => c.startsWith('rerun')).length, 1);
+    assert.ok(!calls.includes('scout'), 'no upgrades on an unknown base');
+    const entry = (await readLedger()).find((e) => e.id === `demo#base@${localDate()}`);
+    assert.deepEqual([entry.status, entry.reason], ['ci-cancelled', NO_RUNNER]);
+    assert.ok(logs.some((l) => l.includes('base CI is not green (ci-cancelled)')), logs.join('\n'));
   });
 
   it('a failed gate goes back to the Fixer, up to MAX_ATTEMPTS, then gives up', async () => {

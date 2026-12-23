@@ -92,6 +92,7 @@ describe('waitForCi', () => {
       { name: 'job 9', jobId: 9, url: `https://github.com/${FORK}/actions/runs/111/job/9`, runId: 111 },
     ]);
     assert.equal(result.logExcerpt, 'setup\n##[error]Cache service responded with 400');
+    assert.equal(result.allCancelled, true, 'the only red job was cancelled');
   });
 
   it('counts cancelled jobs apart in the log, but as failed in the result', async () => {
@@ -112,6 +113,7 @@ describe('waitForCi', () => {
     assert.equal(result.conclusion, 'failure');
     assert.equal(result.failedJobs.length, 4);
     assert.equal(result.logExcerpt, '##[error]Cache service responded with 400', 'the excerpt is the real failure');
+    assert.equal(result.allCancelled, false, 'one job really failed');
     assert.equal(logs.at(-1), 'ci Aryan7098/barrelsby@abcdef0: 1 failed, 3 cancelled of 4 jobs (job 9)');
   });
 

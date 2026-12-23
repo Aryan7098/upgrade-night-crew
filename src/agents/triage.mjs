@@ -3,6 +3,8 @@
 //   passing      the CI succeeded
 //   base-broken  the base check failed, and this failure's key error line is the base's
 //   flaky-infra  network/runner errors; the caller re-runs the failed jobs once
+//   ci-cancelled every red job was cancelled, none failed (e.g. no free runner);
+//                the caller re-runs them once, never hands them to the Fixer
 //   code-break   anything else: a job for the Fixer
 //   no-ci, timeout  passed through from the CI Watcher
 //
@@ -26,6 +28,7 @@ const TELLING = /\b\w*Error\b|\bERR_[A-Z0-9_]+\b|npm (?:ERR!|error)|\bERESOLVE\b
 const GENERIC = /Process completed with exit code \d+/;
 const ERROR_MARK = '##[error]';
 const MAX_KEY_CHARS = 300;
+export const CANCELLED_KEY_LINE = 'GitHub cancelled the CI jobs (no runner)';
 
 const afterMark = (line) => line.slice(line.indexOf(ERROR_MARK) + ERROR_MARK.length).trim();
 const normalize = (line) => line.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -77,6 +80,7 @@ export function triage(ciResult, baseResult = null) {
     default:
       break;
   }
+  if (ciResult?.allCancelled === true) return { class: 'ci-cancelled', keyLine: CANCELLED_KEY_LINE };
   const excerpt = String(ciResult?.logExcerpt ?? '');
   const key = keyLine(excerpt);
   if (sameFailureAsBase(key, baseResult)) return { class: 'base-broken', keyLine: key };
