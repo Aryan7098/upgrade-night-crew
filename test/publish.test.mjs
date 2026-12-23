@@ -195,6 +195,8 @@ describe('the morning report as a web page', () => {
     assert.equal(reportSiteSetting({ REPORT_SITE: '  ' }), null);
     assert.equal(reportSiteSetting({ REPORT_SITE: 'https://aryan7098.github.io/upgrade-night-crew/' }), 'https://aryan7098.github.io/upgrade-night-crew');
     assert.equal(reportSiteSetting({ REPORT_SITE: 'https://reports.example.test' }), 'https://reports.example.test');
+    assert.equal(reportSiteSetting({ REPORT_SITE: 'https://me.github.io/reports///' }), 'https://me.github.io/reports', 'every trailing slash goes');
+    assert.equal(reportSiteSetting({ REPORT_SITE: 'https://me.github.io//' }), 'https://me.github.io');
     for (const bad of ['http://me.github.io/r', 'me.github.io/r', 'https://', 'ftp://x/y', 'https://u:p@me.github.io/r', 'https://me.github.io/r?x=1', 'https://me.github.io/r#top', 'javascript:alert(1)']) {
       assert.match(reportSiteSetting({ REPORT_SITE: bad }).error, /REPORT_SITE must be/, bad);
     }

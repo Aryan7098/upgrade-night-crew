@@ -435,8 +435,8 @@ export function ciJobCounts(repo, sha, logEvents) {
   if (all) return { passed: Number(all[1]), failed: 0, cancelled: 0, total: Number(all[1]) };
   const total = /of (\d+) jobs/.exec(rest);
   if (!total) return empty;
-  const failed = Number(/(\d+) failed/.exec(rest)?.[1] ?? 0);
-  const cancelled = Number(/(\d+) cancelled/.exec(rest)?.[1] ?? 0);
+  const failed = Number(/(\d{1,6}) failed/.exec(rest)?.[1] ?? 0);
+  const cancelled = Number(/(\d{1,6}) cancelled/.exec(rest)?.[1] ?? 0);
   // The older "1 of 10 jobs failed" form.
   const older = /^(\d+) of (\d+) jobs failed/.exec(rest);
   const failedAll = older ? Number(older[1]) : failed;
@@ -825,7 +825,9 @@ export function isReportOpening(text) {
 export function visibleLines(markdown) {
   let inside = false;
   let count = 0;
-  for (const line of String(markdown ?? '').replace(/\n+$/, '').split('\n')) {
+  let text = String(markdown ?? '');
+  while (text.endsWith('\n')) text = text.slice(0, -1);
+  for (const line of text.split('\n')) {
     if (line.startsWith('<details')) {
       count += 1;
       inside = true;
@@ -845,7 +847,7 @@ export function listLine(item) {
 /** What the crew did for a PR: "fixed by Tirion in 1 attempt", "base CI repaired by Tirion; merge it first, ...". */
 export function doneText(item) {
   if (item.kind !== 'base') return item.done;
-  return `${item.done.replace(/;.*$/, '')}; merge it first${item.readyDependents > 0 ? `, ${plural(item.readyDependents, 'ready upgrade')} build${item.readyDependents === 1 ? 's' : ''} on it` : ''}`;
+  return `${item.done.split(';')[0]}; merge it first${item.readyDependents > 0 ? `, ${plural(item.readyDependents, 'ready upgrade')} build${item.readyDependents === 1 ? 's' : ''} on it` : ''}`;
 }
 const details = (summary, lines) => [`<details><summary>${summary}</summary>`, '', ...lines, '', '</details>'];
 
