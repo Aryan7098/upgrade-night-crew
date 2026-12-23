@@ -37,4 +37,4 @@ The 5 commits from 21 Dec, 21:11 to 21:29 (memory, report, demo mode, scan) were
 
 ## What Claude Code did
 
-Planning, prompts, review and debugging, four commits (two checklist updates, the night log, and one commit of Tirion's changes), a correction to one upstream pull request, the README's report picture, and the demo video.
+Planning, prompts, review and debugging, five commits (two checklist updates, the night log, one commit of Tirion's changes, and the new report picture), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
