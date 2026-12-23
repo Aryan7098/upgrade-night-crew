@@ -7,6 +7,13 @@ import { parseEnv } from 'node:util';
 
 export const SECRET_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GITHUB_TOKEN', 'SONAR_TOKEN', 'DISCORD_BOT_TOKEN'];
 
+// Omega's anonymous usage telemetry (OMEGA_TELEMETRY, read by @future-agi/omega-core's
+// oss-telemetry; 0/false/off turns it off) is off unless the user sets it, in the
+// environment or in .env.
+export const TELEMETRY_KEY = 'OMEGA_TELEMETRY';
+const telemetryDefaulted = process.env[TELEMETRY_KEY] === undefined;
+if (telemetryDefaulted) process.env[TELEMETRY_KEY] = '0';
+
 // Secret values a caller took out of process.env (crew does that with the
 // Discord token) but still wants kept out of every log line.
 const registeredSecrets = new Set();
@@ -40,7 +47,8 @@ export function loadEnv(file = '.env') {
   }
   const loaded = [];
   for (const [key, value] of Object.entries(parseEnv(text))) {
-    if (process.env[key] === undefined) {
+    // OMEGA_TELEMETRY in .env wins over the default this module set.
+    if (process.env[key] === undefined || (key === TELEMETRY_KEY && telemetryDefaulted && String(value).trim() !== '')) {
       process.env[key] = value;
       loaded.push(key);
     }

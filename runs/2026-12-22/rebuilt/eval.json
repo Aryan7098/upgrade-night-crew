@@ -1,0 +1,428 @@
+{
+  "night": "2026-12-22",
+  "folder": "2026-12-22/rebuilt",
+  "evaluatedAt": "2026-12-23T07:40:05.816Z",
+  "jobs": 25,
+  "summary": {
+    "full_proof": {
+      "passed": 7,
+      "of": 8
+    },
+    "real_answer": {
+      "passed": 16,
+      "of": 25
+    },
+    "explained": {
+      "passed": 17,
+      "of": 17
+    },
+    "within_limits": {
+      "passed": 25,
+      "of": 25
+    }
+  },
+  "failures": [
+    {
+      "id": "client_js#base@2026-12-22",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (2 cancelled), no test failed"
+    },
+    {
+      "id": "pino-caller#base@2026-12-22",
+      "evaluator": "real_answer",
+      "why": "no CI ran"
+    },
+    {
+      "id": "mercurius-federation#base@2026-12-22",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (3 cancelled), no test failed"
+    },
+    {
+      "id": "awesome-typescript-examples#base@2026-12-22",
+      "evaluator": "full_proof",
+      "why": "Tirion changed the code, and no Reviewer approval is saved"
+    },
+    {
+      "id": "pino-caller#204@90e0201",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (3 cancelled), no test failed"
+    },
+    {
+      "id": "pino-caller#203@6fd71ff",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (2 cancelled), no test failed"
+    },
+    {
+      "id": "pino-caller#200@2abe5db",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (2 cancelled), no test failed"
+    },
+    {
+      "id": "pino-caller#198@573196f",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (3 cancelled), no test failed"
+    },
+    {
+      "id": "pino-caller#197@3df7eae",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (4 cancelled), no test failed"
+    },
+    {
+      "id": "pino-caller#195@e8de42b",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (2 cancelled), no test failed"
+    }
+  ],
+  "results": [
+    {
+      "id": "passport-saml#base@2026-12-22",
+      "status": "healthy",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "CI passed",
+        "explained": "the base CI passes as it is",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "leasot#base@2026-12-22",
+      "status": "healthy",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "CI passed",
+        "explained": "the base CI passes as it is",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "client_js#base@2026-12-22",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (2 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "1 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#base@2026-12-22",
+      "status": "no-ci",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "no CI ran",
+        "explained": "the base check started no CI, so its upgrades were tested on their own",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "mercurius-federation#base@2026-12-22",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (3 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "awesome-typescript-examples#base@2026-12-22",
+      "status": "passed",
+      "scores": {
+        "full_proof": false,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "Tirion changed the code, and no Reviewer approval is saved",
+        "real_answer": "CI passed",
+        "within_limits": "1 of 3"
+      }
+    },
+    {
+      "id": "passport-saml#1004@0542089",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "1 CI job really failed",
+        "explained": "still failed CI after Tirion's tries",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "leasot#343@83ec6ff",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "CI passed",
+        "explained": "needed files outside the allowed folders",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#206@8209876",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "2 CI jobs really failed",
+        "explained": "still failed CI after Tirion's tries",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "awesome-typescript-examples#19@39db280",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate all on 4cc593d",
+        "real_answer": "CI passed",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "passport-saml#996@7bcf03a",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate all on 1feb974",
+        "real_answer": "CI passed",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#204@90e0201",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (3 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "awesome-typescript-examples#17@0708234",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate all on 7e9ea0e",
+        "real_answer": "CI passed",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "passport-saml#995@d1ae8eb",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "4 CI jobs really failed",
+        "explained": "still failed CI after Tirion's tries",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#203@6fd71ff",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (2 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "1 of 3"
+      }
+    },
+    {
+      "id": "awesome-typescript-examples#15@24dc416",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate all on a6377c5",
+        "real_answer": "CI passed",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "passport-saml#994@a40e467",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate and Reviewer all on 07ebd95",
+        "real_answer": "CI passed",
+        "within_limits": "1 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#200@2abe5db",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (2 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "1 of 3"
+      }
+    },
+    {
+      "id": "awesome-typescript-examples#14@2ead471",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate all on 5b2082a",
+        "real_answer": "CI passed",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "passport-saml#993@c65bb98",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "2 CI jobs really failed",
+        "explained": "still failed CI after Tirion's tries",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#198@573196f",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (3 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "awesome-typescript-examples#13@cdd2e48",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "CI passed",
+        "explained": "needed files outside the allowed folders",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#197@3df7eae",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (4 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "3 of 3"
+      }
+    },
+    {
+      "id": "awesome-typescript-examples#11@4c0074c",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate all on 98732cd",
+        "real_answer": "CI passed",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "pino-caller#195@e8de42b",
+      "status": "gave-up",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (2 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "1 of 3"
+      }
+    }
+  ]
+}

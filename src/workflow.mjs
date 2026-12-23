@@ -37,6 +37,7 @@ import { BASE_BRANCH, baseStatePath, saveTriage, upgradeStatePath } from './agen
 import { triage } from './agents/triage.mjs';
 import { log } from './log.mjs';
 import { readJson, writeJsonAtomic } from './state.mjs';
+import { traceSpan } from './trace.mjs';
 
 export const DEFAULT_MAX_ATTEMPTS = 3;
 export const WORKFLOW_ID = 'night-shift-upgrade';
@@ -45,6 +46,9 @@ export const PIPELINE = ['prep', 'wait_ci', 'triage', 'fix', 'recheck_ci', 'revi
 const DEFAULT_RETRY = { maxAttempts: 3, backoffMs: 10_000, backoffFactor: 3, maxIntervalMs: 30_000 };
 
 export const isBase = (job) => job?.base === true;
+/** Tirion's cost so far in a job's state: every attempt and review with a cost. */
+export const costOf = (state) =>
+  [...(state?.attempts ?? []), ...(state?.reviews ?? [])].reduce((n, s) => n + (typeof s?.costUsd === 'number' && Number.isFinite(s.costUsd) ? s.costUsd : 0), 0);
 export const jobStatePath = (job) => (isBase(job) ? baseStatePath(job.repo) : upgradeStatePath(job.repo, job.upstreamPr));
 const short = (sha) => String(sha ?? '').slice(0, 7);
 const LOG_TEXT_MAX = 200;
@@ -339,7 +343,16 @@ export function createUpgradeWorkflow(deps) {
       description: `Upgrade Night Crew step: ${name}`,
       inputSchema: { type: 'object', additionalProperties: true },
       // A step's input is the previous step's tool result ({content}), or the run input at prep.
-      execute: async (input) => run(stepInput(input)),
+      // Each step is one trace span inside its job's span: ids and outcomes only.
+      execute: async (input) => {
+        const args = stepInput(input);
+        const job = args?.job;
+        const before = job ? costOf(await readJson(jobStatePath(job), {})) : 0;
+        return traceSpan(`step:${name}`, () => run(args), async (r) => {
+          const state = job ? await readJson(jobStatePath(job), {}) : {};
+          return { jobId: job?.id ?? null, step: name, route: r?.route ?? null, status: r?.status ?? null, sha: state.headSha ?? null, costUsd: Math.round((costOf(state) - before) * 100) / 100 };
+        });
+      },
     }),
   );
   const registry = new ToolRegistry({ validateInput: false });

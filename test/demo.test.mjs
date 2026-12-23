@@ -137,6 +137,10 @@ describe('demo: pull the plug', () => {
     }
     assert.match(report, /Fix hint: greet-lib 1\.0\.0 → 2\.0\.0 in demo/);
     assert.ok((await fs.stat(path.join(runsDir, localDate(), 'morning-report.html'))).size > 0);
+    // The demo writes a trace too: the killed run's spans, then the resumed job.
+    const trace = (await fs.readFile(path.join(runsDir, localDate(), 'trace.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(trace.some((s) => s.name === 'step:prep' && /^demo#1@/.test(s.jobId)));
+    assert.ok(trace.some((s) => s.name === 'job' && s.resumed === true && s.status === 'passed'), JSON.stringify(trace));
 
     // Running again after completion reports and does nothing twice.
     const third = await spawnDemo({ killDuringCi: false });
