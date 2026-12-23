@@ -7,7 +7,32 @@
 
 Dependabot opens upgrade PRs; some go red because a major version broke the code, and they sit there. This project runs overnight on a list of repos. For each red Dependabot (or Renovate) PR it works out why CI is red, asks Tirion to fix real code breaks on a copy of the PR on a `night-shift/` branch (in your fork, or in your own repo), checks the fix on the project's own GitHub Actions CI and the SonarQube Cloud quality gate, and when the shift ends writes a report of what is ready, what needs a person and what failed.
 
+<a href="https://youtu.be/UWnpmSXrvqU"><img src="docs/video.jpg" width="560" alt="Watch the demo video: Upgrade Night Crew does it while you sleep"></a>
+
 **[Watch the demo video (2:28)](https://youtu.be/UWnpmSXrvqU)** or [open the morning report of 22 December](https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-22/morning-report.html).
+
+**What each tool does**
+
+| Tool | Its job in the crew |
+|---|---|
+| **Omega** | Runs the shift. Each upgrade is one workflow of 7 steps, saved as it goes, so a killed shift carries on from the step it was in. Omega also starts Tirion, posts to Discord, keeps the crew's memory of past fixes, and scores and traces each shift. |
+| **Tirion** | Writes the fix. Then a second, read-only Tirion session reviews it. Tirion also wrote all of this project's code. |
+| **SonarQube** | The last gate. A pull request is marked ready only when the quality gate passes on that exact commit. |
+
+```mermaid
+flowchart LR
+  A["Red upgrade PR"] --> B["Omega workflow<br/>finds out why"]
+  B -- "code is broken" --> C["Tirion<br/>writes the fix"]
+  C --> D["The project's<br/>own CI"]
+  D -- "passes" --> E["Second Tirion<br/>reviews it"]
+  E -- "approved" --> F["SonarQube<br/>gate"]
+  F -- "passes" --> G["Ready for<br/>a person"]
+  D -. "fails" .-> C
+  E -. "rejected" .-> C
+  F -. "fails" .-> C
+```
+
+After 3 failed attempts the crew stops and leaves the upgrade to a person. Everything ends up in the morning report.
 
 **Proof, in one minute**
 
@@ -243,7 +268,7 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 ## Tools used
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
-- **Claude Code**: planning, prompts, review and debugging, nine commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, the proof list with the session links, and two more proof lines), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+- **Claude Code**: planning, prompts, review and debugging, ten commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, the proof list with the session links, two more proof lines, and the tools overview with its pictures), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.
