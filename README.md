@@ -13,8 +13,10 @@ Dependabot opens upgrade PRs; some go red because a major version broke the code
 
 - **A real night:** 9h 59m on real open-source projects. 7 of 19 red upgrades and 1 CI repair ended ready for review, for $9.58. [Full log](runs/2026-12-22/night.log)
 - **Approved in a real project:** [mercurius-federation PR 275](https://github.com/mercurius-js/mercurius-federation/pull/275). The crew hit the failing test; a person corrected the fix and sent it. Not merged yet.
+- **A Tirion fix, start to finish:** [client_js PR 3](https://github.com/Aryan7098/client_js/pull/3), `@eslint/js` 9 to 10. CI rejected Tirion's first try; the second passed. It adds one line in each of 2 library files, for a stricter lint rule. All 15 checks are green, SonarQube included.
 - **We pulled the plug:** stopped with Ctrl+C, then `picked up again from step 2 of 7`. [Log](runs/2026-12-23/night.log)
 - **Built with Tirion:** read the [real build sessions](docs/build-journal.md#tirions-build-sessions), prompts and answers.
+- **Check our score yourself, no keys needed:** after `git clone` and `npm ci`, run `npm run score -- 2026-12-22/rebuilt`. It also lists every job that failed a check.
 - **Checked:** 471 tests, 95.7% line coverage, and the SonarQube gate passes on `main`.
 
 Built for the WeMakeDevs Night Shift hackathon. The design notes are in [planning/SPEC.md](planning/SPEC.md).
@@ -241,7 +243,7 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 ## Tools used
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
-- **Claude Code**: planning, prompts, review and debugging, eight commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, and the proof list with the session links), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+- **Claude Code**: planning, prompts, review and debugging, nine commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, the proof list with the session links, and two more proof lines), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.
