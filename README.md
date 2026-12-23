@@ -5,13 +5,17 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-brightgreen.svg)](package.json)
 
-Dependabot opens upgrade PRs; some go red because a major version broke the code, and they sit there. This project runs overnight on a list of repos. For each red Dependabot (or Renovate) PR it works out why CI is red, asks Tirion to fix real code breaks on a copy of the PR on a `night-shift/` branch (in your fork, or in your own repo), checks the fix on the project's own GitHub Actions CI and the SonarQube Cloud quality gate, and when the shift ends writes a report of what is ready, what needs a person and what failed.
+**Your Dependabot pull requests went red. This crew works on them overnight and leaves you a report in the morning.**
+
+Dependabot opens upgrade PRs. Some go red because the new version broke the code, and they can sit there for months. For each red Dependabot (or Renovate) PR, the crew works out why it fails, asks Tirion to fix broken code on a separate `night-shift/` branch (in your fork, or in your own repo), and checks the fix with the project's own GitHub Actions CI, a second Tirion session and SonarQube. **It never merges anything. You do.**
 
 <a href="https://youtu.be/UWnpmSXrvqU"><img src="docs/video.jpg" width="560" alt="Watch the demo video: Upgrade Night Crew does it while you sleep"></a>
 
 **[Watch the demo video (2:28)](https://youtu.be/UWnpmSXrvqU)** or [open the morning report of 22 December](https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-22/morning-report.html).
 
-**What each tool does**
+Jump to: [proof](#proof-in-one-minute) · [fixes it refused](#when-tirion-was-wrong) · [one fix, start to finish](#one-fix-start-to-finish) · [try it](#try-it-in-2-minutes) · [use it on your repos](#use-it-on-your-own-repos) · [limits](#limits)
+
+## What each tool does
 
 | Tool | Its job in the crew |
 |---|---|
@@ -21,7 +25,7 @@ Dependabot opens upgrade PRs; some go red because a major version broke the code
 
 <img src="docs/flow.svg" width="760" alt="A red upgrade goes to Omega, which finds out why. Tirion writes the fix, the project’s own CI tests it, a second Tirion session reviews it and SonarQube checks it. Then it is ready for a person and listed in the morning report. If a check fails it goes back to Tirion, up to 3 tries.">
 
-**Proof, in one minute**
+## Proof, in one minute
 
 - **A real night:** 9h 59m on real open-source projects. 7 of 19 red upgrades and 1 CI repair ended ready for review, for $9.58. [Full log](runs/2026-12-22/night.log)
 - **Approved in a real project:** [mercurius-federation PR 275](https://github.com/mercurius-js/mercurius-federation/pull/275). The crew hit the failing test; a person corrected the fix and sent it. Not merged yet.
@@ -62,8 +66,6 @@ The crew itself never opens pull requests on the original projects: its PRs stay
 | [CodelyTV PR 20](https://github.com/CodelyTV/awesome-typescript-examples/pull/20) | The crew's CI repair, with the actions pinned to commit SHAs. |
 | [npm-package-json-lint PR 2119](https://github.com/tclindner/npm-package-json-lint/pull/2119) | Written with Tirion. |
 
-The Reviewer rejected 2 of Tirion's fixes and the diff policy blocked 2 more. For example, at 00:02 it refused a fix that removed the Node 18 tests.
-
 The report was rebuilt from the same saved data after the report format was improved; the original is in [runs/2026-12-22/](runs/2026-12-22/).
 
 <a href="runs/2026-12-22/rebuilt/morning-report.md"><img src="docs/morning-report.png" width="600" alt="The morning report of the 22 December 2026 night shift"></a>
@@ -77,6 +79,25 @@ On 23 December, a short daytime run (15:58 to 18:55, two repos, $1.85) was stopp
 - **A bug this run found:** at 15:58 the log says `all 1 jobs passed` for client_js. That was too early: GitHub had not listed the re-run's jobs yet. Tirion fixed it before the 16:23 restart.
 
 [Log](runs/2026-12-23/night.log), [Omega trace](runs/2026-12-23/trace.jsonl), [report](runs/2026-12-23/morning-report.md).
+
+## When Tirion was wrong
+
+An AI can make a red PR green by hiding the problem. That is why the crew checks every fix it makes. On the 22 December night it refused these four:
+
+| Time | Upgrade | What Tirion's fix did | Who stopped it |
+|---|---|---|---|
+| 00:02 | passport-saml #1004 | Removed Node 18 from the tests, while the library still says it supports Node 18 | Reviewer (second Tirion) |
+| 00:14 | leasot #343 | Changed `tools/typedoc/package.json`, outside the folders it may touch | Diff policy |
+| 02:18 | passport-saml #993 | Removed Node 18 from the tests, again | Reviewer (second Tirion) |
+| 03:33 | awesome-typescript-examples #13 | Changed `jest.esm-transformer.js`, outside the folders it may touch | Diff policy |
+
+None of the four was marked ready. Search the [log](runs/2026-12-22/night.log) for `rejected` to see them.
+
+**Why 12 upgrades were not fixed that night:**
+
+- **6** ended with cancelled CI jobs. No test had failed, but the crew does not call that a pass.
+- **4** still failed their tests after 3 tries.
+- **2** needed files outside the allowed folders.
 
 ## One fix, start to finish
 
@@ -176,13 +197,18 @@ Scout → Prep → CI Watcher → Triage → Fixer (Tirion) → Reviewer (Tirion
 
 Then `npm run night`, or `npm run crew` and `start` in Discord.
 
-## Running it
+## The manual
+
+Click a line to open it.
+
+<details>
+<summary><b>All commands and settings</b></summary>
 
 - `npm run night`: the real run, until `SHIFT_END`. Logs go to `runs/<shift date>/night.log`.
 - `npm run demo`: the same workflow on a local fixture repo, with no GitHub or SonarQube account (it still calls the real Tirion). State lives in `state-demo/`.
 - `npx night-shift scan <owner/repo>`: read-only; lists a repo's red Dependabot PRs with a triage of each.
 - `npm run review`: learn from closed, unmerged night-shift PRs.
-- `npm run crew`: Discord control (below); `npm run crew -- --demo` runs the demo job instead.
+- `npm run crew`: Discord control (see "Discord commands, in full"); `npm run crew -- --demo` runs the demo job instead.
 - `npm run check`: the read-only setup check (it also checks `REPORT_REPO` when set; GitHub only tells it your own rights on that repo, so the token's write access is first proven when a report is published. For a fine-grained token, add the repo under "Repository access" with Contents read/write).
 - `REPORT_REPO=owner/repo` (optional, off by default): after each shift the morning report is published to `runs/<shift date>/morning-report.md` and `morning-report.html` on the branch `night-shift/reports` of that repo, with an empty `.nojekyll` and an `index.html` that sends visitors to the newest report (created if needed, `[skip ci]` in the commit messages; no other branch or path is written), and Discord links to it. In a public repo the reports are public. If publishing fails, the log says so and Discord shows the local path; a restart never publishes or posts twice.
 - `REPORT_SITE=https://<user>.github.io/<repo>` (optional, off by default, needs `REPORT_REPO`): to open the report as a web page, turn on GitHub Pages in that repo (Settings > Pages > Deploy from a branch > `night-shift/reports` > `/ (root)`) and set its address here. After publishing, the crew asks for `<REPORT_SITE>/runs/<shift date>/morning-report.html` every 5 s for up to 2 minutes; once it answers, Discord links to the page, otherwise to the markdown file on GitHub, and the log says why. `npm run check` shows whether it is set and valid.
@@ -192,7 +218,10 @@ Then `npm run night`, or `npm run crew` and `start` in Discord.
 - Each shift appends a trace to `runs/<shift date>/trace.jsonl`: one span per job, one per workflow step inside it, with ids and outcomes only (job id, step, route or status, sha, duration, cost). Omega's anonymous telemetry is off unless you set `OMEGA_TELEMETRY`.
 - `node --test --test-name-pattern="pull the plug" test/night.test.mjs`: only the kill-and-resume tests; they kill a night inside each of the 7 steps at the same time and restart it.
 
-## Discord control
+</details>
+
+<details>
+<summary><b>Discord commands, in full</b></summary>
 
 Type a command in one Discord channel, log off, and the morning report arrives in the same channel. Crew reads and posts through Omega's Discord connector (`createDiscordTools`), every 10 s; it needs no webhook and no public URL. The connector's channel records carry no permissions, so the read-only Send Messages check uses four small read-only Omega tools of crew's own (the bot user, the channel's overrides, the bot's roles, the server's roles), run through the same Omega runtime. Setup: "Try it from Discord" above, then `npm run crew` for the real repos.
 
@@ -210,21 +239,30 @@ All commands also work with `npm run crew -- --demo`.
 
 Crew posts when the shift starts, one line per PR that is ready or needs a human, and the full report (under 2000 characters) when the shift ends. The report greets by the local time the shift really ended or stopped: 05:00-11:59 "Good morning", 12:00-16:59 "Good afternoon", 17:00-21:59 "Good evening", otherwise "Hello"; reports say "Shift 16:19 → 17:00". The file is still called `morning-report.md`. Every report (markdown, HTML, Discord) names only the checks that really ran. Message text is only compared with these commands and repo names; it never reaches a prompt, a shell or a path. Omega asks for approval before each post, and crew approves only `discord_send_message` to the configured channel; the delete tool is never created. The token is never logged and never passed to Tirion. If crew is killed, starting it again resumes the unfinished shift, never handles a message twice and never posts the report twice. On the very first start, older messages are ignored. If Discord is down or rate limited, crew logs it once and tries again later; the shift does not wait for it. Reading and posting are paused apart: if Discord lets the bot read but refuses its posts (for a 403, crew says the bot's role needs Send Messages in the channel), crew logs that once, keeps reading commands, waits longer between post attempts (up to 5 minutes), and posts everything that is waiting once posting works again. `npm run night` works as before.
 
-## How a night runs
+</details>
+
+<details>
+<summary><b>How a night runs, step by step</b></summary>
 
 1. Base check per repo first. A green base means upgrades build on the default branch; a base the Fixer repaired means upgrades build on `night-shift/base`. A base whose empty commit starts no CI (for example `paths-ignore`) is unknown: its upgrades build on the default branch and their own CI decides. If that repo's first upgrade also starts no CI, the rest of the repo is skipped for the shift.
 2. Upgrades run round-robin across repos (the first of each repo in `targets.json` order, then the second of each), the same order after a restart.
 3. Every 30 minutes the Scout looks again and new red PRs are queued; a heartbeat line goes to the log every 10 minutes.
 4. At `SHIFT_END`, one last re-check of waiting gates, then the morning report. A night that stops early (a setup error, an unexpected error) still writes the report and says why.
 
-## SonarQube
+</details>
+
+<details>
+<summary><b>How the SonarQube gate is checked</b></summary>
 
 - A quality-gate result only counts once SonarQube has analysed the PR's head commit (checked with `/api/project_pull_requests/list`). An analysis of an older commit is "not analysed yet", never a pass or a fail.
 - Inside a job the gate polls every 30 s for at most 4 minutes; then the job is "waiting" and the next job starts.
 - SonarQube Cloud sometimes leaves an analysis queued until the PR gets another event. When the head is still not analysed after 90 s (or at a re-check), the crew closes and reopens its own fork PR once per head sha to trigger it. It never does this to upstream PRs, and it never comments or changes the draft state.
 - Waiting gates are re-checked between jobs and at each watch, at most every 5 minutes: a cheap "is the head analysed?" call first, the gate only after that, no polling. A gate that fails on a re-check sends the job back to the Fixer with SonarQube's issues, within the usual attempts and `MAX_FIXES`.
 
-## Restarts
+</details>
+
+<details>
+<summary><b>How a restart works</b></summary>
 
 - Every JSON state file is written to a temp file, fsynced and renamed, so a kill leaves the previous version intact.
 - The running workflow's checkpoint is saved to `state/checkpoint.json` after every step; a restart continues from that step ("picked up again from step N of 7") without redoing a push, a Fixer attempt, a review or a CI wait that already finished. Finished jobs are in the append-only `state/ledger.jsonl` and are skipped.
@@ -232,6 +270,8 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 - A fork PR left closed by a kill between the close and the reopen is reopened first on the next start and at every re-check.
 - If Tirion is unavailable (exit 75, plan limit) or a step crashes (network, GitHub down), the job is not ledgered and is tried again at the next watch; a crashing job is ledgered as `error` after 3 tries.
 - All files of one shift stay in `runs/<shift date>/`, also past midnight and after a restart.
+
+</details>
 
 ## What the crew never does
 
@@ -255,7 +295,7 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 ## Tools used
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
-- **Claude Code**: planning, prompts, review and debugging, twelve commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, the proof list with the session links, two more proof lines, and three for the tools overview with its pictures), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+- **Claude Code**: planning, prompts, review and debugging, fourteen commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, the proof list with the session links, two more proof lines, three for the tools overview with its pictures, and two for the refused fixes and the folded manual), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.
