@@ -19,20 +19,7 @@ Dependabot opens upgrade PRs; some go red because a major version broke the code
 | **Tirion** | Writes the fix. Then a second, read-only Tirion session reviews it. Tirion also wrote all of this project's code. |
 | **SonarQube** | The last gate. A pull request is marked ready only when the quality gate passes on that exact commit. |
 
-```mermaid
-flowchart LR
-  A["Red upgrade PR"] --> B["Omega workflow<br/>finds out why"]
-  B -- "code is broken" --> C["Tirion<br/>writes the fix"]
-  C --> D["The project's<br/>own CI"]
-  D -- "passes" --> E["Second Tirion<br/>reviews it"]
-  E -- "approved" --> F["SonarQube<br/>gate"]
-  F -- "passes" --> G["Ready for<br/>a person"]
-  D -. "fails" .-> C
-  E -. "rejected" .-> C
-  F -. "fails" .-> C
-```
-
-After 3 failed attempts the crew stops and leaves the upgrade to a person. Everything ends up in the morning report.
+<img src="docs/flow.svg" width="760" alt="A red upgrade goes to Omega, which finds out why. Tirion writes the fix, the project’s own CI tests it, a second Tirion session reviews it and SonarQube checks it. Then it is ready for a person and listed in the morning report. If a check fails it goes back to Tirion, up to 3 tries.">
 
 **Proof, in one minute**
 

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" role="img" aria-labelledby="t"><title id="t">How one upgrade moves through the crew</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f6efe4"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffc16e"/></marker></defs>
+<rect width="960" height="400" rx="14" fill="#1e2a58"/>
+<g font-family="Segoe UI,Helvetica,Arial,sans-serif" text-anchor="middle">
+<rect x="24" y="34" width="196" height="92" rx="10" fill="#f6efe4"/><text x="122.0" y="74" font-size="22" font-weight="700" fill="#1e2a58">Red upgrade</text><text x="122.0" y="102" font-size="18" fill="#1e2a58">checks are failing</text>
+<rect x="263" y="34" width="196" height="92" rx="10" fill="#f6efe4"/><text x="361.0" y="74" font-size="22" font-weight="700" fill="#1e2a58">Omega</text><text x="361.0" y="102" font-size="18" fill="#1e2a58">finds out why</text>
+<rect x="502" y="34" width="196" height="92" rx="10" fill="#ffc16e"/><text x="600.0" y="74" font-size="22" font-weight="700" fill="#1e2a58">Tirion</text><text x="600.0" y="102" font-size="18" fill="#1e2a58">writes the fix</text>
+<rect x="736" y="34" width="196" height="92" rx="10" fill="#f6efe4"/><text x="834.0" y="74" font-size="22" font-weight="700" fill="#1e2a58">Project’s CI</text><text x="834.0" y="102" font-size="18" fill="#1e2a58">runs its own tests</text>
+<rect x="736" y="266" width="196" height="92" rx="10" fill="#ffc16e"/><text x="834.0" y="306" font-size="22" font-weight="700" fill="#1e2a58">Second Tirion</text><text x="834.0" y="334" font-size="18" fill="#1e2a58">reviews the fix</text>
+<rect x="502" y="266" width="196" height="92" rx="10" fill="#f6efe4"/><text x="600.0" y="306" font-size="22" font-weight="700" fill="#1e2a58">SonarQube</text><text x="600.0" y="334" font-size="18" fill="#1e2a58">checks the quality</text>
+<rect x="263" y="266" width="196" height="92" rx="10" fill="#bfe3c4"/><text x="361.0" y="306" font-size="22" font-weight="700" fill="#17351f">Ready</text><text x="361.0" y="334" font-size="18" fill="#17351f">for a person</text>
+<rect x="24" y="266" width="196" height="92" rx="10" fill="#f6efe4"/><text x="122.0" y="306" font-size="22" font-weight="700" fill="#1e2a58">Morning report</text><text x="122.0" y="334" font-size="18" fill="#1e2a58">tells you all of it</text>
+<path d="M224 80L259 80" stroke="#f6efe4" stroke-width="3" fill="none" marker-end="url(#a)"/>
+<path d="M259 312L224 312" stroke="#f6efe4" stroke-width="3" fill="none" marker-end="url(#a)"/>
+<path d="M463 80L498 80" stroke="#f6efe4" stroke-width="3" fill="none" marker-end="url(#a)"/>
+<path d="M498 312L463 312" stroke="#f6efe4" stroke-width="3" fill="none" marker-end="url(#a)"/>
+<path d="M702 80L732 80" stroke="#f6efe4" stroke-width="3" fill="none" marker-end="url(#a)"/>
+<path d="M732 312L702 312" stroke="#f6efe4" stroke-width="3" fill="none" marker-end="url(#a)"/>
+<path d="M834 130L834 262" stroke="#f6efe4" stroke-width="3" fill="none" marker-end="url(#a)"/>
+<path d="M600 262L600 130" stroke="#ffc16e" stroke-dasharray="7 6" stroke-width="3" fill="none" marker-end="url(#b)"/>
+<text x="580" y="191" font-size="19" text-anchor="end" fill="#ffc16e">A check fails? Back to Tirion, up to 3 tries.</text><text x="580" y="217" font-size="19" text-anchor="end" fill="#ffc16e">Still failing? It is left for a person.</text></g></svg>
