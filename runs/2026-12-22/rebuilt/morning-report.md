@@ -2,6 +2,7 @@
 We took on 19 broken upgrades in 9h 59m (22:30 → 08:30).
 
 ✅ **8 ready** (7 upgrades + 1 base repair) · 💥 **14 beat us** (12 upgrades + 2 bases) · 💸 **$9.58**
+🎯 Omega's score: 7 of 8 ready results have full proof; 16 of 25 jobs ended with a real test answer.
 
 ## ☕ Your coffee-break list
 1. **awesome-typescript-examples base**: base CI repaired by Tirion; merge it first, 5 ready upgrades build on it. [PR 2](https://github.com/Aryan7098/awesome-typescript-examples/pull/2)
