@@ -140,11 +140,11 @@ export function realOps(targets, deps = {}) {
       if (isBase(job)) return { status: 'ready', ...(await checkBase(target, { gh, git })) };
       return prepUpgrade(job, baseRefFor(target, await readBaseState(target.name)), { gh, git, target });
     },
-    waitForCi: (job, sha, { runIds, onRunIds }) => waitForCi(targetOf(job).fork, sha, { gh, runIds, onRunIds }),
-    async rerun(job, runIds) {
+    waitForCi: (job, sha, { runIds, minAttempts, onRunIds }) => waitForCi(targetOf(job).fork, sha, { gh, runIds, minAttempts, onRunIds }),
+    async rerun(job, runIds, { before, onBefore } = {}) {
       try {
-        await rerunFailedJobs(targetOf(job).fork, runIds, { gh });
-        return { ok: true };
+        const { minAttempts } = await rerunFailedJobs(targetOf(job).fork, runIds, { gh, before, onBefore });
+        return { ok: true, minAttempts };
       } catch (err) {
         if (err instanceof GitHubError && err.status >= 400 && err.status < 500) return { ok: false, reason: err.message.replace(/^.*failed: /, '') };
         throw err;

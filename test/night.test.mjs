@@ -12,7 +12,7 @@ import { report } from '../src/agents/reporter.mjs';
 import { localDate, log, shiftDate } from '../src/log.mjs';
 import { nightPath, roundRobin, runNight, shiftEndAfter } from '../src/night.mjs';
 import { checkpointPath, ledgerPath, queuePath, readJson, readLedger, writeJsonAtomic } from '../src/state.mjs';
-import { createUpgradeWorkflow, PIPELINE, progressOf } from '../src/workflow.mjs';
+import { createSteps, createUpgradeWorkflow, PIPELINE, progressOf } from '../src/workflow.mjs';
 
 const childScript = fileURLToPath(new URL('./fixtures/night-child.mjs', import.meta.url));
 
@@ -286,6 +286,36 @@ describe('night: routes', () => {
     assert.ok(text.includes(`demo #1: CI cancelled — ${NO_RUNNER}`), text);
     assert.ok(text.includes('| demo | 1 | ended with cancelled CI jobs, no test failed |'), text);
     assert.ok(text.includes('Nothing is ready for review this time.'), text);
+  });
+
+  it('a re-run killed after saving its attempts is not posted twice, and the next CI wait counts only the new attempt', async () => {
+    const sha = 'd'.repeat(40);
+    await writeJsonAtomic(upgradeStatePath('demo', 1), { name: 'demo', upstreamPr: 1, headSha: sha, ci: { ...red('##[error]Cache service responded with 400'), headSha: sha } });
+    const befores = [];
+    const waits = [];
+    const ops = {
+      rerun: async (job, ids, opts) => {
+        befores.push(opts.before);
+        await opts.onBefore({ 55: 1 });
+        if (befores.length === 1) throw new Error('killed right after the POST');
+        return { ok: true, minAttempts: { 55: 2 } };
+      },
+      waitForCi: async (job, s, opts) => {
+        waits.push(opts);
+        return green([55]);
+      },
+    };
+    const steps = createSteps({ ops, logger: () => {} });
+    await assert.rejects(steps.rerun({ job: JOB }), /killed/);
+    const pending = (await readJson(upgradeStatePath('demo', 1))).reruns[sha];
+    assert.deepEqual([pending.pending, pending.attemptsBefore, pending.runIds], [true, { 55: 1 }, [55]]);
+
+    assert.deepEqual(await steps.rerun({ job: JOB }), { job: JOB, route: 'wait' });
+    assert.deepEqual(befores, [undefined, { 55: 1 }], 'the restart hands back the saved attempts');
+    const done = (await readJson(upgradeStatePath('demo', 1))).reruns[sha];
+    assert.deepEqual([done.pending, done.ok, done.minAttempts], [undefined, true, { 55: 2 }]);
+    await steps.wait_ci({ job: JOB });
+    assert.deepEqual([waits[0].runIds, waits[0].minAttempts], [[55], { 55: 2 }]);
   });
 
   it('cancelled jobs that pass on the re-run go on as passing, without Tirion', async () => {

@@ -104,12 +104,79 @@ export async function logExcerpt(fork, jobId, { gh = createGitHub(), logger = lo
   }
 }
 
-/** Re-run the failed jobs of each workflow run, once. */
-export async function rerunFailedJobs(fork, runIds, { gh = createGitHub(), logger = log } = {}) {
+const runPath = (fork, runId) => `/repos/${fork}/actions/runs/${runId}`;
+const attemptOf = (run) => (Number.isInteger(run?.run_attempt) && run.run_attempt > 0 ? run.run_attempt : 1);
+export const ATTEMPT_WAIT_MS = 60_000;
+export const ATTEMPT_POLL_MS = 5_000;
+
+/**
+ * Re-run the failed jobs of each workflow run, once. Before the POST it notes
+ * each run's run_attempt and hands them to onBefore (so a caller can save them:
+ * after a restart, pass them back as `before` and a run already re-run is not
+ * posted again). After the POST it waits up to ATTEMPT_WAIT_MS for GitHub to
+ * show a higher attempt. Resolves {minAttempts}: per run id the first attempt
+ * whose result counts (before + 1); waitForCi never reads an older one.
+ */
+export async function rerunFailedJobs(fork, runIds, options = {}) {
+  const { gh = createGitHub(), logger = log, before = {}, onBefore = undefined, sleep = defaultSleep, now = Date.now, waitMs = ATTEMPT_WAIT_MS, pollMs = ATTEMPT_POLL_MS } = options;
+  const attempts = {};
+  const toPost = [];
   for (const runId of runIds) {
-    await gh.post(`/repos/${fork}/actions/runs/${runId}/rerun-failed-jobs`);
-    logger('ci', `${fork}: re-running the failed jobs of run ${runId}`);
+    const run = await gh.get(runPath(fork, runId));
+    const saved = before?.[String(runId)];
+    // Saved before a restart and GitHub has moved on (or is running it again): posted already.
+    if (Number.isInteger(saved) && (attemptOf(run) > saved || run?.status !== 'completed')) {
+      attempts[String(runId)] = saved;
+      logger('ci', `${fork}: run ${runId} was already re-run (attempt ${attemptOf(run)}), not posting again`);
+      continue;
+    }
+    attempts[String(runId)] = attemptOf(run);
+    toPost.push(runId);
   }
+  if (onBefore) await onBefore({ ...attempts });
+  for (const runId of toPost) {
+    await gh.post(`${runPath(fork, runId)}/rerun-failed-jobs`);
+    logger('ci', `${fork}: re-running the failed jobs of run ${runId} (after attempt ${attempts[String(runId)]})`);
+  }
+  const minAttempts = Object.fromEntries(Object.entries(attempts).map(([id, n]) => [id, n + 1]));
+  await waitForNewAttempts(fork, minAttempts, { gh, logger, sleep, now, waitMs, pollMs });
+  return { minAttempts };
+}
+
+/** Wait (at most waitMs) until every run shows at least its minimum attempt. Logs the runs that never do. */
+async function waitForNewAttempts(fork, minAttempts, { gh, logger, sleep, now, waitMs, pollMs }) {
+  const started = now();
+  let behind = Object.keys(minAttempts);
+  for (;;) {
+    const still = [];
+    for (const id of behind) if (attemptOf(await gh.get(runPath(fork, id))) < minAttempts[id]) still.push(id);
+    behind = still;
+    if (behind.length === 0) return true;
+    if (now() - started + pollMs > waitMs) break;
+    await sleep(pollMs);
+  }
+  logger('ci', `${fork}: GitHub does not show the new attempt of run ${behind.join(', ')} after ${Math.round(waitMs / 1000)} s; the old result never counts, so CI waits for the new attempt`);
+  return false;
+}
+
+/**
+ * The jobs of the saved runs, and whether they are finished: every run is
+ * completed on GitHub, at its counted attempt or later, with at least one job,
+ * and every job completed. A run with no jobs (as GitHub shows for a few
+ * seconds after a re-run) is never finished.
+ */
+async function savedRunsState(gh, fork, runIds, minAttempts) {
+  const jobs = [];
+  let finished = true;
+  for (const runId of runIds) {
+    const run = await gh.get(runPath(fork, runId));
+    const list = (await gh.getAll(`${runPath(fork, runId)}/jobs?filter=latest&per_page=100`, { key: 'jobs' })).map(fromJob);
+    jobs.push(...list);
+    const min = minAttempts?.[String(runId)] ?? 1;
+    const done = run?.status === 'completed' && attemptOf(run) >= min && list.length > 0 && list.every((j) => j.status === 'completed');
+    if (!done) finished = false;
+  }
+  return { jobs, finished };
 }
 
 const isActions = (run) => !run.app?.slug || run.app.slug === 'github-actions';
@@ -126,15 +193,6 @@ function fromJob(job) {
 async function actionsCheckRuns(gh, fork, sha) {
   const runs = await gh.getAll(`/repos/${fork}/commits/${sha}/check-runs?per_page=100`, { key: 'check_runs' });
   return runs.filter(isActions).map(fromCheckRun);
-}
-
-async function jobsOfRuns(gh, fork, runIds) {
-  const jobs = [];
-  for (const runId of runIds) {
-    const list = await gh.getAll(`/repos/${fork}/actions/runs/${runId}/jobs?filter=latest&per_page=100`, { key: 'jobs' });
-    jobs.push(...list.map(fromJob));
-  }
-  return jobs;
 }
 
 function addRunIds(known, checks) {
@@ -178,12 +236,16 @@ async function finish({ gh, fork, label, checks, runIds, logger }) {
  * {conclusion: 'success'|'failure'|'timeout'|'no-ci', failedJobs, logExcerpt, runIds}
  * (a failure also has allCancelled: true when every red job was cancelled).
  * onRunIds(runIds) is called whenever new workflow runs appear, so the caller
- * can checkpoint them before the wait ends.
+ * can checkpoint them before the wait ends. With saved runIds, CI is finished
+ * only when every saved run is completed at its `minAttempts` attempt (from
+ * rerunFailedJobs) or later, with at least one job, all completed; until then
+ * it keeps polling up to the timeout.
  */
 export async function waitForCi(fork, sha, options = {}) {
   const {
     gh = createGitHub(),
     runIds = [],
+    minAttempts = {},
     timeoutMin = DEFAULT_TIMEOUT_MIN,
     noCiMin = DEFAULT_NO_CI_MIN,
     pollSec = DEFAULT_POLL_SEC,
@@ -199,16 +261,17 @@ export async function waitForCi(fork, sha, options = {}) {
   const started = now();
 
   for (;;) {
-    const checks = saved ? await jobsOfRuns(gh, fork, runIds) : await actionsCheckRuns(gh, fork, sha);
+    const polled = saved ? await savedRunsState(gh, fork, runIds, minAttempts) : null;
+    const checks = saved ? polled.jobs : await actionsCheckRuns(gh, fork, sha);
     if (addRunIds(known, checks)) {
       logger('ci', `${label}: watching runs ${[...known].join(', ')}`);
       if (onRunIds) await onRunIds([...known]);
     }
-    if (checks.length > 0 && checks.every((check) => check.status === 'completed')) {
-      return finish({ gh, fork, label, checks, runIds: [...known], logger });
-    }
+    const finished = saved ? polled.finished : checks.length > 0 && checks.every((check) => check.status === 'completed');
+    if (finished) return finish({ gh, fork, label, checks, runIds: [...known], logger });
     const waited = now() - started;
-    if (checks.length === 0 && waited >= noCiMin * MINUTE_MS) {
+    // Saved runs exist, so CI did run: an empty job list means "not yet", never "no CI".
+    if (!saved && checks.length === 0 && waited >= noCiMin * MINUTE_MS) {
       logger('ci', `${label}: no CI ran: enable Actions on the fork`);
       return { conclusion: 'no-ci', failedJobs: [], logExcerpt: '', runIds: [] };
     }

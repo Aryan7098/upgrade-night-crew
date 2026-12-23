@@ -107,7 +107,10 @@ export function createSteps(deps) {
     const state = await readJson(jobStatePath(job), {});
     const sha = state.headSha;
     const runIds = deps.savedRunIds?.(job, sha) ?? state.reruns?.[sha]?.runIds ?? [];
-    const ci = await ops.waitForCi(job, sha, { runIds, onRunIds: (ids) => deps.onRunIds?.(job, sha, ids) });
+    // After a finished re-run only its new attempt counts (never the result it re-ran).
+    const rerun = state.reruns?.[sha];
+    const minAttempts = rerun && !rerun.pending ? (rerun.minAttempts ?? {}) : {};
+    const ci = await ops.waitForCi(job, sha, { runIds, minAttempts, onRunIds: (ids) => deps.onRunIds?.(job, sha, ids) });
     await patchState(job, { ci: { ...ci, headSha: sha } });
     return { ...ci, headSha: sha };
   }
@@ -121,16 +124,28 @@ export function createSteps(deps) {
     return { state: await readJson(jobStatePath(job), {}), result };
   }
 
-  // Ask GitHub to re-run the failed jobs once per head sha. {ok, reason}.
+  // Save one head sha's re-run record next to the others.
+  async function saveRerun(job, sha, record) {
+    const latest = await readJson(jobStatePath(job), {});
+    await patchState(job, { reruns: { ...(latest.reruns ?? {}), [sha]: { at: new Date().toISOString(), ...record } } });
+  }
+
+  // Ask GitHub to re-run the failed jobs once per head sha. {ok, reason, minAttempts}.
+  // The attempts before the POST are saved first (pending): a restart then never posts twice.
   async function rerunOnce(job, state) {
     const sha = state.headSha;
+    const prev = state.reruns?.[sha];
     const runIds = [...new Set((state.ci?.failedJobs ?? []).map((j) => j.runId).filter(Boolean))];
-    const ids = runIds.length > 0 ? runIds : (state.ci?.runIds ?? []);
-    const res = ids.length > 0 ? await ops.rerun(job, ids) : { ok: false, reason: 'no workflow run to re-run' };
-    await patchState(job, { reruns: { ...(state.reruns ?? {}), [sha]: { at: new Date().toISOString(), runIds: ids, ok: res.ok } } });
+    const ids = prev?.pending && prev.runIds?.length ? prev.runIds : runIds.length > 0 ? runIds : (state.ci?.runIds ?? []);
+    const options = { before: prev?.pending ? prev.attemptsBefore : undefined, onBefore: (attemptsBefore) => saveRerun(job, sha, { runIds: ids, attemptsBefore, pending: true }) };
+    const res = ids.length > 0 ? await ops.rerun(job, ids, options) : { ok: false, reason: 'no workflow run to re-run' };
+    await saveRerun(job, sha, { runIds: ids, ok: res.ok, ...(res.minAttempts ? { minAttempts: res.minAttempts } : {}) });
     if (!res.ok) logger('triage', `${label(job)}@${short(sha)} could not re-run: ${res.reason}, treating as not flaky`);
     return res;
   }
+
+  // No finished re-run for this head yet (a pending one was cut short by a kill).
+  const notRerun = (state) => !state.reruns?.[state.headSha] || state.reruns[state.headSha].pending === true;
 
   // What happens after a triage result; `afterFix` is true for recheck_ci.
   function routeTriage(job, state, result, afterFix) {
@@ -141,11 +156,11 @@ export function createSteps(deps) {
         return { job, route: 'review' };
       }
       case 'flaky-infra':
-        if (!state.reruns?.[state.headSha]) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
+        if (notRerun(state)) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
         return fixOrEnd(job, state, result.keyLine);
       // Only cancelled jobs: re-run once, then end; never the Fixer, never the gate.
       case 'ci-cancelled':
-        if (!state.reruns?.[state.headSha]) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
+        if (notRerun(state)) return { job, route: afterFix ? 'rerun-inline' : 'rerun' };
         return end(job, 'ci-cancelled', result.keyLine);
       case 'base-broken':
         return end(job, 'base-broken', result.keyLine);

@@ -292,6 +292,7 @@ describe('watchAndTriage', () => {
         },
       },
       [`${FORK_API}/actions/jobs/9/logs`]: { body: 'setup\n##[error]Cache service responded with 400\n' },
+      [`${FORK_API}/actions/runs/111`]: { body: { id: 111, status: 'completed', run_attempt: 1 } },
       [rerunKey]: { status: 403, body: { message: 'Resource not accessible by personal access token' } },
     });
     const result = await watchAndTriage(target.fork, sha, null, { ...options, wait: { sleep: async () => {} } });

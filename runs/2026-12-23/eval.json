@@ -1,0 +1,94 @@
+{
+  "night": "2026-12-23",
+  "folder": "2026-12-23",
+  "evaluatedAt": "2026-12-23T13:25:07.870Z",
+  "jobs": 4,
+  "summary": {
+    "full_proof": {
+      "passed": 1,
+      "of": 1
+    },
+    "real_answer": {
+      "passed": 2,
+      "of": 4
+    },
+    "explained": {
+      "passed": 3,
+      "of": 3
+    },
+    "within_limits": {
+      "passed": 4,
+      "of": 4
+    }
+  },
+  "failures": [
+    {
+      "id": "mercurius-federation#base@2026-12-23",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (3 cancelled), no test failed"
+    },
+    {
+      "id": "client_js#841@25a344b",
+      "evaluator": "real_answer",
+      "why": "the last CI run only had cancelled jobs (1 cancelled), no test failed"
+    }
+  ],
+  "results": [
+    {
+      "id": "client_js#base@2026-12-23",
+      "status": "healthy",
+      "scores": {
+        "real_answer": true,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "CI passed",
+        "explained": "the base CI passes as it is",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "mercurius-federation#base@2026-12-23",
+      "status": "ci-cancelled",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (3 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "0 of 3"
+      }
+    },
+    {
+      "id": "client_js#852@89606d4",
+      "status": "passed",
+      "scores": {
+        "full_proof": true,
+        "real_answer": true,
+        "within_limits": true
+      },
+      "why": {
+        "full_proof": "CI, gate and Reviewer all on d18b1a6",
+        "real_answer": "CI passed",
+        "within_limits": "2 of 3"
+      }
+    },
+    {
+      "id": "client_js#841@25a344b",
+      "status": "ci-cancelled",
+      "scores": {
+        "real_answer": false,
+        "explained": true,
+        "within_limits": true
+      },
+      "why": {
+        "real_answer": "the last CI run only had cancelled jobs (1 cancelled), no test failed",
+        "explained": "ended with cancelled CI jobs, no test failed",
+        "within_limits": "3 of 3"
+      }
+    }
+  ]
+}

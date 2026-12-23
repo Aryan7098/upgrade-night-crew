@@ -1,0 +1,154 @@
+{"ts":"2026-12-23T08:30:00.060+05:30","agent":"crew","message":"shift crew-1584979009190625301 ended, the report goes to Discord next"}
+{"ts":"2026-12-23T08:30:04.997+05:30","agent":"crew","message":"posted the morning report to Discord (1812 characters)"}
+{"ts":"2026-12-23T09:32:56.956+05:30","agent":"night","message":"process stopped (SIGINT)"}
+{"ts":"2026-12-23T15:58:00.391+05:30","agent":"crew","message":"crew is listening in #night-shift"}
+{"ts":"2026-12-23T15:58:22.733+05:30","agent":"crew","message":"start from user 902135675573391400"}
+{"ts":"2026-12-23T15:58:22.752+05:30","agent":"crew","message":"shift crew-1585242623273341080 starting: client_js, mercurius-federation, ends 16:45"}
+{"ts":"2026-12-23T15:58:22.800+05:30","agent":"night","message":"shift started, ends 16:45, 2 repos, Tirion 0/60"}
+{"ts":"2026-12-23T15:58:23.521+05:30","agent":"prep","message":"client_js: fork main synced with upstream (none)","data":{"message":"This branch is not behind the upstream prometheus:main."}}
+{"ts":"2026-12-23T15:58:24.849+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T15:58:25.951+05:30","agent":"prep","message":"client_js: reusing night-shift/base at b2c4e22"}
+{"ts":"2026-12-23T15:58:26.584+05:30","agent":"prep","message":"client_js: reusing draft PR #2 for night-shift/base"}
+{"ts":"2026-12-23T15:58:27.249+05:30","agent":"ci","message":"Aryan7098/client_js@b2c4e22: watching runs 51117882478, 51117882158"}
+{"ts":"2026-12-23T15:58:27.266+05:30","agent":"ci","message":"Aryan7098/client_js@b2c4e22: 2 cancelled of 14 jobs (Test on Node.js v24.x and OS macOS-latest, Test on Node.js v26.x and OS macOS-latest)"}
+{"ts":"2026-12-23T15:58:28.930+05:30","agent":"ci","message":"Aryan7098/client_js: could not read the log of job 157855343158 (404)"}
+{"ts":"2026-12-23T15:58:28.981+05:30","agent":"triage","message":"client_js#base@b2c4e22 ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T15:58:29.556+05:30","agent":"ci","message":"Aryan7098/client_js: re-running the failed jobs of run 51117882158"}
+{"ts":"2026-12-23T15:58:29.596+05:30","agent":"ci","message":"Aryan7098/client_js@b2c4e22: re-polling saved runs 51117882478, 51117882158"}
+{"ts":"2026-12-23T15:58:31.161+05:30","agent":"ci","message":"Aryan7098/client_js@b2c4e22: all 1 jobs passed"}
+{"ts":"2026-12-23T15:58:31.194+05:30","agent":"triage","message":"client_js#base@b2c4e22 passing"}
+{"ts":"2026-12-23T15:58:31.230+05:30","agent":"night","message":"client_js#base@2026-12-23 healthy: the base CI passes as it is"}
+{"ts":"2026-12-23T15:58:31.247+05:30","agent":"night","message":"client_js: base CI is green, upgrades build on main"}
+{"ts":"2026-12-23T15:58:31.851+05:30","agent":"prep","message":"mercurius-federation: fork main synced with upstream (none)","data":{"message":"This branch is not behind the upstream mercurius-js:main."}}
+{"ts":"2026-12-23T15:58:33.503+05:30","agent":"prep","message":"mercurius-federation: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T15:58:34.586+05:30","agent":"prep","message":"mercurius-federation: reusing night-shift/base at df37c1b"}
+{"ts":"2026-12-23T15:58:35.230+05:30","agent":"prep","message":"mercurius-federation: reusing draft PR #2 for night-shift/base"}
+{"ts":"2026-12-23T15:58:35.829+05:30","agent":"ci","message":"Aryan7098/mercurius-federation@df37c1b: watching runs 51131675769, 51131663508"}
+{"ts":"2026-12-23T15:58:35.838+05:30","agent":"ci","message":"Aryan7098/mercurius-federation@df37c1b: 3 cancelled of 14 jobs (test (22.x, macOS-latest), test (24.x, macOS-latest), test (22.x, macOS-latest))"}
+{"ts":"2026-12-23T15:58:37.330+05:30","agent":"ci","message":"Aryan7098/mercurius-federation: could not read the log of job 157903746876 (404)"}
+{"ts":"2026-12-23T15:58:37.345+05:30","agent":"triage","message":"mercurius-federation#base@df37c1b ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T15:58:37.882+05:30","agent":"ci","message":"Aryan7098/mercurius-federation: re-running the failed jobs of run 51131675769"}
+{"ts":"2026-12-23T15:58:38.484+05:30","agent":"ci","message":"Aryan7098/mercurius-federation: re-running the failed jobs of run 51131663508"}
+{"ts":"2026-12-23T15:58:38.496+05:30","agent":"ci","message":"Aryan7098/mercurius-federation@df37c1b: re-polling saved runs 51131675769, 51131663508"}
+{"ts":"2026-12-23T16:08:42.305+05:30","agent":"night","message":"process stopped (SIGINT)"}
+{"ts":"2026-12-23T16:23:04.071+05:30","agent":"crew","message":"picking up the unfinished shift crew-1585242623273341080 (client_js, mercurius-federation, ends 16:45)"}
+{"ts":"2026-12-23T16:23:04.116+05:30","agent":"night","message":"shift started, ends 16:45, 2 repos, Tirion 0/60"}
+{"ts":"2026-12-23T16:23:04.124+05:30","agent":"night","message":"picked up again from step 2 of 7 (mercurius-federation#base@2026-12-23): wait_ci"}
+{"ts":"2026-12-23T16:23:04.135+05:30","agent":"ci","message":"Aryan7098/mercurius-federation@df37c1b: re-polling saved runs 51131675769, 51131663508"}
+{"ts":"2026-12-23T16:23:07.396+05:30","agent":"crew","message":"crew is listening in #night-shift"}
+{"ts":"2026-12-23T16:23:07.658+05:30","agent":"ci","message":"Aryan7098/mercurius-federation@df37c1b: 3 cancelled of 14 jobs (test (24.x, macOS-latest), test (22.x, macOS-latest), test (22.x, macOS-latest))"}
+{"ts":"2026-12-23T16:23:09.665+05:30","agent":"ci","message":"Aryan7098/mercurius-federation: could not read the log of job 158505063329 (404)"}
+{"ts":"2026-12-23T16:23:09.753+05:30","agent":"triage","message":"mercurius-federation#base@df37c1b ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T16:23:09.790+05:30","agent":"night","message":"mercurius-federation#base@2026-12-23 ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T16:23:10.378+05:30","agent":"prep","message":"client_js: fork main synced with upstream (none)","data":{"message":"This branch is not behind the upstream prometheus:main."}}
+{"ts":"2026-12-23T16:23:10.390+05:30","agent":"night","message":"client_js: base CI is green, upgrades build on main"}
+{"ts":"2026-12-23T16:23:10.942+05:30","agent":"prep","message":"mercurius-federation: fork main synced with upstream (none)","data":{"message":"This branch is not behind the upstream mercurius-js:main."}}
+{"ts":"2026-12-23T16:23:10.964+05:30","agent":"night","message":"mercurius-federation: base CI is not green (ci-cancelled), skipping its upgrades tonight"}
+{"ts":"2026-12-23T16:23:14.965+05:30","agent":"scout","message":"client_js#852 @eslint/js 9.39.5 → 10.0.1, red since 2026-09-08","data":{"id":"client_js#852@89606d4"}}
+{"ts":"2026-12-23T16:23:15.526+05:30","agent":"scout","message":"client_js#841 typescript 5.9.3 → 7.0.2, red since 2026-09-01","data":{"id":"client_js#841@25a344b"}}
+{"ts":"2026-12-23T16:23:16.080+05:30","agent":"scout","message":"client_js#840 nock 13.5.6 → 14.0.17, red since 2026-09-01","data":{"id":"client_js#840@75d442e"}}
+{"ts":"2026-12-23T16:23:16.106+05:30","agent":"scout","message":"client_js: 3 red bot PRs queued"}
+{"ts":"2026-12-23T16:23:17.451+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T16:23:23.994+05:30","agent":"prep","message":"client_js#852: pushed night-shift/pr-852 (main + upstream PR) at 4ec539b"}
+{"ts":"2026-12-23T16:23:26.890+05:30","agent":"prep","message":"client_js: opened draft PR #3 for night-shift/pr-852"}
+{"ts":"2026-12-23T16:23:29.814+05:30","agent":"crew","message":"until from user 902135675573391400"}
+{"ts":"2026-12-23T16:23:29.832+05:30","agent":"crew","message":"end time changed from 16:45 to 18:45 at 16:23 (user 902135675573391400)"}
+{"ts":"2026-12-23T16:23:58.034+05:30","agent":"ci","message":"Aryan7098/client_js@4ec539b: watching runs 51314312372, 51314312353"}
+{"ts":"2026-12-23T16:38:47.970+05:30","agent":"ci","message":"Aryan7098/client_js@4ec539b: 1 failed, 1 cancelled of 14 jobs (Run Checks)"}
+{"ts":"2026-12-23T16:38:50.029+05:30","agent":"triage","message":"client_js#852@4ec539b code-break: 130:5  error  There is no `cause` attached to the symptom error being thrown  preserve-caught-error"}
+{"ts":"2026-12-23T16:38:51.260+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T16:38:52.585+05:30","agent":"fixer","message":"client_js#852 attempt 1: worktree client_js-852 on night-shift/pr-852"}
+{"ts":"2026-12-23T16:38:52.770+05:30","agent":"fixer","message":"client_js#852 attempt 1: handing the upgrade to Tirion"}
+{"ts":"2026-12-23T16:39:42.017+05:30","agent":"fixer","message":"client_js#852 attempt 1: Tirion finished (completed, confidence high), $0.19"}
+{"ts":"2026-12-23T16:39:46.183+05:30","agent":"fixer","message":"client_js#852 attempt 1: pushed b2a16c9 (1 files), $0.19"}
+{"ts":"2026-12-23T16:40:18.512+05:30","agent":"ci","message":"Aryan7098/client_js@b2a16c9: watching runs 51317457595, 51317457770"}
+{"ts":"2026-12-23T16:55:08.326+05:30","agent":"ci","message":"Aryan7098/client_js@b2a16c9: 1 failed, 2 cancelled of 14 jobs (Run Checks)"}
+{"ts":"2026-12-23T16:55:10.819+05:30","agent":"triage","message":"client_js#852@b2a16c9 code-break: 142:5  error  There is no `cause` attached to the symptom error being thrown  preserve-caught-error"}
+{"ts":"2026-12-23T16:55:12.203+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T16:55:12.997+05:30","agent":"fixer","message":"client_js#852 attempt 2: reusing worktree client_js-852, reset to origin/night-shift/pr-852"}
+{"ts":"2026-12-23T16:55:13.015+05:30","agent":"fixer","message":"client_js#852 attempt 2: handing the upgrade to Tirion"}
+{"ts":"2026-12-23T16:56:00.409+05:30","agent":"fixer","message":"client_js#852 attempt 2: Tirion finished (completed, confidence high), $0.24"}
+{"ts":"2026-12-23T16:56:05.207+05:30","agent":"fixer","message":"client_js#852 attempt 2: pushed d18b1a6 (1 files), $0.24"}
+{"ts":"2026-12-23T16:56:38.032+05:30","agent":"ci","message":"Aryan7098/client_js@d18b1a6: watching runs 51320573668, 51320573903"}
+{"ts":"2026-12-23T17:11:30.761+05:30","agent":"ci","message":"Aryan7098/client_js@d18b1a6: 1 cancelled of 14 jobs (Test on Node.js v22.x and OS macOS-latest)"}
+{"ts":"2026-12-23T17:11:32.502+05:30","agent":"ci","message":"Aryan7098/client_js: could not read the log of job 158542440971 (404)"}
+{"ts":"2026-12-23T17:11:32.526+05:30","agent":"triage","message":"client_js#852@d18b1a6 ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T17:11:33.627+05:30","agent":"ci","message":"Aryan7098/client_js: re-running the failed jobs of run 51320573668 (after attempt 1)"}
+{"ts":"2026-12-23T17:11:40.097+05:30","agent":"ci","message":"Aryan7098/client_js@d18b1a6: re-polling saved runs 51320573668, 51320573903"}
+{"ts":"2026-12-23T17:12:50.699+05:30","agent":"ci","message":"Aryan7098/client_js@d18b1a6: all 14 jobs passed"}
+{"ts":"2026-12-23T17:12:50.719+05:30","agent":"triage","message":"client_js#852@d18b1a6 passing"}
+{"ts":"2026-12-23T17:12:50.757+05:30","agent":"reviewer","message":"client_js#852: reviewing d18b1a6"}
+{"ts":"2026-12-23T17:12:51.786+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T17:12:51.915+05:30","agent":"fixer","message":"client_js#852 review: reusing worktree client_js-852, reset to origin/night-shift/pr-852"}
+{"ts":"2026-12-23T17:13:13.255+05:30","agent":"reviewer","message":"client_js#852: approved: The fix attaches the caught error as `cause` on the rethrown timeout Error in lib/cluster.js and lib/worker.js (in both, `err` is the catch parameter). This satisfies @eslint/js 10's preserve-caught-…"}
+{"ts":"2026-12-23T17:13:14.612+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T17:13:18.086+05:30","agent":"gate","message":"client_js#852: PR 3 marked ready for review"}
+{"ts":"2026-12-23T17:13:20.636+05:30","agent":"gate","message":"client_js#852: passed, PR 3 is ready for review"}
+{"ts":"2026-12-23T17:13:20.649+05:30","agent":"memory","message":"client_js: stored 1 package fix hint (@eslint/js)"}
+{"ts":"2026-12-23T17:13:20.685+05:30","agent":"night","message":"client_js#852@89606d4 passed"}
+{"ts":"2026-12-23T17:13:21.561+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T17:13:25.753+05:30","agent":"prep","message":"client_js#841: pushed night-shift/pr-841 (main + upstream PR) at 41c1ead"}
+{"ts":"2026-12-23T17:13:28.950+05:30","agent":"prep","message":"client_js: opened draft PR #4 for night-shift/pr-841"}
+{"ts":"2026-12-23T17:14:00.984+05:30","agent":"ci","message":"Aryan7098/client_js@41c1ead: watching runs 51323806248, 51323806023"}
+{"ts":"2026-12-23T17:28:54.331+05:30","agent":"ci","message":"Aryan7098/client_js@41c1ead: 10 failed, 1 cancelled of 14 jobs (Test on Node.js v22.x and OS macOS-latest, Test on Node.js v26.x and OS ubuntu-latest, Test on Node.js v26.x and OS windows-latest, Test on Node.js v24.x and OS ubuntu-latest, Test on Node.js v22.x and OS ubuntu-latest, Test on Node.js v24.x and OS windows-latest, Test on Node.js v26.x and OS macOS-latest, Test on Node.js v22.x and OS windows-latest, Run Checks, Run Benchmarks)"}
+{"ts":"2026-12-23T17:28:56.602+05:30","agent":"triage","message":"client_js#841@41c1ead code-break: npm error code ERESOLVE"}
+{"ts":"2026-12-23T17:28:57.654+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T17:28:57.906+05:30","agent":"fixer","message":"client_js#841 attempt 1: worktree client_js-841 on night-shift/pr-841"}
+{"ts":"2026-12-23T17:28:57.949+05:30","agent":"fixer","message":"client_js#841 attempt 1: handing the upgrade to Tirion"}
+{"ts":"2026-12-23T17:29:54.713+05:30","agent":"fixer","message":"client_js#841 attempt 1: Tirion finished (completed, confidence low), $0.24"}
+{"ts":"2026-12-23T17:29:57.319+05:30","agent":"fixer","message":"client_js#841 attempt 1: pushed 659ffa5 (1 files), $0.24"}
+{"ts":"2026-12-23T17:30:29.156+05:30","agent":"ci","message":"Aryan7098/client_js@659ffa5: watching runs 51326834737, 51326834734"}
+{"ts":"2026-12-23T17:45:22.395+05:30","agent":"ci","message":"Aryan7098/client_js@659ffa5: 4 failed, 1 cancelled of 14 jobs (Test on Node.js v22.x and OS windows-latest, Test on Node.js v22.x and OS macOS-latest, Test on Node.js v22.x and OS ubuntu-latest, Run Checks)"}
+{"ts":"2026-12-23T17:45:24.662+05:30","agent":"triage","message":"client_js#841@659ffa5 code-break: npm error Unable to resolve reference $typescript"}
+{"ts":"2026-12-23T17:45:25.824+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T17:45:25.999+05:30","agent":"fixer","message":"client_js#841 attempt 2: reusing worktree client_js-841, reset to origin/night-shift/pr-841"}
+{"ts":"2026-12-23T17:45:26.003+05:30","agent":"fixer","message":"client_js#841 attempt 2: handing the upgrade to Tirion"}
+{"ts":"2026-12-23T17:46:30.806+05:30","agent":"fixer","message":"client_js#841 attempt 2: Tirion finished (completed, confidence medium), $0.27"}
+{"ts":"2026-12-23T17:46:33.678+05:30","agent":"fixer","message":"client_js#841 attempt 2: pushed cb448d7 (1 files), $0.27"}
+{"ts":"2026-12-23T17:47:05.519+05:30","agent":"ci","message":"Aryan7098/client_js@cb448d7: watching runs 51330009503, 51330009400"}
+{"ts":"2026-12-23T18:02:00.603+05:30","agent":"ci","message":"Aryan7098/client_js@cb448d7: 1 failed, 2 cancelled of 14 jobs (Run Checks)"}
+{"ts":"2026-12-23T18:02:02.940+05:30","agent":"triage","message":"client_js#841@cb448d7 code-break: Error: typescript-eslint does not support TS 7.0."}
+{"ts":"2026-12-23T18:02:04.137+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T18:02:04.305+05:30","agent":"fixer","message":"client_js#841 attempt 3: reusing worktree client_js-841, reset to origin/night-shift/pr-841"}
+{"ts":"2026-12-23T18:02:04.309+05:30","agent":"fixer","message":"client_js#841 attempt 3: handing the upgrade to Tirion"}
+{"ts":"2026-12-23T18:05:01.119+05:30","agent":"fixer","message":"client_js#841 attempt 3: Tirion finished (completed, confidence medium), $0.60"}
+{"ts":"2026-12-23T18:05:04.617+05:30","agent":"fixer","message":"client_js#841 attempt 3: pushed baf46d2 (2 files), $0.60"}
+{"ts":"2026-12-23T18:05:36.570+05:30","agent":"ci","message":"Aryan7098/client_js@baf46d2: watching runs 51333552659, 51333552410"}
+{"ts":"2026-12-23T18:08:59.014+05:30","agent":"crew","message":"Discord failed (error) while reading the channel: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-23T18:09:01.844+05:30","agent":"ci","message":"Aryan7098/client_js@baf46d2: re-polling saved runs 51333552659, 51333552410"}
+{"ts":"2026-12-23T18:09:20.421+05:30","agent":"ci","message":"Aryan7098/client_js@baf46d2: re-polling saved runs 51333552659, 51333552410"}
+{"ts":"2026-12-23T18:09:20.450+05:30","agent":"night","message":"client_js#841@25a344b deferred: workflow failed: recheck_ci: fetch failed, trying again at the next watch (1 of 3)"}
+{"ts":"2026-12-23T18:09:31.750+05:30","agent":"night","message":"client_js#840@75d442e deferred: workflow failed: prep: git fetch --prune origin failed (exit 128): fatal: unable to access 'https://github.com/Aryan7098/client_js.git/': Could not resolve host: github.com, trying again at the next watch (1 of 3)"}
+{"ts":"2026-12-23T18:14:00.221+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-23T18:19:31.758+05:30","agent":"night","message":"heartbeat: 37 jobs done, 0 waiting on a gate, Tirion 5/60"}
+{"ts":"2026-12-23T18:29:31.755+05:30","agent":"night","message":"heartbeat: 37 jobs done, 0 waiting on a gate, Tirion 5/60"}
+{"ts":"2026-12-23T18:39:31.763+05:30","agent":"night","message":"heartbeat: 37 jobs done, 0 waiting on a gate, Tirion 5/60"}
+{"ts":"2026-12-23T18:39:36.233+05:30","agent":"scout","message":"client_js#852 @eslint/js 9.39.5 → 10.0.1, red since 2026-09-08","data":{"id":"client_js#852@89606d4"}}
+{"ts":"2026-12-23T18:39:36.848+05:30","agent":"scout","message":"client_js#841 typescript 5.9.3 → 7.0.2, red since 2026-09-01","data":{"id":"client_js#841@25a344b"}}
+{"ts":"2026-12-23T18:39:37.466+05:30","agent":"scout","message":"client_js#840 nock 13.5.6 → 14.0.17, red since 2026-09-01","data":{"id":"client_js#840@75d442e"}}
+{"ts":"2026-12-23T18:39:37.474+05:30","agent":"scout","message":"client_js: 3 red bot PRs queued"}
+{"ts":"2026-12-23T18:39:38.437+05:30","agent":"prep","message":"client_js: reusing the clone, fetched origin"}
+{"ts":"2026-12-23T18:39:39.176+05:30","agent":"prep","message":"client_js#841: reusing night-shift/pr-841 at baf46d2"}
+{"ts":"2026-12-23T18:39:39.853+05:30","agent":"prep","message":"client_js: reusing draft PR #4 for night-shift/pr-841"}
+{"ts":"2026-12-23T18:39:40.402+05:30","agent":"ci","message":"Aryan7098/client_js@baf46d2: watching runs 51333552659, 51333552410"}
+{"ts":"2026-12-23T18:39:40.408+05:30","agent":"ci","message":"Aryan7098/client_js@baf46d2: 2 cancelled of 14 jobs (Test on Node.js v24.x and OS macOS-latest, Test on Node.js v26.x and OS macOS-latest)"}
+{"ts":"2026-12-23T18:39:41.896+05:30","agent":"ci","message":"Aryan7098/client_js: could not read the log of job 158586610661 (404)"}
+{"ts":"2026-12-23T18:39:41.911+05:30","agent":"triage","message":"client_js#841@baf46d2 ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T18:39:42.994+05:30","agent":"ci","message":"Aryan7098/client_js: re-running the failed jobs of run 51333552659 (after attempt 1)"}
+{"ts":"2026-12-23T18:39:49.454+05:30","agent":"ci","message":"Aryan7098/client_js@baf46d2: re-polling saved runs 51333552659, 51333552410"}
+{"ts":"2026-12-23T18:55:05.521+05:30","agent":"ci","message":"Aryan7098/client_js@baf46d2: 1 cancelled of 14 jobs (Test on Node.js v24.x and OS macOS-latest)"}
+{"ts":"2026-12-23T18:55:07.773+05:30","agent":"ci","message":"Aryan7098/client_js: could not read the log of job 158609300825 (404)"}
+{"ts":"2026-12-23T18:55:07.792+05:30","agent":"triage","message":"client_js#841@baf46d2 ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T18:55:07.828+05:30","agent":"night","message":"client_js#841@25a344b ci-cancelled: GitHub cancelled the CI jobs (no runner)"}
+{"ts":"2026-12-23T18:55:07.872+05:30","agent":"reporter","message":"🎯 Omega's score: 1 of 1 ready result has full proof; 2 of 4 jobs ended with a real test answer. (runs/2026-12-23/eval.json)"}
+{"ts":"2026-12-23T18:55:07.873+05:30","agent":"reporter","message":"morning report for 2026-12-23: model unavailable (no Omega model provider is configured for the Reporter; numbers and the plain template were computed in code), using the plain template"}
+{"ts":"2026-12-23T18:55:07.876+05:30","agent":"reporter","message":"wrote runs/2026-12-23/morning-report.md and morning-report.html (template)"}
+{"ts":"2026-12-23T18:55:15.369+05:30","agent":"reporter","message":"published the morning report; waiting for https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-23/morning-report.html (every 5 s, at most 2 min)"}
+{"ts":"2026-12-23T18:55:53.373+05:30","agent":"reporter","message":"the report page is live: https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-23/morning-report.html"}
+{"ts":"2026-12-23T18:55:53.375+05:30","agent":"night","message":"shift ended"}
+{"ts":"2026-12-23T18:55:53.380+05:30","agent":"crew","message":"shift crew-1585242623273341080 ended, the report goes to Discord next"}
+{"ts":"2026-12-23T18:56:01.896+05:30","agent":"crew","message":"posted the morning report to Discord (770 characters)"}
+{"ts":"2026-12-23T20:47:46.988+05:30","agent":"crew","message":"Discord is not reachable while reading the channel: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-23T20:48:07.981+05:30","agent":"crew","message":"Discord is reachable again"}
+{"ts":"2026-12-23T20:53:42.557+05:30","agent":"crew","message":"Discord is not reachable while reading the channel: the shift goes on, trying again in 20 s"}
+{"ts":"2026-12-23T21:01:09.108+05:30","agent":"crew","message":"Discord is reachable again"}
