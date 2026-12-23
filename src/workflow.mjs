@@ -8,9 +8,10 @@
 //                                                     └────────┴─────────────┴─ while attempts < MAX_ATTEMPTS ┘
 //   (a refused or npm-failed Fixer attempt is tried again inside fix while attempts and budget remain)
 //   prep → fix directly for job.refix: a waiting job whose later re-check found a failed SonarQube gate
-//   review: a second, read-only Tirion session judges the Fixer's change; base jobs and
-//   jobs without a pushed fix go straight on. approved/skipped → gate; rejected → fix,
-//   or needs-human when no attempts or budget remain. It never uses MAX_FIXES.
+//   review: a second, read-only Tirion session judges the Fixer's change, for an upgrade
+//   and for a base repair alike; jobs without a pushed fix go straight on. approved/skipped
+//   → gate; rejected → fix, or needs-human when no attempts or budget remain. A head
+//   already reviewed is never reviewed again. It never uses MAX_FIXES.
 //   ci-cancelled (only cancelled jobs): rerun once like flaky-infra, cancelled again → out, never fix
 //   needs-human, no-ci, timeout, base-broken, ci-cancelled, gave-up, budget, config-error, waiting, passed → out
 //
@@ -260,7 +261,8 @@ export function createSteps(deps) {
     async review({ job }) {
       const state = await readJson(jobStatePath(job), {});
       const pushed = (state.attempts ?? []).some((a) => a.status === 'pushed');
-      if (isBase(job) || !pushed || !ops.review) return { job, route: 'gate' };
+      // A base repair is reviewed like an upgrade's fix; a base or upgrade with no pushed fix is not.
+      if (!pushed || !ops.review) return { job, route: 'gate' };
       const sha = state.headSha;
       let r;
       if (state.review?.sha === sha && REVIEW_STATUSES.has(state.review.status)) {

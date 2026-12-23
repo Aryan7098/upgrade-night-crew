@@ -33,6 +33,7 @@ describe('review (fake tirion, real git on a local origin)', () => {
   let cloneDir;
   let workRoot;
   let head;
+  let baseHead;
   let logs;
 
   before(async () => {
@@ -56,6 +57,14 @@ describe('review (fake tirion, real git on a local origin)', () => {
     await fs.writeFile(path.join(seed, 'package-lock.json'), '{"name":"x","lockfileVersion":3,"lockSecret":"LOCKFILE-LINE"}\n');
     gitSync(['commit', '--quiet', '-am', 'chore: update package-lock.json (night-shift attempt 1)', '-m', 'Night-Shift-Job: passport-saml#994\nNight-Shift-Lockfile: npm'], seed);
     head = gitSync(['rev-parse', 'HEAD'], seed);
+    // A base repair: night-shift/base = master + the empty health-check commit + the Fixer's CI fix. No upstream PR.
+    gitSync(['checkout', '--quiet', '-b', 'night-shift/base', 'master'], seed);
+    gitSync(['commit', '--quiet', '--allow-empty', '-m', 'chore: night-shift CI health check'], seed);
+    await fs.mkdir(path.join(seed, '.github', 'workflows'), { recursive: true });
+    await fs.writeFile(path.join(seed, '.github', 'workflows', 'ci.yml'), 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v6\n');
+    gitSync(['add', '-A'], seed);
+    gitSync(['commit', '--quiet', '-m', 'fix: repair the base CI (night-shift attempt 1)', '-m', 'Pin actions/checkout to v6.', '-m', 'Night-Shift-Job: passport-saml#base'], seed);
+    baseHead = gitSync(['rev-parse', 'HEAD'], seed);
     gitSync(['checkout', '--quiet', 'master'], seed);
     origin = path.join(tmp, 'origin.git');
     gitSync(['clone', '--quiet', '--bare', seed, origin], tmp);
@@ -87,6 +96,21 @@ describe('review (fake tirion, real git on a local origin)', () => {
   }
   const wt = () => path.join(workRoot, 'wt', 'passport-saml-994');
   const promptFile = () => path.join(workRoot, 'reviewer', `passport-saml-994-${head.slice(0, 7)}.md`);
+
+  it('a base repair is reviewed with no upstream PR number: base branch, its own diff, a base prompt', async () => {
+    const baseJob = { id: 'passport-saml#base@2026-12-22', repo: 'passport-saml', base: true };
+    const baseState = { headSha: baseHead, ci: { conclusion: 'success' }, originalCi: { conclusion: 'failure', logExcerpt: 'Error: Unable to resolve action actions/checkout@v3' }, attempts: [{ attempt: 1, status: 'pushed', sha: baseHead, summary: 'Pin actions/checkout to v6.' }] };
+    const result = await review(baseJob, options('review-approve', { state: baseState, statePath: path.join(tmp, 'base-state.json') }));
+    assert.equal(result.status, 'approved', JSON.stringify(result));
+    const task = readFileSync(path.join(workRoot, 'reviewer', `passport-saml-base-${baseHead.slice(0, 7)}.md`), 'utf8');
+    assert.match(task, /own CI was red on its default branch, before any upgrade \(a base repair\)/);
+    assert.match(task, /The CI failure that sent the base to the Fixer:/);
+    assert.match(task, /unrelated to the CI repair/);
+    assert.ok(!/upgrad(e|ing) an upgrade|undefined/.test(task), task);
+    assert.match(task, /actions\/checkout@v6/, 'the base fix is in the diff');
+    assert.ok(!task.includes("await import('chai')"), 'nothing from an upgrade branch');
+    assert.ok(existsSync(path.join(workRoot, 'wt', 'passport-saml-base')));
+  });
 
   it('approve: a read-only session with its own profile, no tokens, and a task that treats the diff as data', async () => {
     const profiles = [];

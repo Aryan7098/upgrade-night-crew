@@ -19,7 +19,7 @@ import { checkDiscordSetup, crewSettings } from './crew.mjs';
 import { createDiscord } from './discord.mjs';
 import { loadEnv, redact, registerSecret, SECRET_KEYS, settings } from './env.mjs';
 import { createGitHub } from './github.mjs';
-import { reportRepoSetting, REPORTS_BRANCH } from './publish.mjs';
+import { reportRepoSetting, reportSiteSetting, REPORTS_BRANCH } from './publish.mjs';
 import { createSonar } from './sonar.mjs';
 import { isOwnRepo } from './targets.mjs';
 
@@ -197,6 +197,13 @@ export async function runChecks(options = {}) {
       else fix('REPORT_REPO', `GitHub answered ${err.status ?? 'nothing'}: try again later`);
     }
   }
+
+  // --- REPORT_SITE: the GitHub Pages address of the reports (optional, off by default) ---
+  const reportSite = reportSiteSetting(env);
+  if (!reportSite) ok('REPORT_SITE', 'not set: Discord links to the markdown report (or the local path)');
+  else if (reportSite.error) fix('REPORT_SITE', `${reportSite.error}: fix it in .env or remove it`);
+  else if (!reportRepo || reportRepo.error) warn('REPORT_SITE', `${reportSite} is set, but it does nothing without a valid REPORT_REPO`);
+  else ok('REPORT_SITE', `${reportSite}: after each shift Discord links to the page once it answers (turn on Settings > Pages > Deploy from a branch > ${REPORTS_BRANCH} > / (root) in ${reportRepo})`);
 
   // --- SonarQube Cloud: each project ---------------------------------------------
   const sonar = createSonar({ token: env.SONAR_TOKEN || undefined, fetch: options.fetch });

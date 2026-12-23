@@ -795,21 +795,103 @@ describe('night: routes', () => {
     }
   });
 
-  it('review: a base job and an upgrade that passed without a fix never call the Reviewer', async () => {
-    const fixed = 'f'.repeat(40);
-    const { ops, calls } = stubOps({
-      ci: (job, sha) => (job.base && sha !== fixed ? red('TypeError: boom') : green()),
-      fix: async () => {
-        const file = baseStatePath('demo');
-        await writeJsonAtomic(file, { ...(await readJson(file, {})), fixAttempts: 1, attempts: [{ attempt: 1, status: 'pushed', sha: fixed }] });
-        return { status: 'pushed', sha: fixed };
-      },
-      review: () => assert.fail('the Reviewer must not run'),
-    });
+  it('review: a base and an upgrade that passed without a pushed fix never call the Reviewer', async () => {
+    const { ops, calls } = stubOps({ ci: () => green(), fix: () => assert.fail('no fix'), review: () => assert.fail('the Reviewer must not run') });
     const { code } = await night(ops);
     assert.equal(code, 0);
-    assert.ok(calls.includes('gate base') && calls.includes('gate upgrade'), calls.join(' | '));
+    assert.ok(calls.includes('gate upgrade'), calls.join(' | '));
     assert.ok(!calls.some((c) => c.startsWith('review')), calls.join(' | '));
+    assert.equal((await readLedger()).find((e) => e.id.includes('#base@')).status, 'healthy');
+  });
+
+  // ---- base repairs are reviewed too: the base is red until the Fixer pushes; the n-th push is e, f, ...
+  const BASE_ID = () => `demo#base@${localDate()}`;
+  function baseReviewedNight(reviewOf) {
+    let pushes = 0;
+    const stub = stubOps({
+      ci: (job, sha) => (job.base && sha === 'b'.repeat(40) ? red('TypeError: boom\n##[error]Process completed with exit code 1.') : green()),
+      fix: async (job) => {
+        assert.ok(job.base, 'only the base is red');
+        pushes += 1;
+        const sha = 'ef'[pushes - 1].repeat(40);
+        const file = baseStatePath('demo');
+        const state = await readJson(file, {});
+        const n = (state.fixAttempts ?? 0) + 1;
+        await writeJsonAtomic(file, { ...state, fixAttempts: n, attempts: [...(state.attempts ?? []), { attempt: n, status: 'pushed', sha, costUsd: 0.2 }] });
+        return { status: 'pushed', sha };
+      },
+      review: (job, state) => reviewOf(job, state, stub.calls.filter((c) => c.startsWith('review')).length),
+    });
+    return stub;
+  }
+
+  it('review: an approved base repair goes on to the gate; the review is saved in the base state', async () => {
+    const { ops, calls } = baseReviewedNight(() => approved);
+    const { code, logs } = await night(ops);
+    assert.equal(code, 0);
+    const at = calls.indexOf('fix base');
+    assert.deepEqual(calls.slice(at, at + 4), ['fix base', 'wait base eee []', 'review base eee', 'gate base']);
+    assert.ok(calls.includes('gate upgrade'), 'its upgrades run');
+    const state = await readJson(baseStatePath('demo'));
+    assert.deepEqual([state.review.status, state.review.sha], ['approved', 'e'.repeat(40)]);
+    assert.ok(logs.includes('reviewer demo#base: reviewing eeeeeee'), logs.join('\n'));
+    assert.ok(logs.includes('reviewer demo#base: approved: Loads chai with a dynamic import.'));
+    assert.equal((await readLedger()).find((e) => e.id === BASE_ID()).status, 'passed');
+  });
+
+  it('review: a rejected base repair goes back to the Fixer, and on the last attempt ends as needs-human', async () => {
+    const again = baseReviewedNight((job, state, n) => (n === 1 ? rejected : approved));
+    await night(again.ops);
+    const at = again.calls.indexOf('fix base');
+    assert.deepEqual(again.calls.slice(at, at + 7), ['fix base', 'wait base eee []', 'review base eee', 'fix base', 'wait base fff []', 'review base fff', 'gate base']);
+    assert.deepEqual((await readJson(baseStatePath('demo'))).reviews.map((r) => r.status), ['rejected', 'approved']);
+
+    await fs.rm(path.join(dir, 'state'), { recursive: true, force: true });
+    await fs.rm(path.join(dir, 'runs'), { recursive: true, force: true });
+    const last = baseReviewedNight(() => rejected);
+    await night(last.ops, { maxAttempts: 1 });
+    assert.ok(!last.calls.includes('gate base'), 'the gate never marks it ready');
+    const entry = (await readLedger()).find((e) => e.id === BASE_ID());
+    assert.deepEqual([entry.status, entry.reason], ['needs-human', `a reviewer rejected the fix: ${REASON}`]);
+  });
+
+  it('review: a skipped base review still reaches the gate', async () => {
+    const { ops, calls } = baseReviewedNight(() => ({ status: 'skipped', reasons: ['Tirion ran out of time'] }));
+    const { logs } = await night(ops);
+    const at = calls.indexOf('review base eee');
+    assert.deepEqual(calls.slice(at, at + 2), ['review base eee', 'gate base']);
+    assert.ok(logs.some((l) => /^reviewer demo#base: skipped \(Tirion ran out of time\), going on to the gate$/.test(l)), logs.join('\n'));
+  });
+
+  it('review: a kill during a base review resumes at the review, reviews it once, and ledgers the base once', async () => {
+    let snapshot = null;
+    let stateBefore = null;
+    const { ops, calls } = baseReviewedNight(() => approved);
+    const review = ops.review;
+    ops.review = async (job, state) => {
+      snapshot ??= await readJson(checkpointPath());
+      stateBefore ??= await readJson(baseStatePath('demo'));
+      return review(job, state);
+    };
+    await night(ops);
+    assert.deepEqual(snapshot.checkpoint.nextNodeIds, ['review']);
+    assert.equal(snapshot.jobId, BASE_ID());
+    // As if killed inside the review: nothing of it was saved, the checkpoint says review.
+    assert.equal(stateBefore.review, undefined);
+    await writeJsonAtomic(baseStatePath('demo'), stateBefore);
+    await writeJsonAtomic(checkpointPath(), snapshot);
+    await fs.rm(ledgerPath(), { force: true });
+    await fs.rm(nightPath(), { force: true });
+    const reviewsBefore = calls.filter((c) => c.startsWith('review')).length;
+    const fixesBefore = calls.filter((c) => c === 'fix base').length;
+
+    const { code, logs } = await night(ops);
+    assert.equal(code, 0);
+    assert.ok(logs.includes(`night picked up again from step 6 of 7 (${BASE_ID()}): review`), logs.join('\n'));
+    assert.equal(calls.filter((c) => c.startsWith('review')).length - reviewsBefore, 1, 'the unfinished review runs once');
+    assert.equal(calls.filter((c) => c === 'fix base').length, fixesBefore, 'no second Fixer run');
+    const entries = (await readLedger()).filter((e) => e.id === BASE_ID());
+    assert.deepEqual(entries.map((e) => e.status), ['passed']);
   });
 
   it('review: a kill right after the review is saved does not review again on resume', async () => {

@@ -41,6 +41,22 @@ The report was rebuilt from the same saved data after the report format was impr
 
 <a href="runs/2026-12-22/rebuilt/morning-report.md"><img src="docs/morning-report.png" width="600" alt="The morning report of the 22 December 2026 night shift"></a>
 
+## One fix, start to finish
+
+Dependabot's upgrade of chai from 4.5.0 to 6.3.0 in passport-saml was red: chai 6 is ESM-only, so the CommonJS tests couldn't load it on Node 18. On 22 December the crew took it from red to ready in 4 minutes, with no human involved:
+
+| Time | What happened |
+|---|---|
+| 01:49 | The Node 18 test job fails (1 of 10 jobs); Triage calls it a code break. |
+| 01:50 | Tirion finishes the fix: commit [07ebd95](https://github.com/Aryan7098/passport-saml/commit/07ebd953c91a7f64bfbf41822760e2f0d0316c05), 5 files. |
+| 01:52 | All 10 CI jobs pass, Node 18 to 26. |
+| 01:52 | A second, read-only Tirion session reviews the change and approves it. |
+| 01:53 | The SonarQube gate passes and [PR 9](https://github.com/Aryan7098/passport-saml/pull/9) is marked ready for review. |
+
+Cost: $0.29 for the fix and $0.40 for the review.
+
+It wasn't sent to the original project: its maintainer plans chai 6 for version 6.0.0, which drops Node 18 ([node-saml/passport-saml PR 1006](https://github.com/node-saml/passport-saml/pull/1006)).
+
 ## Try it in 2 minutes
 
 Needs Node.js 22.18 or newer, git, and the [Tirion](https://github.com/tirioncode/tirion) CLI signed in (`tirion auth login`). No GitHub token, SonarQube account or `.env` is needed.
@@ -102,7 +118,7 @@ Scout → Prep → CI Watcher → Triage → Fixer (Tirion) → Reviewer (Tirion
 | CI Watcher | `src/agents/ciwatch.mjs` | Waits for the fork's GitHub Actions runs on a commit and keeps a short excerpt of the first failing job's log. |
 | Triage | `src/agents/triage.mjs` | Plain rules, no model: passing, flaky infrastructure (re-run once), the same failure as the base, no CI, timeout, or a code break for the Fixer. |
 | Fixer | `src/agents/fixer.mjs` | Runs Tirion headless in a throwaway git worktree with only read, search and edit tools: no shell, no network, no tokens. It commits and pushes Tirion's change. Lockfiles Tirion edits are undone; when `package.json` dependencies change, npm regenerates `package-lock.json` (`--package-lock-only --ignore-scripts`) as a separate commit. A refused permission or a failed npm run counts as an attempt and is tried again; at most `MAX_ATTEMPTS` (default 3) per job and `MAX_FIXES` per night. |
-| Reviewer | `src/agents/reviewer.mjs` | A second, fresh Tirion session with read-only tools judges the Fixer's diff: does it fix the real cause or hide it, change behaviour for users, weaken tests, or touch unrelated files? A reject with concrete reasons sends the job back to the Fixer. It only advises; it replaces neither CI nor SonarQube, and if it cannot run the job goes on unreviewed. |
+| Reviewer | `src/agents/reviewer.mjs` | A second, fresh Tirion session with read-only tools judges the Fixer's diff, for an upgrade and for a base repair alike (a base repair has no upstream PR; its diff is measured from the default branch): does it fix the real cause or hide it, change behaviour for users, weaken tests, or touch unrelated files? A reject with concrete reasons sends the job back to the Fixer. A job with no pushed fix is not reviewed. It only advises; it replaces neither CI nor SonarQube, and if it cannot run the job goes on unreviewed. |
 | Gatekeeper | `src/agents/gatekeeper.mjs` | Checks a diff policy on the Fixer's change (no reverted bump, no deleted or skipped tests, no `@ts-ignore`/`eslint-disable`/`as any`, no hand-edited lockfiles, no files outside source, tests, config and workflows, at most `MAX_DIFF_LINES`), then CI on the branch head, then the SonarQube Cloud quality gate. On a pass it marks the fork PR ready for review and labels it; otherwise it comments why and the PR stays a draft. A change that drops a supported Node version is never marked ready. |
 | Reporter | `src/agents/reporter.mjs` | Writes `runs/<shift date>/morning-report.md` and `.html`. Every number comes from the ledger, the log and the job state files. |
 
@@ -131,7 +147,8 @@ Then `npm run night`, or `npm run crew` and `start` in Discord.
 - `npm run review`: learn from closed, unmerged night-shift PRs.
 - `npm run crew`: Discord control (below); `npm run crew -- --demo` runs the demo job instead.
 - `npm run check`: the read-only setup check (it also checks `REPORT_REPO` when set; GitHub only tells it your own rights on that repo, so the token's write access is first proven when a report is published. For a fine-grained token, add the repo under "Repository access" with Contents read/write).
-- `REPORT_REPO=owner/repo` (optional, off by default): after each shift the morning report is published to `runs/<shift date>/morning-report.md` on the branch `night-shift/reports` of that repo (created if needed, `[skip ci]` in the commit message; no other branch is written), and Discord links to it. In a public repo the reports are public. If publishing fails, the log says so and Discord shows the local path; a restart never publishes or posts twice.
+- `REPORT_REPO=owner/repo` (optional, off by default): after each shift the morning report is published to `runs/<shift date>/morning-report.md` and `morning-report.html` on the branch `night-shift/reports` of that repo, with an empty `.nojekyll` and an `index.html` that sends visitors to the newest report (created if needed, `[skip ci]` in the commit messages; no other branch or path is written), and Discord links to it. In a public repo the reports are public. If publishing fails, the log says so and Discord shows the local path; a restart never publishes or posts twice.
+- `REPORT_SITE=https://<user>.github.io/<repo>` (optional, off by default, needs `REPORT_REPO`): to open the report as a web page, turn on GitHub Pages in that repo (Settings > Pages > Deploy from a branch > `night-shift/reports` > `/ (root)`) and set its address here. After publishing, the crew asks for `<REPORT_SITE>/runs/<shift date>/morning-report.html` every 5 s for up to 2 minutes; once it answers, Discord links to the page, otherwise to the markdown file on GitHub, and the log says why. `npm run check` shows whether it is set and valid.
 - `npm test`: the test suite (on Windows PowerShell with scripts disabled, `npm.cmd test`).
 - `npm run coverage`: the test suite with Node's built-in coverage (`--experimental-test-coverage`, `src/` only). Measured on 23 December 2026: 95.53% of lines (84.06% of branches, 94.48% of functions).
 - `npm run score -- <folder>`: Omega's score of a night from `runs/<folder>/results.json` only (no `.env`, no keys); writes `eval.json` next to it. The end of every shift runs it by itself.
