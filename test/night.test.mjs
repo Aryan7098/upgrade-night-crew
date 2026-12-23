@@ -283,8 +283,9 @@ describe('night: routes', () => {
     assert.equal(entry.status, 'ci-cancelled');
     assert.equal(entry.reason, NO_RUNNER);
     const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
-    assert.ok(text.includes(`- demo#1@ccccccc: ci-cancelled — ${NO_RUNNER}`), text);
-    assert.ok(!text.includes('Ready for review'), text);
+    assert.ok(text.includes(`demo #1: CI cancelled — ${NO_RUNNER}`), text);
+    assert.ok(text.includes('| demo | 1 | ended with cancelled CI jobs, no test failed |'), text);
+    assert.ok(text.includes('Nothing is ready for review this time.'), text);
   });
 
   it('cancelled jobs that pass on the re-run go on as passing, without Tirion', async () => {
@@ -390,7 +391,7 @@ describe('night: routes', () => {
     assert.match(reports[0].stopped.reason, /^config error on demo#base@.+: error: cli: --output-schema is not supported$/);
     assert.equal(typeof reports[0].stopped.at, 'number');
     const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
-    assert.match(text, /^The shift stopped early at \d\d:\d\d: config error on demo#base@.+: error: cli: --output-schema is not supported$/m);
+    assert.match(text, /^- 🛑 The shift stopped early at \d\d:\d\d: config error on demo#base@.+: error: cli: --output-schema is not supported$/m);
     assert.match(logs.at(-1), /^night shift stopped at \d\d:\d\d: config error on demo#base@/);
   });
 
@@ -751,7 +752,7 @@ describe('night: routes', () => {
     assert.equal(state.totalCostUsd, 0.2);
     const text = await fs.readFile(path.join(dir, 'runs', localDate(), 'morning-report.md'), 'utf8');
     assert.match(text, /Reviewer \(a second Tirion session\): 1 approved, 1 rejected, 0 skipped\./);
-    assert.match(text, /demo#1@ccccccc: rejected, then fixed and approved/);
+    assert.match(text, /demo #1: rejected, then fixed and approved/);
   });
 
   it('review: rejected on the last attempt ends as needs-human, and the gate never marks it ready', async () => {

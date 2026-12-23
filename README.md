@@ -93,7 +93,8 @@ Then `npm run night`, or `npm run crew` and `start` in Discord.
 - `npx night-shift scan <owner/repo>`: read-only; lists a repo's red Dependabot PRs with a triage of each.
 - `npm run review`: learn from closed, unmerged night-shift PRs.
 - `npm run crew`: Discord control (below); `npm run crew -- --demo` runs the demo job instead.
-- `npm run check`: the read-only setup check.
+- `npm run check`: the read-only setup check (it also checks `REPORT_REPO` when set).
+- `REPORT_REPO=owner/repo` (optional, off by default): after each shift the morning report is published to `runs/<shift date>/morning-report.md` on the branch `night-shift/reports` of that repo (created if needed, `[skip ci]` in the commit message; no other branch is written), and Discord links to it. In a public repo the reports are public. If publishing fails, the log says so and Discord shows the local path; a restart never publishes or posts twice.
 - `npm test`: the test suite (on Windows PowerShell with scripts disabled, `npm.cmd test`).
 - `node --test --test-name-pattern="pull the plug" test/night.test.mjs`: only the kill-and-resume tests; they kill a night inside each of the 7 steps at the same time and restart it.
 

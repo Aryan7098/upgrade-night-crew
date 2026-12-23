@@ -122,7 +122,7 @@ describe('crew: commands', () => {
     assert.ok(nightLogs.some((l) => l.includes(`shift stopped at`) && l.includes(STOP_REASON)), nightLogs.join('\n'));
     await crew.tick();
     assert.ok(posts(server).some((p) => isReportOpening(p)), posts(server).join('\n---\n'));
-    assert.match(posts(server).find((p) => isReportOpening(p)), /Stopped early at \d\d:\d\d: stop asked in Discord/);
+    assert.match(posts(server).find((p) => isReportOpening(p)), /🛑 The shift stopped early at \d\d:\d\d: stop asked in Discord/);
   });
 
   it('status, stop and help answer in the channel', async () => {
@@ -307,7 +307,7 @@ describe('crew: restarts, outages and the report', () => {
     assert.equal(second.runs.length, 1, 'resumed although Discord is down');
   });
 
-  it('the report: ready PRs with links first, then needs a human, then failed, then hours, sessions and cost; under 2000', async () => {
+  it('the report: the short story, at most 1200 characters and 3 list items, ending with the full story', async () => {
     const server = fakeDiscord();
     const { crew, runs } = newCrew(server);
     await started(crew);
@@ -318,15 +318,13 @@ describe('crew: restarts, outages and the report', () => {
     await crew.shiftDone();
     await crew.tick();
     const report = posts(server).find((p) => isReportOpening(p));
-    assert.ok(report.length < 2000, `${report.length} characters`);
-    const ready = report.indexOf('Ready for review (40):');
-    const human = report.indexOf('Needs a human (40):');
-    const failed = report.indexOf('Failed (40):');
-    const hours = report.indexOf('Hours: 7h 30m');
-    assert.ok(ready > 0 && ready < human && human < failed && failed < hours, report);
-    assert.match(report, /https:\/\/github\.com\/me\/barrelsby\/pull\/10/);
-    assert.match(report, /…and \d+ more/);
-    assert.match(report, /Tirion sessions: 3 · Tirion cost: \$0\.85/);
+    assert.ok(report.length <= 1200, `${report.length} characters`);
+    assert.match(report, /^\S+ \*\*(?:Good (?:morning|afternoon|evening)|Hello)! The night crew is clocking out\.\*\*\nWe took on \d+ broken upgrades in 7h 30m/);
+    assert.match(report, /✅ \*\*40 ready\*\*/);
+    assert.match(report, /💸 \*\*\$0\.85\*\*/);
+    assert.ok(report.split('\n').filter((l) => /^\d+\. /.test(l)).length <= 3, report);
+    assert.match(report, /more PRs: [^\n]*40 drafts needing a human\. All in the full story\./);
+    assert.match(report, /📖 \*\*Read the full story\*\*: `[^`]*morning-report\.md`$/);
   });
 
   it('renderDiscordReport stays under 2000 characters with long reasons', () => {
@@ -476,13 +474,13 @@ describe('crew --demo', () => {
     assert.ok(report && !report.includes('could not be read'), `${all.join('\n---\n')}\n${crewLogs.join('\n')}`);
     assert.match(report, /Checked by: local tests \(demo mode\); SonarQube skipped in demo mode\./);
     assert.ok(!/SonarQube quality gate|CI and the SonarQube/.test(report), report);
-    assert.match(report, /Tirion sessions: 2/, 'the Fixer and the Reviewer');
-    assert.match(report, new RegExp(`End time changed from \\d\\d:\\d\\d to ${later} at \\d\\d:\\d\\d`));
+    assert.match(report, /fixed by Tirion in 1 attempt, Reviewer approved/, 'the Fixer and the Reviewer');
+    assert.match(report, new RegExp(`End time moved from \\d\\d:\\d\\d to ${later} at \\d\\d:\\d\\d`));
     const ledger = (await fs.readFile(path.join(process.env.NIGHT_SHIFT_STATE_DIR, 'ledger.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(ledger.map((e) => e.status), ['healthy', 'passed']);
     server.say('report');
     await crew.tick();
-    assert.match(posts(server).at(-1), /^Last report \(posted [^)]+\):\n(?:Good (?:morning|afternoon|evening)|Hello)\. Shift /);
+    assert.match(posts(server).at(-1), /^Last report \(posted [^)]+\):\n\S+ \*\*(?:Good (?:morning|afternoon|evening)|Hello)! The night crew is clocking out\./);
     assert.equal(posts(server).filter((p) => isReportOpening(p)).length, 1);
   });
 });

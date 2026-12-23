@@ -1,0 +1,15 @@
+🌅 **Good morning! The night crew is clocking out.**
+We took on 19 broken upgrades in 9h 59m (22:30 → 08:30).
+✅ **8 ready** (7 upgrades + 1 base repair) · 💥 **14 beat us** (12 upgrades + 2 bases) · 💸 **$9.58**
+⏰ End time moved from 05:30 to 08:30 at 23:46.
+
+☕ **Your coffee-break list**
+1. **awesome-typescript-examples base**: base CI repaired by Tirion; merge it first, 5 ready upgrades build on it. [PR 2](<https://github.com/Aryan7098/awesome-typescript-examples/pull/2>)
+2. **passport-saml #994** chai 4.5.0 → 6.3.0: fixed by Tirion in 1 attempt, Reviewer approved. [PR 9](<https://github.com/Aryan7098/passport-saml/pull/9>)
+3. 6 more PRs: 6 green with no code change. All in the full story.
+
+⭐ **Star of the night**: Tirion fixed passport-saml #994 (chai 4.5.0 → 6.3.0) in 1 attempt, and the Reviewer approved it.
+🦹 **Villain of the night**: 8 of 14 failed jobs ended with cancelled CI jobs, not failing tests.
+🕵️ **Caught at 00:02**: a fix for passport-saml #1004 that made Node 18 pass by removing the Node 18 tests. Nice try. Sent back.
+
+📖 **Read the full story**: `runs/2026-12-22/rebuilt/morning-report.md`

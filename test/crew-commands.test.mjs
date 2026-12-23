@@ -299,7 +299,7 @@ describe('crew: until', () => {
       assert.ok(meta.endedAt >= earlier && meta.endedAt < planned);
       await crew.tick();
       const morning = server.posted.find((p) => isReportOpening(p));
-      assert.match(morning, new RegExp(`End time changed from ${hhmm(planned)} to ${hhmm(earlier)} at ${hhmm(t0)}\\.`));
+      assert.match(morning, new RegExp(`End time moved from ${hhmm(planned)} to ${hhmm(earlier)} at ${hhmm(t0)}\\.`));
     } finally {
       await endShift(crew, clock);
     }
@@ -309,7 +309,7 @@ describe('crew: until', () => {
     const facts = computeFacts({ night: NIGHT, date: NIGHT, logEvents: [{ ts: `${NIGHT}T23:40:00.000+00:00`, agent: 'crew', message: 'end time changed from 06:00 to 07:00 at 23:40 (user 1)' }] });
     assert.deepEqual(facts.endTimeChanges, [{ from: '06:00', to: '07:00', at: '23:40' }]);
     assert.match(renderTemplate(facts), /The end time changed from 06:00 to 07:00 at 23:40\./);
-    assert.match(renderDiscordReport(facts), /End time changed from 06:00 to 07:00 at 23:40\./);
+    assert.match(renderDiscordReport(facts), /⏰ End time moved from 06:00 to 07:00 at 23:40\./);
   });
 });
 
@@ -349,7 +349,7 @@ describe('crew: report', () => {
 
     server.say('report');
     await second.crew.tick();
-    assert.match(last(server), /^Last report \(posted [^)]+\):\n(?:Good (?:morning|afternoon|evening)|Hello)\. Shift /);
+    assert.match(last(server), /^Last report \(posted [^)]+\):\n\S+ \*\*(?:Good (?:morning|afternoon|evening)|Hello)! The night crew is clocking out\.\*\*/);
     assert.ok(last(server).length <= 2000);
     assert.equal(server.posted.filter((p) => isReportOpening(p)).length, 1);
   });

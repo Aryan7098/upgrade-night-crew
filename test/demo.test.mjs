@@ -125,7 +125,7 @@ describe('demo: pull the plug', () => {
     // The morning report lists the ready demo job and the memory hint.
     const report = await fs.readFile(path.join(runsDir, localDate(), 'morning-report.md'), 'utf8');
     assert.match(report, /demo: 1 red PR/);
-    assert.match(report, /Ready for review: demo#1@[0-9a-f]{7}/);
+    assert.match(report, /^1\. \*\*demo #1\*\* greet-lib 1\.0\.0 → 2\.0\.0: fixed by Tirion in 1 attempt/m);
     assert.match(report, /1 code break handed to Tirion: 1 fixed and proven on local tests \(SonarQube skipped in demo mode\)/);
     assert.match(report, /SonarQube skipped in demo mode; the Gatekeeper rejected 0 changes by diff policy/);
     assert.match(report, /Reviewer \(a second Tirion session\): 1 approved/);

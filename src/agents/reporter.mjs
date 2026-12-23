@@ -15,8 +15,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { learnedOn } from '../memory.mjs';
+import { publishReport } from '../publish.mjs';
 import { localDate, log, runsDir } from '../log.mjs';
-import { readJson, readLedger, stateDir } from '../state.mjs';
+import { queuePath, readJson, readLedger, stateDir } from '../state.mjs';
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const hhmm = (value) => {
@@ -150,12 +151,14 @@ const FIXER_HANDOFF = /^([\w.-]+#\S+) attempt \d+: handing (the upgrade|the base
  * optional repoNames for ordering. Returns a plain object, also used to check
  * any model prose.
  */
-export function computeFacts({ night, date, ledger = [], logEvents: allLogEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null, stopped = null, demo = false, startedAt = null } = {}) {
+export function computeFacts({ night, date, ledger = [], logEvents: allLogEvents = [], states = {}, learned = { fixes: [], lessons: [] }, repoNames = [], endedAt = null, stopped = null, demo = false, startedAt = null, queue = [] } = {}) {
   // startedAt (night.json): only what happened in this shift counts, not the whole date.
   // Without it (an old night.json) everything of the night's dates counts, as before.
+  // Nothing logged after endedAt counts either (a later stop of the idle process is not this shift's).
   const since = startedAt === null || startedAt === undefined || !Number.isFinite(new Date(startedAt).getTime()) ? null : new Date(startedAt).getTime();
+  const until = endedAt === null || endedAt === undefined || !Number.isFinite(new Date(endedAt).getTime()) ? null : new Date(endedAt).getTime();
   const inShift = (when) => since === null || !Number.isFinite(Date.parse(when)) || Date.parse(when) >= since;
-  const logEvents = allLogEvents.filter((e) => inShift(e.ts));
+  const logEvents = allLogEvents.filter((e) => inShift(e.ts) && (until === null || !(Date.parse(e.ts) > until)));
   const entries = entriesForNight(ledger, night, date).filter((e) => inShift(e.at));
   const latest = new Map();
   for (const entry of entries) latest.set(entry.id, entry);
@@ -227,8 +230,9 @@ export function computeFacts({ night, date, ledger = [], logEvents: allLogEvents
   const repos = [...names].map((name) => {
     const baseEntry = finalEntries.find((e) => isBaseId(e.id) && repoOfId(e.id) === name) ?? null;
     const baseState = states[`${name}#base`] ?? null;
-    const baseAttempts = baseState?.attempts ?? [];
-    const baseFix = Boolean(baseEntry && (baseEntry.status === 'passed' || baseAttempts.some((a) => a.status === 'pushed')));
+    const baseAttempts = (baseState?.attempts ?? []).filter((a) => inShift(a?.at));
+    // Only this shift's final result counts: a base that pushed fixes but then gave up was not fixed.
+    const baseFix = Boolean(baseEntry && (baseEntry.status === 'passed' || (baseEntry.status === 'needs-human' && baseAttempts.some((a) => a.status === 'pushed'))));
     if (baseFix) baseFixRepos.add(name);
     const upgradeEntries = finalEntries.filter((e) => !isBaseId(e.id) && repoOfId(e.id) === name);
     const meta = (entry) => states[stateKeyOf(entry.id)] ?? null;
@@ -386,12 +390,325 @@ export function computeFacts({ night, date, ledger = [], logEvents: allLogEvents
       lessons: (learned?.lessons ?? []).filter((l) => inShift(l?.at)).map((l) => ({ repo: l.repo, pr: l.pr ?? null, content: oneLine(l.content, 200) })),
     },
   };
-  facts.whatWentWrong = [
-    ...gaveUp.map((g) => `${g.id}: gave up${g.attempts ? ` after ${g.attempts} attempt${g.attempts === 1 ? '' : 's'}` : ''} — ${g.reason || 'no reason recorded'}`),
-    ...otherFailures.map((f) => `${f.id}: ${f.status}${f.reason ? ` — ${f.reason}` : ''}`),
-  ];
+  const ctx = { states, logEvents, queue, finalEntries, inShift };
+  facts.wentWrong = wentWrongByRepo(ctx, repos.map((r) => r.name));
+  facts.whatWentWrong = facts.wentWrong.flatMap((g) => g.items.map((item) => `${g.repo} ${item.targets}: ${item.text}`));
+  facts.needsYou = needsYouLines(ctx, [...ready, ...needsHuman, ...waiting]);
+  const gaveUpAll = finalEntries.filter((e) => e.status === 'gave-up').length;
+  const toReview = facts.needsYou.filter((n) => n.prUrl).length;
+  const failedJobs = facts.wentWrong.reduce((n, g) => n + g.items.reduce((m, item) => m + item.targets.split(', ').length, 0), 0);
+  facts.result = { ready: ready.length, gaveUp: gaveUpAll, toReview, failed: failedJobs };
+  facts.resultLine = `In short: ${ready.length} ready, ${gaveUpAll} gave up, ${toReview} PR${toReview === 1 ? '' : 's'} to review.`;
+  facts.diary = nightDiary(logEvents, { repoCount: repos.length, finalEntries });
+  // Upgrades and base repairs are counted apart. A base whose check started no CI is not a failure.
+  const failures = finalEntries.filter((e) => isFailure(e));
+  const basesAll = finalEntries.filter((e) => isBaseId(e.id));
+  facts.counts = {
+    upgrades: upgrades.length,
+    upgradesReady: upgrades.filter((e) => e.status === 'passed').length,
+    upgradesFailed: upgrades.filter((e) => isFailure(e)).length,
+    baseRepairs: basesAll.filter((e) => e.status === 'passed').length,
+    basesFailed: basesAll.filter((e) => isFailure(e)).length,
+    ready: ready.length,
+    beatUs: failures.length,
+  };
+  facts.view = storyOf(facts, ctx, failures);
   return facts;
 }
+
+// ---------------------------------------------------------------------------
+// Needs you, What went wrong, Night diary (fixed rules and templates over the facts)
+
+const BASE_BRANCH = 'night-shift/base'; // prep.mjs: upgrades of a repaired base build on it
+const STILL_FAILING = /^still failing after \d+ Tirion attempts?:\s*/;
+// Tirion's own words ("I made no changes.", "I'm finishing a check ...") are not a reason.
+const FIRST_PERSON = /^I(?:\b|['’])/;
+const STATUS_TEXT = { 'gave-up': 'gave up', 'no-ci': 'no CI ran', 'ci-cancelled': 'CI cancelled', 'base-broken': 'the base is broken', error: 'crashed', timeout: 'CI did not finish in time', budget: 'out of Tirion budget' };
+
+const NO_CI_BASE = 'the base check started no CI, so its upgrades were tested on their own';
+const reEscape = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Did CI run for any other commit of this repo's fork in the shift? */
+const otherCiRuns = (repo, logEvents) => logEvents.some((e) => e.agent === 'ci' && new RegExp(`/${reEscape(repo)}@[0-9a-f]+: (?:watching runs|re-polling saved runs)`).test(String(e.message ?? '')));
+/** A job that beat us. A base whose health-check commit started no CI is not one (its upgrades still ran). */
+const isFailure = (e) => !['passed', 'healthy', 'needs-human', 'waiting'].includes(e.status) && !(isBaseId(e.id) && e.status === 'no-ci');
+const targetOf = (id) => (isBaseId(id) ? 'base' : `#${/#(\d+)@/.exec(id)?.[1] ?? '?'}`);
+const labelOf = (id) => `${repoOfId(id)} ${targetOf(id)}`;
+
+/** The packages of a job: from the queue, else from the Scout's log line. "chai 4.5.0 → 6.3.0" or ''. */
+function packagesOf(id, { queue, logEvents }) {
+  const job = (queue ?? []).find((j) => j?.id === id);
+  if (Array.isArray(job?.packages) && job.packages.length > 0) {
+    return job.packages.map((p) => `${p.name}${p.from ? ` ${p.from}` : ''}${p.to ? ` → ${p.to}` : ''}`).join(', ');
+  }
+  const key = stateKeyOf(id);
+  const line = logEvents.find((e) => e.agent === 'scout' && String(e.message ?? '').startsWith(`${key} `));
+  return line ? String(line.message).slice(key.length + 1).replace(/, red since .*$/, '').trim() : '';
+}
+
+/** Why a job failed, in plain words: the ledger reason, else the key error line, else the last CI run. */
+export function causeOf(entry, { states, logEvents }) {
+  const reason = oneLine(entry.reason ?? '', 400).replace(STILL_FAILING, '').trim();
+  if (reason && !FIRST_PERSON.test(reason)) return oneLine(reason, 200);
+  const state = states[stateKeyOf(entry.id)] ?? {};
+  if (state.keyLine) return oneLine(state.keyLine, 200);
+  const sha = String(state.headSha ?? '').slice(0, 7);
+  const repo = repoOfId(entry.id);
+  if (sha) {
+    const ci = logEvents.filter((e) => e.agent === 'ci' && new RegExp(`/${repo}@${sha}: \\d+ (?:failed|cancelled)`).test(String(e.message ?? ''))).at(-1);
+    const rest = ci ? String(ci.message).slice(String(ci.message).indexOf(': ') + 2) : '';
+    if (/^\d+ cancelled of /.test(rest)) return 'the last CI run only had cancelled jobs, none failed';
+    if (rest) return oneLine(`the last CI run had ${rest}`, 200);
+  }
+  const job = state.ci?.failedJobs?.[0]?.name;
+  if (job) return oneLine(`the last CI run failed in "${job}"`, 200);
+  return 'reason not recorded';
+}
+
+/** What went wrong, per repo (base first), the jobs with the same outcome and cause on one line. */
+function wentWrongByRepo(ctx, repoOrder) {
+  const { states, logEvents, queue, finalEntries, inShift } = ctx;
+  const failed = finalEntries.filter((e) => !['passed', 'healthy', 'needs-human', 'waiting'].includes(e.status));
+  const skippedRepos = new Set(logEvents.filter((e) => e.agent === 'night' && /skipping its upgrades tonight/.test(String(e.message ?? ''))).map((e) => /^([\w.-]+):/.exec(e.message)?.[1]));
+  const groups = new Map();
+  for (const entry of failed) {
+    const repo = repoOfId(entry.id);
+    const attempts = (states[stateKeyOf(entry.id)]?.attempts ?? []).filter((a) => inShift(a?.at)).length;
+    const what = `${STATUS_TEXT[entry.status] ?? entry.status}${entry.status === 'gave-up' && attempts > 0 ? ` after ${attempts} Tirion attempt${attempts === 1 ? '' : 's'}` : ''}`;
+    let cause = causeOf(entry, ctx);
+    // "no CI ran — no CI ran: enable Actions" says it twice.
+    if (cause.toLowerCase().startsWith(`${what.toLowerCase()}:`)) cause = cause.slice(what.length + 1).trim() || cause;
+    let text = `${what} — ${cause}`;
+    // Other CI ran for this fork in the shift: Actions are on, the health-check commit just started none.
+    if (isBaseId(entry.id) && entry.status === 'no-ci' && otherCiRuns(repo, logEvents)) text = NO_CI_BASE;
+    if (isBaseId(entry.id) && skippedRepos.has(repo)) {
+      const known = new Set(finalEntries.map((e) => stateKeyOf(e.id)));
+      const skipped = (queue ?? []).filter((j) => j?.repo === repo && !known.has(stateKeyOf(j.id ?? ''))).length;
+      text += skipped > 0 ? `; ${skipped} upgrade${skipped === 1 ? ' was' : 's were'} skipped because of it` : '; its upgrades were skipped tonight (how many is not known: none were queued)';
+    }
+    if (!groups.has(repo)) groups.set(repo, new Map());
+    const byText = groups.get(repo);
+    const key = `${isBaseId(entry.id) ? 0 : 1}|${text}`;
+    if (!byText.has(key)) byText.set(key, { targets: [], text });
+    byText.get(key).targets.push(targetOf(entry.id));
+  }
+  const order = [...repoOrder, ...groups.keys()];
+  return [...new Set(order)]
+    .filter((repo) => groups.has(repo))
+    .map((repo) => ({
+      repo,
+      items: [...groups.get(repo).entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, g]) => ({ targets: g.targets.join(', '), text: g.text })),
+    }));
+}
+
+/** One line per PR that needs you: base repairs first (with the upgrades built on them), then the rest. */
+function needsYouLines(ctx, list) {
+  const { states, finalEntries } = ctx;
+  const { inShift } = ctx;
+  const attemptsOf = (id) => (states[stateKeyOf(id)]?.attempts ?? []).filter((a) => inShift(a?.at));
+  const pushed = (id) => attemptsOf(id).filter((a) => a.status === 'pushed').length;
+  const onBase = (id) => states[stateKeyOf(id)]?.baseRef === BASE_BRANCH;
+  const lines = list.map((item) => {
+    const entry = finalEntries.find((e) => e.id === item.id) ?? item;
+    const base = isBaseId(entry.id);
+    const n = pushed(entry.id);
+    let done;
+    let kind = 'green';
+    const review = states[stateKeyOf(entry.id)]?.review?.status;
+    const tries = attemptsOf(entry.id).length;
+    const dependents = base ? finalEntries.filter((e) => !isBaseId(e.id) && repoOfId(e.id) === repoOfId(entry.id) && onBase(e.id)) : [];
+    const readyDependents = dependents.filter((e) => e.status === 'passed').length;
+    if (base) {
+      kind = 'base';
+      done = n > 0 ? 'base CI repaired by Tirion' : 'base CI checked';
+      if (dependents.length > 0) done += `; ${dependents.map((e) => targetOf(e.id)).join(', ')} build on it, merge it first`;
+    } else if (entry.status === 'passed' && n > 0) {
+      kind = 'tirion';
+      done = `fixed by Tirion in ${tries} attempt${tries === 1 ? '' : 's'}${review === 'approved' ? ', Reviewer approved' : ''}`;
+    } else if (entry.status === 'passed') {
+      done = onBase(entry.id) ? 'green on the repaired base, no code change' : 'green with no code change';
+    } else done = '';
+    if (entry.status === 'needs-human') {
+      kind = 'human';
+      done = `${done ? `${done}; ` : ''}draft, needs a human: ${oneLine(entry.reason, 120) || 'reason not recorded'}`;
+    }
+    if (entry.status === 'waiting') {
+      kind = 'waiting';
+      done = 'waiting on SonarQube';
+    }
+    const packages = base ? '' : packagesOf(entry.id, ctx);
+    const text = `${labelOf(entry.id)}: ${packages ? `${packages}, ` : ''}${done}`;
+    const prNumber = /\/pull\/(\d+)$/.exec(entry.prUrl ?? '')?.[1] ?? null;
+    return { id: entry.id, base, kind, label: labelOf(entry.id), packages, done, tries, approved: review === 'approved', readyDependents, prUrl: entry.prUrl ?? null, prNumber, text };
+  });
+  const rank = { base: 0, tirion: 1, green: 2, human: 3, waiting: 4 };
+  return lines.map((l, i) => [l, i]).sort(([a, i], [b, j]) => (a.base ? 0 : rank[a.kind]) - (b.base ? 0 : rank[b.kind]) || i - j).map(([l]) => l);
+}
+
+/**
+ * 6 to 8 short diary lines from real log events, one fixed template each; an
+ * event that did not happen gives no line. The jokes are about the crew only.
+ */
+export function nightDiary(logEvents, { repoCount = 0, finalEntries = [] } = {}) {
+  const msg = (e) => String(e.message ?? '');
+  const first = (agent, pattern) => logEvents.find((e) => e.agent === agent && pattern.test(msg(e)));
+  // A label from a log id: "passport-saml#1004" or "x#base@2026-12-22" -> "passport-saml #1004".
+  const label = (raw) => {
+    const id = String(raw).replace(/:$/, '');
+    return /#base(?:@|$)/.test(id) ? `${repoOfId(id)} base` : `${repoOfId(id) ?? id} #${/#(\d+)/.exec(id)?.[1] ?? '?'}`;
+  };
+  const picks = [];
+  // priority: the lower, the more it is wanted when there are more than 8 lines.
+  const add = (event, priority, emoji, text) => {
+    if (event) picks.push({ ts: event.ts, priority, emoji, time: hhmm(event.ts), agent: event.agent, text });
+  };
+  add(first('night', /^shift started/), 0, '🌙', `Clocked in with ${repoCount} repo${repoCount === 1 ? '' : 's'} on the list and a fresh pot of virtual coffee.`);
+  const fix = first('fixer', /^\S+ attempt \d+: pushed [0-9a-f]{7}/);
+  if (fix) add(fix, 2, '🔧', `First fix of the night pushed for ${label(msg(fix).split(' ')[0])}. Now the long stare at CI.`);
+  const restart = first('night', /^picked up again from step \d+/);
+  if (restart) add(restart, 3, '🔌', `Someone pulled the plug; back on our feet at step ${/step (\d+)/.exec(msg(restart))[1]}. Nothing done twice.`);
+  const stop = first('night', /process stopped/);
+  if (stop && !restart) add(stop, 3, '🔌', 'The process was stopped. Unplanned coffee break.');
+  const rejected = first('reviewer', /^\S+: rejected:/);
+  if (rejected) add(rejected, 4, '🕵️', `The Reviewer sent ${label(msg(rejected).split(':')[0])} back for another pass. Tough but fair.`);
+  const blocked = first('gate', /^\S+: policy-rejected:/);
+  if (blocked) add(blocked, 5, '🚧', `Blocked a change to ${label(msg(blocked).split(':')[0])} that touched files outside the allowed folders. Rules are rules.`);
+  const ids = new Map(finalEntries.map((e) => [e.id, e.status]));
+  // A base the crew repaired (a healthy base ends as "healthy", never "passed").
+  const baseRepaired = logEvents.find((e) => e.agent === 'night' && /^\S+#base@\S+ passed$/.test(msg(e)));
+  if (baseRepaired) add(baseRepaired, 6, '🏗️', `${label(msg(baseRepaired).split(' ')[0])} repaired and green. Its upgrades can build on it now.`);
+  const firstReady = logEvents.find((e) => e.agent === 'night' && /^\S+#\d+@\S+ passed$/.test(msg(e)));
+  if (firstReady) add(firstReady, 7, '✅', `${label(msg(firstReady).split(' ')[0])} is the first upgrade ready for review.`);
+  const change = first('crew', END_CHANGE);
+  if (change) {
+    const [, from, to] = END_CHANGE.exec(msg(change));
+    add(change, 8, '⏰', `End time moved from ${from} to ${to}. The crew resets its alarm.`);
+  }
+  const last = logEvents.filter((e) => e.agent === 'night' && ids.has(msg(e).split(/[ :]/)[0])).at(-1);
+  if (last && last !== firstReady && last !== baseRepaired) {
+    const id = msg(last).split(/[ :]/)[0];
+    add(last, 1, '🌅', `Last job of the night: ${label(id)} (${STATUS_TEXT[ids.get(id)] ?? ids.get(id)}). Lights off.`);
+  }
+  return picks
+    .sort((a, b) => a.priority - b.priority)
+    .slice(0, 8)
+    .sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0))
+    .map(({ emoji, time, agent, text }) => ({ emoji, time, agent, text }));
+}
+
+// ---------------------------------------------------------------------------
+// The story: one view of the facts for markdown, HTML and Discord. Fixed
+// templates only; the words come from here, the numbers from the facts.
+
+const GREETING_EMOJI = { 'Good morning': '🌅', 'Good afternoon': '☀️', 'Good evening': '🌆', Hello: '🌙' };
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+// Why a job beat us, in plain words (never raw error text): {key, one, many(n)}.
+const CAUSES = {
+  cancelled: { one: 'ended with cancelled CI jobs, no test failed', many: (n) => `${n} ended with cancelled CI jobs, no test failed` },
+  policy: { one: 'needed files outside the allowed folders', many: (n) => `${n} needed files outside the allowed folders` },
+  failing: { one: "still failed CI after Tirion's tries", many: (n) => `${n} still failed CI after Tirion's tries` },
+  unknown: { one: 'gave up, reason not recorded', many: (n) => `${n} gave up, reason not recorded` },
+};
+
+function causeKey(entry, ctx) {
+  if (entry.status === 'ci-cancelled') return 'cancelled';
+  if (entry.status !== 'gave-up') return `status:${entry.status}`;
+  const cause = causeOf(entry, ctx);
+  if (/only had cancelled jobs/.test(cause)) return 'cancelled';
+  if (/changes files outside/.test(cause)) return 'policy';
+  if (cause === 'reason not recorded') return 'unknown';
+  return 'failing';
+}
+const causeWords = (key) => CAUSES[key] ?? { one: STATUS_TEXT[key.slice(7)] ?? key.slice(7), many: (n) => `${n}: ${STATUS_TEXT[key.slice(7)] ?? key.slice(7)}` };
+
+function storyOf(facts, ctx, failures) {
+  const { logEvents } = ctx;
+  const c = facts.counts;
+  const shift = facts.shift ?? { text: '0h 00m' };
+  const greeting = facts.greeting ?? 'Hello';
+  const opening = `${GREETING_EMOJI[greeting] ?? '🌙'} **${greeting}! The night crew is clocking out.**`;
+  const times = shift.startTime && shift.endTime ? ` (${shift.startTime} → ${shift.endTime})` : '';
+  const sentence = `We took on ${plural(c.upgrades, 'broken upgrade')} in ${shift.text}${times}.`;
+  const split = (upgrades, bases, word) => (bases > 0 ? ` (${upgrades} upgrade${upgrades === 1 ? '' : 's'} + ${bases} base${word})` : '');
+  const numbers = `✅ **${c.ready} ready**${split(c.upgradesReady, c.baseRepairs, ' repair')} · 💥 **${c.beatUs} beat us**${split(c.upgradesFailed, c.basesFailed, c.basesFailed === 1 ? '' : 's')} · 💸 **${facts.tirionCostKnown ? facts.tirionCostText : 'cost unknown'}**`;
+
+  const list = facts.needsYou ?? [];
+  // Star: the best proven Tirion fix, else a base repair, else a restart the crew came back from.
+  const resumes = (facts.resumes ?? []).map((line) => ({ time: line.slice(0, 5), step: /step (\d+)/.exec(line)?.[1] ?? null })).filter((r) => r.step);
+  let star = null;
+  const fixed = list.filter((l) => l.kind === 'tirion').sort((a, b) => Number(b.approved) - Number(a.approved) || a.tries - b.tries)[0];
+  const repaired = list.find((l) => l.kind === 'base');
+  if (fixed) star = `Tirion fixed ${fixed.label}${fixed.packages ? ` (${firstPackage(fixed.packages)})` : ''} in ${plural(fixed.tries, 'attempt')}${fixed.approved ? ', and the Reviewer approved it' : ''}.`;
+  else if (repaired) star = `Tirion repaired the ${repaired.label} CI${repaired.readyDependents > 0 ? `, and ${plural(repaired.readyDependents, 'upgrade')} went green on it` : ''}.`;
+  else if (resumes.length > 0) star = `Someone pulled the plug at step ${resumes[0].step}, and we carried on.`;
+  const starIsRestart = !fixed && !repaired && resumes.length > 0;
+
+  // Villain: the biggest shared cause, when at least 3 failed jobs share it.
+  const byCause = new Map();
+  for (const e of failures) {
+    const key = causeKey(e, ctx);
+    byCause.set(key, (byCause.get(key) ?? 0) + 1);
+  }
+  const [topKey, topCount] = [...byCause.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+  let villain = null;
+  if (topCount >= 3) {
+    villain =
+      topKey === 'cancelled'
+        ? `${topCount} of ${failures.length} failed jobs ended with cancelled CI jobs, not failing tests.`
+        : `${topCount} of ${failures.length} failed jobs share one cause: they ${causeWords(topKey).one}.`;
+  }
+
+  // Caught: the first reviewer rejection or diff-policy block, in one plain sentence.
+  const msg = (e) => String(e.message ?? '');
+  const catchEvent = logEvents.find((e) => (e.agent === 'reviewer' && /^\S+: rejected:/.test(msg(e))) || (e.agent === 'gate' && /^\S+: policy-rejected:/.test(msg(e))));
+  let caught = null;
+  if (catchEvent) {
+    const raw = msg(catchEvent).split(':')[0];
+    const who = /#base(?:@|$)/.test(raw) ? `${repoOfId(raw)} base` : `${repoOfId(raw) ?? raw} #${/#(\d+)/.exec(raw)?.[1] ?? '?'}`;
+    const node = /remov\w*\s+Node(?:\.js)?\s+(\d+)/i.exec(msg(catchEvent));
+    let text;
+    if (catchEvent.agent === 'gate') text = `a fix for ${who} that changed files outside the allowed folders. Blocked and sent back.`;
+    else if (node) text = `a fix for ${who} that made Node ${node[1]} pass by removing the Node ${node[1]} tests. Nice try. Sent back.`;
+    else text = `a fix for ${who} that the Reviewer did not trust. Sent back.`;
+    caught = { time: hhmm(catchEvent.ts), text };
+  }
+
+  // Restarts and early stops are always said, in one line.
+  const notes = [];
+  if (resumes.length > 0 && !starIsRestart) {
+    notes.push(`🔌 Someone pulled the plug at step ${resumes[0].step}; we picked up again at ${resumes[0].time} with nothing done twice${resumes.length > 1 ? ` (${resumes.length} restarts)` : ''}.`);
+  } else if (resumes.length === 0 && (facts.stops ?? []).length > 0) {
+    notes.push(`🔌 The process was stopped at ${facts.stops[0].slice(0, 5)}.`);
+  }
+  // A stop someone asked for gives its reason; an error's text stays out of the short version.
+  if (facts.stopped) {
+    const reason = facts.stopped.reason ?? '';
+    const plain = reason && !/error|fail|exception/i.test(reason);
+    notes.push(`🛑 The shift stopped early at ${facts.stopped.time || '?'}${plain ? `: ${reason}` : '.'}`);
+  }
+
+  // What beat us: one row per repo, how many and why in plain words.
+  const beat = [];
+  for (const repo of facts.repos.map((r) => r.name)) {
+    const mine = failures.filter((e) => repoOfId(e.id) === repo);
+    const noCiBase = ctx.finalEntries.find((e) => isBaseId(e.id) && repoOfId(e.id) === repo && e.status === 'no-ci');
+    if (mine.length === 0) continue;
+    const why = [];
+    const base = mine.find((e) => isBaseId(e.id));
+    if (base) why.push(`the base check ${causeWords(causeKey(base, ctx)).one}, so its upgrades were skipped`);
+    const counts = new Map();
+    for (const e of mine.filter((x) => !isBaseId(x.id))) counts.set(causeKey(e, ctx), (counts.get(causeKey(e, ctx)) ?? 0) + 1);
+    for (const [key, n] of [...counts.entries()].sort((a, b) => b[1] - a[1])) why.push(mine.length === 1 ? causeWords(key).one : causeWords(key).many(n));
+    if (noCiBase && otherCiRuns(repo, logEvents)) why.push(NO_CI_BASE);
+    beat.push({ repo, count: mine.length, why: why.join('; ') });
+  }
+  const testedAlone = facts.repos.filter((r) => r.baseStatus === 'no-ci' && otherCiRuns(r.name, logEvents)).map((r) => r.name);
+  return { opening, sentence, numbers, notes, list, star, villain, caught, diary: facts.diary ?? [], beat, testedAlone };
+}
+
+const firstPackage = (packages) => {
+  const all = String(packages).split(', ');
+  return all.length > 1 ? `${all[0]} and ${all.length - 1} more` : all[0];
+};
 
 /**
  * The report greeting from the local time the shift really ended (or stopped):
@@ -409,29 +726,102 @@ export function greetingFor(ms) {
   return 'Hello';
 }
 
-const REPORT_OPENING = /^(?:Good (?:morning|afternoon|evening)|Hello)\. /;
+// "🌅 **Good morning! The night crew is clocking out.**", and the older "Good morning. Shift ...".
+const REPORT_OPENING = /^(?:(?:Good (?:morning|afternoon|evening)|Hello)\. |\S+ \*\*(?:Good (?:morning|afternoon|evening)|Hello)! The night crew is clocking out\.)/u;
 
 /**
  * True for the first line of a finished report, with any greeting greetingFor()
- * gives (and the old "Good morning"). Never true for "Progress so far" or
- * "Last report", which crew posts on request.
+ * gives, in the current opening and the older ones. Never true for "Progress
+ * so far" or "Last report", which crew posts on request.
  */
 export function isReportOpening(text) {
   return REPORT_OPENING.test(String(text ?? ''));
 }
 
-/** The plain, honest template. Every number here comes from `facts`. */
+/** Visible lines of a markdown report: a closed <details> block counts as its one summary line. */
+export function visibleLines(markdown) {
+  let inside = false;
+  let count = 0;
+  for (const line of String(markdown ?? '').replace(/\n+$/, '').split('\n')) {
+    if (line.startsWith('<details')) {
+      count += 1;
+      inside = true;
+    } else if (line.startsWith('</details>')) inside = false;
+    else if (!inside) count += 1;
+  }
+  return count;
+}
+export const MAX_VISIBLE_LINES = 45;
+
+const mdLink = (item) => (item.prUrl ? ` [PR ${item.prNumber ?? 'link'}](${item.prUrl})` : '');
+const cell = (text) => String(text ?? '').replaceAll('|', '\\|');
+/** One coffee-break line: "**repo #12** chai 4.5.0 → 6.3.0: fixed by Tirion in 1 attempt. [PR 9](url)". */
+export function listLine(item) {
+  return `**${item.label}**${item.packages ? ` ${item.packages}` : ''}: ${doneText(item)}.${mdLink(item)}`;
+}
+/** What the crew did for a PR: "fixed by Tirion in 1 attempt", "base CI repaired by Tirion; merge it first, ...". */
+export function doneText(item) {
+  if (item.kind !== 'base') return item.done;
+  return `${item.done.replace(/;.*$/, '')}; merge it first${item.readyDependents > 0 ? `, ${plural(item.readyDependents, 'ready upgrade')} build${item.readyDependents === 1 ? 's' : ''} on it` : ''}`;
+}
+const details = (summary, lines) => [`<details><summary>${summary}</summary>`, '', ...lines, '', '</details>'];
+
+/** The full report in GitHub markdown: the story up top (45 lines at most), the rest in closed <details>. */
 export function renderTemplate(facts) {
-  const lines = [];
-  const shift = facts.shift;
-  lines.push(
-    `${facts.greeting ?? 'Hello'}. Shift ${shift.startTime || '?'} → ${shift.endTime || '?'} (${shift.text}), ${facts.repoCount} repo${facts.repoCount === 1 ? '' : 's'}, ${facts.redPrsTotal} red Dependabot PR${facts.redPrsTotal === 1 ? '' : 's'}.`,
-  );
-  if (facts.stopped) lines.push(`The shift stopped early at ${facts.stopped.time || '?'}: ${facts.stopped.reason}`);
-  for (const c of facts.endTimeChanges ?? []) lines.push(`The end time changed from ${c.from} to ${c.to} at ${c.at}.`);
+  const v = facts.view;
   const checks = facts.checks ?? { demo: false, proof: 'CI + SonarQube gate' };
-  if (checks.demo) lines.push('Demo mode: fixes were checked by local tests (node --test) and the diff policy; SonarQube skipped in demo mode.');
-  lines.push('');
+  const head = [v.opening, v.sentence, '', v.numbers];
+  // The full version says why an early stop happened; Discord only says when.
+  const stoppedWhy = (n) => (n.startsWith('🛑') && facts.stopped?.reason && !n.includes(facts.stopped.reason) ? n.replace(/\.$/, `: ${facts.stopped.reason}`) : n);
+  const notes = [...v.notes.map(stoppedWhy), ...(checks.demo ? ['🧪 Demo mode: fixes were checked by local tests (node --test) and the diff policy; SonarQube skipped in demo mode.'] : [])];
+  if (notes.length > 0) head.push('', ...notes.map((n) => `- ${n}`));
+  const star = [];
+  if (v.star) star.push(`- ⭐ **Star of the night**: ${v.star}`);
+  if (v.villain) star.push(`- 🦹 **Villain of the night**: ${v.villain}`);
+  if (v.caught) star.push(`- 🕵️ **Caught at ${v.caught.time}**: ${v.caught.text}`);
+  const starPart = star.length > 0 ? ['', '## ⭐ Star and villain', ...star] : [];
+  const diaryPart = v.diary.length > 0 ? ['', '## 📓 Night diary', ...v.diary.map((d) => `- ${d.emoji} ${d.time} ${d.agent}: ${d.text}`)] : [];
+  const beatPart = ['', '## 💥 What beat us'];
+  if (v.beat.length === 0) beatPart.push('Nothing beat us: every job that reached the crew was proven or is waiting.');
+  else beatPart.push('| Repo | How many | Why |', '|---|---:|---|', ...v.beat.map((r) => `| ${cell(r.repo)} | ${r.count} | ${cell(r.why)} |`));
+
+  const blocks = [];
+  const raw = facts.whatWentWrong ?? [];
+  if (raw.length > 0) blocks.push(details('Raw errors', ['```text', ...raw.map((l) => l.replaceAll('```', "'''")), '```']));
+  const reviews = facts.reviews ?? { approved: 0, rejected: 0, skipped: 0, prs: [] };
+  if (reviews.prs.length > 0) blocks.push(details('Reviewer results', [`- Reviewer (a second Tirion session): ${reviews.approved} approved, ${reviews.rejected} rejected, ${reviews.skipped} skipped.`, ...reviews.prs.map((pr) => `- ${labelOf(pr.id)}: ${pr.outcome}`)]));
+  const learnedLines = [];
+  for (const f of facts.learned?.fixes ?? []) {
+    const bump = f.from && f.to ? `${f.from} → ${f.to}` : f.to ? `→ ${f.to}` : '';
+    learnedLines.push(`- Fix hint: ${f.package}${bump ? ` ${bump}` : ''} in ${f.repo} — ${f.summary}`);
+  }
+  for (const l of facts.learned?.lessons ?? []) learnedLines.push(`- Lesson for ${l.repo}${l.pr !== null && l.pr !== undefined ? ` (PR #${l.pr})` : ''}: ${l.content}`);
+  blocks.push(details('What we learned', learnedLines.length > 0 ? learnedLines : ['- Nothing new was stored in memory.']));
+  blocks.push(details('Costs and numbers per repo', numbersLines(facts)));
+
+  // The coffee-break list gets the lines left over; the rest of it goes in a closed block.
+  const items = v.list.map((item, i) => `${i + 1}. ${listLine(item)}`);
+  const listHead = ['', '## ☕ Your coffee-break list'];
+  const fixed = head.length + listHead.length + starPart.length + diaryPart.length + beatPart.length + 1 + blocks.length;
+  let shown = items.length === 0 ? ['Nothing is ready for review this time.'] : items;
+  if (fixed + shown.length > MAX_VISIBLE_LINES) {
+    const room = Math.max(1, MAX_VISIBLE_LINES - fixed - 1);
+    blocks.unshift(details(`${items.length - room} more PRs`, items.slice(room)));
+    shown = items.slice(0, room);
+  }
+  return [...head, ...listHead, ...shown, ...starPart, ...diaryPart, ...beatPart, '', ...blocks.flat(), ''].join('\n');
+}
+
+/** The numbers behind the story, per repo and for the night (inside a closed block). */
+function numbersLines(facts) {
+  const lines = [];
+  const checks = facts.checks ?? { demo: false, proof: 'CI + SonarQube gate' };
+  const shift = facts.shift;
+  const c = facts.counts;
+  lines.push(`- Shift ${shift.startTime || '?'} → ${shift.endTime || '?'} (${shift.text}), ${facts.repoCount} repo${facts.repoCount === 1 ? '' : 's'}, ${facts.redPrsTotal} red Dependabot PR${facts.redPrsTotal === 1 ? '' : 's'}.`);
+  lines.push(`- Upgrades: ${c.upgradesReady} of ${c.upgrades} ready, ${c.upgradesFailed} beat us. Base repairs: ${c.baseRepairs} ready, ${c.basesFailed} failed.`);
+  for (const ch of facts.endTimeChanges ?? []) lines.push(`- The end time changed from ${ch.from} to ${ch.to} at ${ch.at}.`);
+  if (facts.stopped) lines.push(`- The shift stopped early at ${facts.stopped.time || '?'}: ${facts.stopped.reason}`);
   for (const repo of facts.repos) {
     const bits = [];
     bits.push(repo.scouted === false ? 'not checked this shift' : `${repo.redPrCount} red PR${repo.redPrCount === 1 ? '' : 's'}`);
@@ -439,56 +829,28 @@ export function renderTemplate(facts) {
       const why = repo.baseNeedsHuman ? ` (needs a human: ${repo.baseNeedsHuman}${repo.basePrUrl ? `, ${repo.basePrUrl}` : ''})` : repo.basePrUrl ? ` (${repo.basePrUrl})` : '';
       bits.push(`base CI fixed${why}`);
     } else if (repo.baseHealthy) bits.push('base CI healthy');
-    else if (repo.baseStatus) bits.push(`base CI ${repo.baseStatus}`);
+    else if (repo.baseStatus === 'no-ci' && facts.view?.testedAlone?.includes(repo.name)) bits.push('base check started no CI (upgrades tested on their own)');
+    else if (repo.baseStatus) bits.push(`base CI: ${STATUS_TEXT[repo.baseStatus] ?? repo.baseStatus}`);
     if (repo.greenAlone > 0) bits.push(`${repo.greenAlone} went green with no code change`);
     if (repo.fixedByTirion > 0) bits.push(`${repo.fixedByTirion} fixed by Tirion and proven`);
     if (repo.needsHuman > 0) bits.push(`${repo.needsHuman} draft${repo.needsHuman === 1 ? '' : 's'} need${repo.needsHuman === 1 ? 's' : ''} a human`);
     if (repo.gaveUp > 0) bits.push(`${repo.gaveUp} gave up`);
     if (repo.waiting > 0) bits.push(`${repo.waiting} still waiting on SonarQube`);
-    lines.push(`  ${repo.name}: ${bits.join('; ')}.`);
+    lines.push(`- ${repo.name}: ${bits.join('; ')}.`);
   }
-  lines.push('');
   lines.push(
-    `  ${facts.handedToTirion.upgrades} code break${facts.handedToTirion.upgrades === 1 ? '' : 's'} handed to Tirion: ${facts.fixedByTirion} fixed and proven on ${checks.proof} · ${facts.gaveUp.length} gave up (see below)`,
+    `- ${facts.handedToTirion.upgrades} code break${facts.handedToTirion.upgrades === 1 ? '' : 's'} handed to Tirion: ${facts.fixedByTirion} fixed and proven on ${checks.proof} · ${facts.gaveUp.length} gave up (see below)`,
   );
-  lines.push(`  ${facts.baseFixes} base fix${facts.baseFixes === 1 ? '' : 'es'} (${facts.baseFixedByTirion} by Tirion); ${facts.greenFromBaseAlone} PR${facts.greenFromBaseAlone === 1 ? '' : 's'} went green from the base fix alone.`);
+  lines.push(`- ${facts.baseFixes} base fix${facts.baseFixes === 1 ? '' : 'es'} (${facts.baseFixedByTirion} by Tirion); ${facts.greenFromBaseAlone} PR${facts.greenFromBaseAlone === 1 ? '' : 's'} went green from the base fix alone.`);
   const rejected = `the Gatekeeper rejected ${facts.policyRejected} change${facts.policyRejected === 1 ? '' : 's'} by diff policy.`;
-  if (checks.demo) lines.push(`  SonarQube skipped in demo mode; ${rejected}`);
-  else lines.push(`  SonarQube sent ${facts.sonarSentBack} fix${facts.sonarSentBack === 1 ? '' : 'es'} back; ${rejected}`);
-  const reviews = facts.reviews ?? { approved: 0, rejected: 0, skipped: 0, prs: [] };
-  if (reviews.prs.length > 0) {
-    lines.push(`  Reviewer (a second Tirion session): ${reviews.approved} approved, ${reviews.rejected} rejected, ${reviews.skipped} skipped.`);
-    for (const pr of reviews.prs) lines.push(`  ${pr.id}: ${pr.outcome}`);
-  }
+  if (checks.demo) lines.push(`- SonarQube skipped in demo mode; ${rejected}`);
+  else lines.push(`- SonarQube sent ${facts.sonarSentBack} fix${facts.sonarSentBack === 1 ? '' : 'es'} back; ${rejected}`);
   if (facts.stops.length > 0 || facts.resumes.length > 0) {
-    lines.push(`  ${facts.stops.length} stop${facts.stops.length === 1 ? '' : 's'} and ${facts.resumes.length} restart${facts.resumes.length === 1 ? '' : 's'} (no finished work repeated):`);
-    for (const line of facts.timeline ?? [...facts.stops, ...facts.resumes]) lines.push(`  ${line}`);
+    lines.push(`- ${facts.stops.length} stop${facts.stops.length === 1 ? '' : 's'} and ${facts.resumes.length} restart${facts.resumes.length === 1 ? '' : 's'} (no finished work repeated):`);
+    for (const line of facts.timeline ?? [...facts.stops, ...facts.resumes]) lines.push(`  - ${line}`);
   }
-  lines.push(`  Tirion spend: ${facts.tirionCostText} · CI minutes waited: ${facts.ciMinutes} · shift length: ${facts.shift.text}`);
-  lines.push('');
-  lines.push('Needs you:');
-  if (facts.ready.length === 0 && facts.needsHuman.length === 0 && facts.waiting.length === 0) {
-    lines.push('- Nothing right now.');
-  }
-  for (const pr of facts.ready) lines.push(`- Ready for review: ${pr.id}${pr.prUrl ? ` — ${pr.prUrl}` : ''}`);
-  for (const pr of facts.needsHuman) lines.push(`- Draft, needs a human: ${pr.id}${pr.prUrl ? ` — ${pr.prUrl}` : ''}${pr.reason ? ` — ${pr.reason}` : ''}`);
-  for (const pr of facts.waiting) lines.push(`- Still waiting: ${pr.id}${pr.prUrl ? ` — ${pr.prUrl}` : ''}${pr.reason ? ` — ${pr.reason}` : ''}`);
-  lines.push('');
-  lines.push('What went wrong:');
-  if (facts.whatWentWrong.length === 0) lines.push('- Nothing broke: every job that reached the crew was proven or is waiting.');
-  for (const item of facts.whatWentWrong) lines.push(`- ${item}`);
-  lines.push('');
-  lines.push('Learned tonight:');
-  const fixes = facts.learned?.fixes ?? [];
-  const lessons = facts.learned?.lessons ?? [];
-  if (fixes.length === 0 && lessons.length === 0) lines.push('- Nothing new was stored in memory.');
-  for (const f of fixes) {
-    const bump = f.from && f.to ? `${f.from} → ${f.to}` : f.to ? `→ ${f.to}` : '';
-    lines.push(`- Fix hint: ${f.package}${bump ? ` ${bump}` : ''} in ${f.repo} — ${f.summary}`);
-  }
-  for (const l of lessons) lines.push(`- Lesson for ${l.repo}${l.pr !== null && l.pr !== undefined ? ` (PR #${l.pr})` : ''}: ${l.content}`);
-  lines.push('');
-  return `${lines.join('\n')}`;
+  lines.push(`- Tirion sessions: ${facts.tirionSessions} · Tirion spend: ${facts.tirionCostText} · CI minutes waited: ${facts.ciMinutes} · shift length: ${facts.shift.text}`);
+  return lines;
 }
 
 const escapeHtml = (text) =>
@@ -496,38 +858,65 @@ const escapeHtml = (text) =>
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 
-/** A self-contained one-page HTML version of the morning report. */
+// Short link text: "PR #12" for a pull request, else the URL itself.
+const linkify = (escaped) =>
+  escaped.replace(/https?:\/\/[^\s<()]*[^\s<().,;:!?]/g, (url) => {
+    const pr = /\/pull\/(\d+)$/.exec(url);
+    return `<a href="${url}">${pr ? `PR #${pr[1]}` : url}</a>`;
+  });
+
+/**
+ * A self-contained one-page HTML dashboard of the morning report: big numbers
+ * from the facts, then the report's sections (the night diary as a timeline).
+ * No external files or scripts; every piece of text is escaped. Works on a phone.
+ */
 export function renderHtml(markdown, facts) {
+  if (facts?.view) return dashboardHtml(facts);
   const body = [];
-  let list = false;
-  const closeList = () => {
-    if (list) {
-      body.push('</ul>');
-      list = false;
-    }
+  const open = [];
+  const closeTo = (depth) => {
+    while (open.length > depth) body.push(open.pop());
   };
+  let section = '';
   for (const raw of String(markdown ?? '').split('\n')) {
     const line = raw.trimEnd();
-    if (line.startsWith('- ')) {
-      if (!list) {
-        body.push('<ul>');
-        list = true;
+    const item = /^( *)- (.*)$/.exec(line);
+    if (item) {
+      const depth = item[1].length >= 2 ? 2 : 1;
+      if (open.length < depth) {
+        // A nested list goes inside the item before it.
+        if (depth === 2 && body.at(-1)?.endsWith('</li>')) body[body.length - 1] = body.at(-1).slice(0, -'</li>'.length);
+        body.push(depth === 1 && section === 'Night diary' ? '<ul class="timeline">' : '<ul>');
+        open.push(depth === 2 ? '</ul></li>' : '</ul>');
       }
-      const item = escapeHtml(line.slice(2)).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}">${url}</a>`);
-      body.push(`<li>${item}</li>`);
+      closeTo(depth);
+      body.push(`<li>${linkify(escapeHtml(item[2]))}</li>`);
       continue;
     }
-    closeList();
+    closeTo(0);
     if (line === '') continue;
-    const heading = /^(Needs you|What went wrong|Learned tonight):$/.test(line);
-    if (heading) body.push(`<h2>${escapeHtml(line)}</h2>`);
-    else if (isReportOpening(line)) body.push(`<p class="lead">${escapeHtml(line)}</p>`);
-    else if (line.startsWith('  ')) body.push(`<p class="repo">${escapeHtml(line.trim())}</p>`);
-    else body.push(`<p>${escapeHtml(line.replace(/^#+\s*/, ''))}</p>`);
+    const heading = /^(Needs you|What went wrong|Night diary|Learned tonight|Details):$/.exec(line);
+    if (heading) {
+      section = heading[1];
+      body.push(`<h2>${escapeHtml(line)}</h2>`);
+    } else if (isReportOpening(line)) body.push(`<p class="lead">${escapeHtml(line)}</p>`);
+    else if (line.startsWith('  ')) body.push(`<p class="repo">${linkify(escapeHtml(line.trim()))}</p>`);
+    else body.push(`<p>${linkify(escapeHtml(line.replace(/^#+\s*/, '')))}</p>`);
   }
-  closeList();
+  closeTo(0);
+  const tiles = facts?.result
+    ? [
+        [facts.result.ready, 'ready'],
+        [facts.result.gaveUp, 'gave up'],
+        [facts.result.toReview, 'PRs to review'],
+        [facts.tirionCostText ?? 'unknown', 'Tirion cost'],
+        [facts.shift?.text ?? '', 'shift'],
+      ]
+    : [];
+  const stats = tiles.length > 0 ? `<div class="stats">${tiles.map(([n, label]) => `<div class="stat"><b>${escapeHtml(n)}</b><span>${escapeHtml(label)}</span></div>`).join('')}</div>` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -538,6 +927,14 @@ export function renderHtml(markdown, facts) {
   :root { color-scheme: light; }
   body { margin: 0; padding: 40px 20px; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: #f5f4ef; color: #1d2330; }
   main { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #ddd8cc; border-radius: 14px; padding: 34px 38px; box-shadow: 0 10px 30px rgba(20, 25, 40, .06); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin: 18px 0 8px; }
+  .stat { background: #faf8f1; border: 1px solid #ece8dd; border-radius: 10px; padding: 12px; text-align: center; }
+  .stat b { display: block; font-size: 30px; line-height: 1.1; }
+  .stat span { color: #6b6455; font-size: 13px; }
+  .timeline { list-style: none; padding-left: 14px; border-left: 3px solid #d4a72c; }
+  .timeline li { position: relative; padding-left: 8px; }
+  .timeline li::before { content: ""; position: absolute; left: -22px; top: .55em; width: 11px; height: 11px; border-radius: 50%; background: #d4a72c; }
+  @media (max-width: 560px) { body { padding: 12px 8px; } main { padding: 18px 16px; border-radius: 10px; } .stat b { font-size: 24px; } }
   .lead { font-size: 19px; font-weight: 650; margin-top: 0; }
   h2 { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: #6b6455; margin: 28px 0 8px; border-top: 1px solid #ece8dd; padding-top: 16px; }
   .repo { background: #faf8f1; border-left: 3px solid #d4a72c; padding: 8px 12px; margin: 6px 0; border-radius: 0 8px 8px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
@@ -551,9 +948,106 @@ export function renderHtml(markdown, facts) {
 <body>
 <main>
 <h1 style="display:none">Morning report ${escapeHtml(facts?.date ?? '')}</h1>
+${body.length > 0 && body[0].startsWith('<p class="lead">') ? body.shift() : ''}
+${stats}
 ${body.join('\n')}
 </main>
 <footer>Upgrade Night Crew · every number computed from the night's ledger and log</footer>
+</body>
+</html>
+`;
+}
+
+const prLink = (item) => (/^https:\/\//.test(item.prUrl ?? '') ? ` <a class="pr" href="${escapeHtml(item.prUrl)}">PR ${escapeHtml(item.prNumber ?? 'link')}</a>` : '');
+
+/**
+ * The morning report as one self-contained page: a night-blue header fading
+ * into a sunrise, big numbers, a card per PR, the diary as a timeline, and the
+ * rest in closed <details>. No scripts or external files; all text is escaped.
+ */
+function dashboardHtml(facts) {
+  const v = facts.view;
+  const c = facts.counts;
+  const md = renderTemplate(facts);
+  const tiles = [
+    [c.ready, 'ready', c.baseRepairs > 0 ? `${c.upgradesReady} upgrades + ${c.baseRepairs} base` : ''],
+    [c.beatUs, 'beat us', c.basesFailed > 0 ? `${c.upgradesFailed} upgrades + ${c.basesFailed} base${c.basesFailed === 1 ? '' : 's'}` : ''],
+    [facts.tirionCostKnown ? facts.tirionCostText : '?', 'Tirion cost', ''],
+    [facts.shift?.text ?? '', 'on shift', ''],
+  ];
+  const stats = tiles.map(([n, label, sub]) => `<div class="stat"><b>${escapeHtml(n)}</b><span>${escapeHtml(label)}</span>${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</div>`).join('');
+  const cards = v.list.length === 0 ? '<p class="empty">Nothing is ready for review this time.</p>' : v.list.map((item) => `<li class="card ${escapeHtml(item.kind)}"><b>${escapeHtml(item.label)}</b>${item.packages ? ` <span>${escapeHtml(item.packages)}</span>` : ''}<p>${escapeHtml(doneText(item))}.${prLink(item)}</p></li>`).join('\n');
+  const highlights = [
+    v.star ? `<li><b>⭐ Star of the night</b> ${escapeHtml(v.star)}</li>` : '',
+    v.villain ? `<li><b>🦹 Villain of the night</b> ${escapeHtml(v.villain)}</li>` : '',
+    v.caught ? `<li><b>🕵️ Caught at ${escapeHtml(v.caught.time)}</b> ${escapeHtml(v.caught.text)}</li>` : '',
+  ].filter(Boolean);
+  const diary = v.diary.map((d) => `<li><time>${escapeHtml(d.time)}</time> <span class="emoji">${escapeHtml(d.emoji)}</span> <i>${escapeHtml(d.agent)}</i> ${escapeHtml(d.text)}</li>`).join('\n');
+  const beat = v.beat.length === 0 ? '<p>Nothing beat us: every job that reached the crew was proven or is waiting.</p>' : `<table><thead><tr><th>Repo</th><th>How many</th><th>Why</th></tr></thead><tbody>${v.beat.map((r) => `<tr><td>${escapeHtml(r.repo)}</td><td>${r.count}</td><td>${escapeHtml(r.why)}</td></tr>`).join('')}</tbody></table>`;
+  // The closed blocks of the markdown, as native <details> (lines escaped one by one).
+  const blocks = [];
+  const re = /<details><summary>([^<]*)<\/summary>\n\n([\s\S]*?)\n\n<\/details>/g;
+  for (const m of md.matchAll(re)) {
+    const lines = m[2].split('\n').filter((l) => !l.startsWith('```'));
+    blocks.push(`<details><summary>${escapeHtml(m[1])}</summary><ul>${lines.map((l) => `<li>${linkify(escapeHtml(l.replace(/^\s*(?:- |\d+\. )/, '')))}</li>`).join('')}</ul></details>`);
+  }
+  const notes = v.notes.map((n) => `<p class="note">${escapeHtml(n)}</p>`).join('');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morning report — ${escapeHtml(facts.night ?? facts.date ?? '')}</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2330; background: linear-gradient(180deg, #0b1633 0, #1d3466 260px, #f3b27a 520px, #fde6c8 760px, #fff7ec 1100px) no-repeat, #fff7ec; min-height: 100vh; }
+  header { color: #f4f1ff; padding: 36px 20px 18px; max-width: 820px; margin: 0 auto; }
+  header h1 { font-size: 26px; margin: 0 0 6px; }
+  header p { margin: 0; color: #c9d3f2; }
+  main { max-width: 820px; margin: 0 auto; padding: 0 20px 40px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 10px 0 18px; }
+  .stat { background: rgba(255, 255, 255, .92); border-radius: 14px; padding: 14px; text-align: center; box-shadow: 0 6px 20px rgba(10, 20, 50, .18); }
+  .stat b { display: block; font-size: 38px; line-height: 1.1; }
+  .stat span { display: block; color: #5b5446; font-weight: 600; }
+  .stat small { color: #8a7f6a; }
+  section { background: rgba(255, 255, 255, .9); border-radius: 14px; padding: 18px 20px; margin: 14px 0; box-shadow: 0 4px 16px rgba(80, 50, 20, .08); }
+  h2 { font-size: 18px; margin: 0 0 10px; }
+  .note { background: #fff3d6; border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+  .cards { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .card { border: 1px solid #efe4d2; border-left: 5px solid #e6a04a; border-radius: 10px; padding: 10px 12px; }
+  .card.base { border-left-color: #3b6fd8; } .card.tirion { border-left-color: #2f9e5b; } .card.human, .card.waiting { border-left-color: #c2554a; }
+  .card span { color: #6b6455; } .card p { margin: 4px 0 0; }
+  .pr { white-space: nowrap; font-weight: 600; }
+  .highlights { list-style: none; padding: 0; margin: 0; } .highlights li { margin: 8px 0; }
+  .timeline { list-style: none; margin: 0; padding-left: 16px; border-left: 3px solid #e6a04a; }
+  .timeline li { position: relative; margin: 10px 0; padding-left: 6px; }
+  .timeline li::before { content: ""; position: absolute; left: -24px; top: .5em; width: 13px; height: 13px; border-radius: 50%; background: #e6a04a; border: 2px solid #fff; }
+  time { font-variant-numeric: tabular-nums; font-weight: 700; }
+  i { color: #6b6455; }
+  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #efe4d2; vertical-align: top; } td:nth-child(2) { text-align: right; }
+  details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; } details ul { padding-left: 20px; } details li { overflow-wrap: anywhere; font-size: 14px; }
+  a { color: #0b63c5; }
+  footer { text-align: center; color: #8a7f6a; font-size: 12px; padding-bottom: 24px; }
+  @media (max-width: 560px) { header { padding: 22px 14px 10px; } header h1 { font-size: 21px; } main { padding: 0 10px 24px; } section { padding: 14px; } .stat b { font-size: 28px; } .stats { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>${escapeHtml(v.opening.replaceAll('**', ''))}</h1><p>${escapeHtml(v.sentence)}</p></header>
+<main>
+<div class="stats">${stats}</div>
+${notes}
+<section><h2>☕ Your coffee-break list</h2><ul class="cards">
+${cards}
+</ul></section>
+${highlights.length > 0 ? `<section><h2>⭐ Star and villain</h2><ul class="highlights">${highlights.join('')}</ul></section>` : ''}
+${diary ? `<section><h2>📓 Night diary</h2><ul class="timeline">
+${diary}
+</ul></section>` : ''}
+<section><h2>💥 What beat us</h2>${beat}</section>
+<section><h2>More</h2>${blocks.join('\n')}</section>
+</main>
+<footer>Upgrade Night Crew · every number computed from the night's ledger, log and state</footer>
 </body>
 </html>
 `;
@@ -620,7 +1114,10 @@ export async function report(options = {}) {
       learned = { fixes: [], lessons: [] };
     }
   }
-  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null, demo: options.demo === true, startedAt });
+  // The queue names each job's packages and versions (Needs you) and the upgrades a failed base held back.
+  const queued = options.queue ?? (await readJson(queuePath(), []));
+  const queue = Array.isArray(queued) ? queued : [];
+  const facts = computeFacts({ night, date, ledger, logEvents, states, learned, repoNames, endedAt: options.endedAt ?? null, stopped: options.stopped ?? null, demo: options.demo === true, startedAt, queue });
 
   let text = null;
   let why = '';
@@ -657,9 +1154,12 @@ export async function report(options = {}) {
   const htmlPath = path.join(dir, 'morning-report.html');
   const { writeFile } = await import('node:fs/promises');
   await writeFile(mdPath, `${text}\n`, 'utf8');
-  await writeFile(htmlPath, renderHtml(text, facts), 'utf8');
+  // The dashboard is built from the facts; model prose gets the plain page of its own text.
+  await writeFile(htmlPath, renderHtml(text, usedTemplate ? facts : { ...facts, view: undefined }), 'utf8');
   logger('reporter', `wrote runs/${folder}/morning-report.md and morning-report.html (${usedTemplate ? 'template' : 'model'})`);
-  return { ...facts, reportText: text, usedTemplate };
+  // REPORT_REPO (off by default): publish the markdown once per shift; never throws, never waits long.
+  const reportUrl = options.publish === false ? null : await publishReport({ folder, markdown: `${text}\n`, env: options.env ?? process.env, gh: options.publishGh ?? null, logger, root: options.runsDir ?? runsDir() });
+  return { ...facts, reportText: text, usedTemplate, reportUrl };
 }
 
 async function main(argv) {
