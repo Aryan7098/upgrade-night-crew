@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morning report — 2026-12-23</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 40px 20px; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: #f5f4ef; color: #1d2330; }
+  main { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #ddd8cc; border-radius: 14px; padding: 34px 38px; box-shadow: 0 10px 30px rgba(20, 25, 40, .06); }
+  .lead { font-size: 19px; font-weight: 650; margin-top: 0; }
+  h2 { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: #6b6455; margin: 28px 0 8px; border-top: 1px solid #ece8dd; padding-top: 16px; }
+  .repo { background: #faf8f1; border-left: 3px solid #d4a72c; padding: 8px 12px; margin: 6px 0; border-radius: 0 8px 8px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  p { margin: 6px 0; }
+  ul { margin: 4px 0 0; padding-left: 22px; }
+  li { margin: 5px 0; overflow-wrap: anywhere; }
+  a { color: #0b63c5; }
+  footer { max-width: 760px; margin: 16px auto 0; color: #8a8476; font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<h1 style="display:none">Morning report 2026-12-23</h1>
+<p class="lead">Good morning. Shift 22:30 → 08:30 (9h 59m), 6 repos, 19 red Dependabot PRs.</p>
+<p>The end time changed from 05:30 to 08:30 at 23:46.</p>
+<p class="repo">passport-saml: 5 red PRs; base CI healthy; 1 went green with no code change; 1 fixed by Tirion and proven; 3 gave up.</p>
+<p class="repo">leasot: 1 red PR; base CI healthy; 1 gave up.</p>
+<p class="repo">client_js: not checked this shift; base CI gave-up.</p>
+<p class="repo">pino-caller: 7 red PRs; base CI no-ci; 7 gave up.</p>
+<p class="repo">mercurius-federation: not checked this shift; base CI fixed (needs a human: drops Node 20, https://github.com/Aryan7098/mercurius-federation/pull/2).</p>
+<p class="repo">awesome-typescript-examples: 6 red PRs; base CI fixed (https://github.com/Aryan7098/awesome-typescript-examples/pull/2); 5 went green with no code change; 1 gave up.</p>
+<p class="repo">13 code breaks handed to Tirion: 1 fixed and proven on CI + SonarQube gate · 12 gave up (see below)</p>
+<p class="repo">2 base fixes (2 by Tirion); 5 PRs went green from the base fix alone.</p>
+<p class="repo">SonarQube sent 0 fixes back; the Gatekeeper rejected 2 changes by diff policy.</p>
+<p class="repo">Reviewer (a second Tirion session): 3 approved, 2 rejected, 0 skipped.</p>
+<p class="repo">passport-saml#1004@0542089: rejected</p>
+<p class="repo">leasot#343@83ec6ff: approved</p>
+<p class="repo">passport-saml#994@a40e467: approved</p>
+<p class="repo">passport-saml#993@c65bb98: rejected</p>
+<p class="repo">awesome-typescript-examples#13@cdd2e48: approved</p>
+<p class="repo">Tirion spend: $9.58 · CI minutes waited: 317 · shift length: 9h 59m</p>
+<h2>Needs you:</h2>
+<ul>
+<li>Ready for review: awesome-typescript-examples#base@2026-12-22 — <a href="https://github.com/Aryan7098/awesome-typescript-examples/pull/2">https://github.com/Aryan7098/awesome-typescript-examples/pull/2</a></li>
+<li>Ready for review: awesome-typescript-examples#19@39db280 — <a href="https://github.com/Aryan7098/awesome-typescript-examples/pull/3">https://github.com/Aryan7098/awesome-typescript-examples/pull/3</a></li>
+<li>Ready for review: passport-saml#996@7bcf03a — <a href="https://github.com/Aryan7098/passport-saml/pull/7">https://github.com/Aryan7098/passport-saml/pull/7</a></li>
+<li>Ready for review: awesome-typescript-examples#17@0708234 — <a href="https://github.com/Aryan7098/awesome-typescript-examples/pull/4">https://github.com/Aryan7098/awesome-typescript-examples/pull/4</a></li>
+<li>Ready for review: awesome-typescript-examples#15@24dc416 — <a href="https://github.com/Aryan7098/awesome-typescript-examples/pull/5">https://github.com/Aryan7098/awesome-typescript-examples/pull/5</a></li>
+<li>Ready for review: passport-saml#994@a40e467 — <a href="https://github.com/Aryan7098/passport-saml/pull/9">https://github.com/Aryan7098/passport-saml/pull/9</a></li>
+<li>Ready for review: awesome-typescript-examples#14@2ead471 — <a href="https://github.com/Aryan7098/awesome-typescript-examples/pull/6">https://github.com/Aryan7098/awesome-typescript-examples/pull/6</a></li>
+<li>Ready for review: awesome-typescript-examples#11@4c0074c — <a href="https://github.com/Aryan7098/awesome-typescript-examples/pull/8">https://github.com/Aryan7098/awesome-typescript-examples/pull/8</a></li>
+</ul>
+<h2>What went wrong:</h2>
+<ul>
+<li>passport-saml#1004@0542089: gave up after 3 attempts — still failing after 3 Tirion attempts: Error [ERR_REQUIRE_ESM]: require() of ES Module /home/runner/work/passport-saml/passport-saml/node_modules/mocha/lib/cli/parse-args.js from…</li>
+<li>leasot#343@83ec6ff: gave up after 3 attempts — still failing after 3 Tirion attempts: changes files outside src, lib, tests, spec, config and .github/workflows: tools/typedoc/package.json</li>
+<li>pino-caller#206@8209876: gave up after 3 attempts — still failing after 3 Tirion attempts: TypeError: Key &quot;rules&quot;: Key &quot;@stylistic/func-call-spacing&quot;: Could not find &quot;func-call-spacing&quot; in plugin &quot;@stylistic&quot;.</li>
+<li>pino-caller#204@90e0201: gave up after 3 attempts — still failing after 3 Tirion attempts:</li>
+<li>passport-saml#995@d1ae8eb: gave up after 3 attempts — still failing after 3 Tirion attempts: 54:63 error Expected &quot;done&quot; callback to be handled mocha/handle-done-callback</li>
+<li>pino-caller#203@6fd71ff: gave up after 1 attempt — I'm finishing a check of the workflow and test setup to see whether anything depends on setup-node behaviour that v7 changed.</li>
+<li>pino-caller#200@2abe5db: gave up after 1 attempt — I made no changes.</li>
+<li>passport-saml#993@c65bb98: gave up after 3 attempts — still failing after 3 Tirion attempts: ✖ ERROR: TypeError: Cannot read properties of undefined (reading 'run')</li>
+<li>pino-caller#198@573196f: gave up after 3 attempts — still failing after 3 Tirion attempts:</li>
+<li>awesome-typescript-examples#13@cdd2e48: gave up after 3 attempts — still failing after 3 Tirion attempts: changes files outside src, lib, tests, spec, config and .github/workflows: jest.esm-transformer.js</li>
+<li>pino-caller#197@3df7eae: gave up after 3 attempts — still failing after 3 Tirion attempts:</li>
+<li>pino-caller#195@e8de42b: gave up after 1 attempt — I didn't change anything.</li>
+<li>pino-caller#base@2026-12-22: no-ci — no CI ran: enable Actions on the fork</li>
+</ul>
+<h2>Learned tonight:</h2>
+<ul>
+<li>Fix hint: brace-expansion 1.1.11 → 1.1.21 in awesome-typescript-examples — no code change needed</li>
+<li>Fix hint: @types/node 18.19.130 → 26.6.3 in passport-saml — no code change needed</li>
+<li>Fix hint: js-yaml 3.14.1 → 3.15.2 in awesome-typescript-examples — no code change needed</li>
+<li>Fix hint: browserslist 4.21.9 → 4.28.8 in awesome-typescript-examples — no code change needed</li>
+<li>Fix hint: chai 4.5.0 → 6.3.0 in passport-saml — chai 6 is ESM-only, and on Node 18 the CommonJS test files compiled by ts-node can't require() it.</li>
+<li>Fix hint: qs 6.11.0 → 6.16.0 in awesome-typescript-examples — no code change needed</li>
+<li>Fix hint: express 4.18.2 → 5.2.1 in awesome-typescript-examples — no code change needed</li>
+<li>Fix hint: body-parser 1.20.1 → 1.20.6 in awesome-typescript-examples — no code change needed</li>
+<li>Fix hint: express 4.18.2 → 4.22.2 in awesome-typescript-examples — no code change needed</li>
+</ul>
+</main>
+<footer>Upgrade Night Crew · every number computed from the night's ledger and log</footer>
+</body>
+</html>
