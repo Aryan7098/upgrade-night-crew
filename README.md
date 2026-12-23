@@ -5,9 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-brightgreen.svg)](package.json)
 
-**Your Dependabot pull requests went red. This crew fixes them overnight and leaves you a report in the morning.**
+**Your Dependabot pull requests went red. This crew works on them overnight and leaves you a report in the morning.**
 
-Dependabot opens upgrade PRs. Some go red because the new version broke the code, and they can sit there for months. For each red Dependabot (or Renovate) PR, the crew works out why it fails, asks Tirion to fix it on a separate `night-shift/` branch (in your fork, or in your own repo), and checks the fix with the project's own GitHub Actions CI, a second Tirion session and SonarQube. **It never merges anything. You do.**
+Dependabot opens upgrade PRs. Some go red because the new version broke the code, and they can sit there for months. For each red Dependabot (or Renovate) PR, the crew works out why it fails, asks Tirion to fix broken code on a separate `night-shift/` branch (in your fork, or in your own repo), and checks the fix with the project's own GitHub Actions CI, a second Tirion session and SonarQube. **It never merges anything. You do.**
 
 <a href="https://youtu.be/UWnpmSXrvqU"><img src="docs/video.jpg" width="560" alt="Watch the demo video: Upgrade Night Crew does it while you sleep"></a>
 
@@ -295,7 +295,7 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 ## Tools used
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
-- **Claude Code**: planning, prompts, review and debugging, thirteen commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, the proof list with the session links, two more proof lines, three for the tools overview with its pictures, and one for the refused fixes and the folded manual), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+- **Claude Code**: planning, prompts, review and debugging, fourteen commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, the 23 December run, the proof list with the session links, two more proof lines, three for the tools overview with its pictures, and two for the refused fixes and the folded manual), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.
