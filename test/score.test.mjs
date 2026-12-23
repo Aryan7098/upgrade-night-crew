@@ -146,7 +146,7 @@ describe('results.json and eval.json from a shift', () => {
     const line = "🎯 Omega's score: 0 of 1 ready result has full proof; 2 of 2 jobs ended with a real test answer.";
     assert.equal(facts.omegaScore, line);
     assert.ok(readFileSync(path.join(dir, 'morning-report.md'), 'utf8').includes(`\n${line}\n`));
-    assert.ok(readFileSync(path.join(dir, 'morning-report.html'), 'utf8').includes(`<p class="note score">🎯 Omega&#39;s score:`));
+    assert.ok(readFileSync(path.join(dir, 'morning-report.html'), 'utf8').includes(`<p class="score">Omega&#39;s score: 0 of 1 ready result has full proof;`));
     const { renderDiscordReport } = await import('../src/crew.mjs');
     assert.ok(!renderDiscordReport(facts).includes('Omega'));
   });

@@ -435,8 +435,8 @@ export function ciJobCounts(repo, sha, logEvents) {
   if (all) return { passed: Number(all[1]), failed: 0, cancelled: 0, total: Number(all[1]) };
   const total = /of (\d+) jobs/.exec(rest);
   if (!total) return empty;
-  const failed = Number(/(\d+) failed/.exec(rest)?.[1] ?? 0);
-  const cancelled = Number(/(\d+) cancelled/.exec(rest)?.[1] ?? 0);
+  const failed = Number(/(\d{1,6}) failed/.exec(rest)?.[1] ?? 0);
+  const cancelled = Number(/(\d{1,6}) cancelled/.exec(rest)?.[1] ?? 0);
   // The older "1 of 10 jobs failed" form.
   const older = /^(\d+) of (\d+) jobs failed/.exec(rest);
   const failedAll = older ? Number(older[1]) : failed;
@@ -621,7 +621,7 @@ function needsYouLines(ctx, list) {
     const packages = base ? '' : packagesOf(entry.id, ctx);
     const text = `${labelOf(entry.id)}: ${packages ? `${packages}, ` : ''}${done}`;
     const prNumber = /\/pull\/(\d+)$/.exec(entry.prUrl ?? '')?.[1] ?? null;
-    return { id: entry.id, base, kind, label: labelOf(entry.id), packages, done, tries, approved: review === 'approved', readyDependents, prUrl: entry.prUrl ?? null, prNumber, text };
+    return { id: entry.id, base, kind, label: labelOf(entry.id), packages, done, tries, approved: review === 'approved', readyDependents, dependents: dependents.length, prUrl: entry.prUrl ?? null, prNumber, text };
   });
   const rank = { base: 0, tirion: 1, green: 2, human: 3, waiting: 4 };
   return lines.map((l, i) => [l, i]).sort(([a, i], [b, j]) => (a.base ? 0 : rank[a.kind]) - (b.base ? 0 : rank[b.kind]) || i - j).map(([l]) => l);
@@ -825,7 +825,9 @@ export function isReportOpening(text) {
 export function visibleLines(markdown) {
   let inside = false;
   let count = 0;
-  for (const line of String(markdown ?? '').replace(/\n+$/, '').split('\n')) {
+  let text = String(markdown ?? '');
+  while (text.endsWith('\n')) text = text.slice(0, -1);
+  for (const line of text.split('\n')) {
     if (line.startsWith('<details')) {
       count += 1;
       inside = true;
@@ -845,7 +847,7 @@ export function listLine(item) {
 /** What the crew did for a PR: "fixed by Tirion in 1 attempt", "base CI repaired by Tirion; merge it first, ...". */
 export function doneText(item) {
   if (item.kind !== 'base') return item.done;
-  return `${item.done.replace(/;.*$/, '')}; merge it first${item.readyDependents > 0 ? `, ${plural(item.readyDependents, 'ready upgrade')} build${item.readyDependents === 1 ? 's' : ''} on it` : ''}`;
+  return `${item.done.split(';')[0]}; merge it first${item.readyDependents > 0 ? `, ${plural(item.readyDependents, 'ready upgrade')} build${item.readyDependents === 1 ? 's' : ''} on it` : ''}`;
 }
 const details = (summary, lines) => [`<details><summary>${summary}</summary>`, '', ...lines, '', '</details>'];
 
@@ -1052,34 +1054,44 @@ ${body.join('\n')}
 export const PROJECT_URL = 'https://github.com/Aryan7098/upgrade-night-crew';
 
 /**
- * The page's colours. Every piece of text sits on an opaque colour from this list
- * (cards, notes, the night band behind the header, the footer), never on the
- * night-to-sunrise gradient itself, so each pair below is the real contrast.
+ * The punch-clock page's colours: a factory wall over a dark dado, buff time
+ * cards, violet punch ink and red stamps. Text only ever sits on one of these
+ * opaque colours (a gradient only runs between two of them), so each pair below
+ * is the real contrast.
  */
 export const PAGE_COLORS = Object.freeze({
-  ink: '#1d2330',
-  muted: '#5b5446',
-  link: '#0b4fa0',
-  card: '#ffffff',
-  note: '#fff3d6',
-  night: '#0b1633',
-  dusk: '#1d3466',
-  skyText: '#f4f1ff',
-  skySub: '#c9d3f2',
-  page: '#fff7ec',
+  ink: '#17231f',
+  wall: '#b7c8b8',
+  wallTop: '#c3d2c3',
+  dado: '#1f3f38',
+  deep: '#142b26',
+  buff: '#ecdba4',
+  // A touch lighter than the sample's #d9c583, so the red stamp keeps 4.5:1 at the bottom of a card.
+  buff2: '#e2cf90',
+  punch: '#37318c',
+  red: '#a92018',
+  paper: '#f3f1e4',
+  cardNote: '#4c421f',
+  onDado: '#eef3ea',
+  footer: '#d9e4da',
 });
 /** [text, background, where]: each must reach 4.5:1. */
 export const PAGE_CONTRAST = Object.freeze([
-  ['ink', 'card', 'card text'],
-  ['muted', 'card', 'labels in cards'],
-  ['link', 'card', 'links in cards'],
-  ['ink', 'note', 'notes'],
-  ['skyText', 'night', 'heading, top of the night band'],
-  ['skyText', 'dusk', 'heading, bottom of the night band'],
-  ['skySub', 'night', 'sentence, top of the night band'],
-  ['skySub', 'dusk', 'sentence, bottom of the night band'],
-  ['muted', 'page', 'footer'],
-  ['link', 'page', 'footer links'],
+  ['ink', 'wallTop', 'heading, top of the wall'],
+  ['ink', 'wall', 'heading, bottom of the wall; star, villain and caught'],
+  ['punch', 'wallTop', 'score stamp, top of the wall'],
+  ['punch', 'wall', 'score stamp, bottom of the wall'],
+  ['ink', 'paper', 'notes, PR labels, what beat us, details'],
+  ['red', 'paper', 'failure counts'],
+  ['ink', 'buff', 'time cards and the diary'],
+  ['ink', 'buff2', 'bottom of a time card'],
+  ['punch', 'buff', 'punched numbers and packages'],
+  ['punch', 'buff2', 'Fixed stamp, bottom of a card'],
+  ['red', 'buff', 'Beat us on the clock card'],
+  ['red', 'buff2', 'Merge first stamp, bottom of a card'],
+  ['cardNote', 'buff', 'small print on the clock card'],
+  ['onDado', 'dado', 'coffee-break heading and count'],
+  ['footer', 'dado', 'footer'],
 ]);
 
 /** "Good morning! 8 ready, 14 beat us, $9.58, 9h 59m": the page's description, from the facts. */
@@ -1089,111 +1101,297 @@ export function pageSummary(facts) {
   return `${facts.greeting ?? 'Hello'}! ${c.ready ?? 0} ready, ${c.beatUs ?? 0} beat us, ${cost}, ${facts.shift?.text ?? '0h 00m'}`;
 }
 
-const prLink = (item) => (/^https:\/\//.test(item.prUrl ?? '') ? ` <a class="pr" href="${escapeHtml(item.prUrl)}">PR ${escapeHtml(item.prNumber ?? 'link')}</a>` : '');
 
-/**
- * The morning report as one self-contained page: a night-blue header fading
- * into a sunrise, big numbers, a card per PR, the diary as a timeline, and the
- * rest in closed <details>. No scripts or external files; all text is escaped.
- */
-function dashboardHtml(facts) {
-  const v = facts.view;
-  const c = facts.counts;
-  const md = renderTemplate(facts);
-  const tiles = [
-    [c.ready, 'ready', c.baseRepairs > 0 ? `${c.upgradesReady} upgrades + ${c.baseRepairs} base` : ''],
-    [c.beatUs, 'beat us', c.basesFailed > 0 ? `${c.upgradesFailed} upgrades + ${c.basesFailed} base${c.basesFailed === 1 ? '' : 's'}` : ''],
-    [facts.tirionCostKnown ? facts.tirionCostText : '?', 'Tirion cost', ''],
-    [facts.shift?.text ?? '', 'on shift', ''],
+// ---------------------------------------------------------------------------
+// The page: a factory punch clock with stamped time cards. Small builders, each
+// escaping its own text; no scripts, no external files, no url().
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const INK = PAGE_COLORS.ink;
+const known = (value) => (value === null || value === undefined || value === '' ? '?' : String(value));
+const capitalize = (text) => {
+  const s = String(text ?? '');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+/** "2026-12-22" -> "22 Dec 2026", else "?". */
+function shiftDateText(night) {
+  const parts = String(night ?? '').split('-').map(Number);
+  const [y, m, d] = parts;
+  if (parts.length !== 3 || !Number.isInteger(y) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return '?';
+  return d + ' ' + MONTHS[m - 1] + ' ' + y;
+}
+
+/** The clock's hand angles for "HH:MM" ({hour, minute} in degrees), or null when the time is unknown. */
+export function clockHands(time) {
+  const parts = String(time ?? '').split(':');
+  if (parts.length !== 2 || parts[0] === '' || parts[1] === '') return null;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return { hour: (h % 12) * 30 + m / 2, minute: m * 6 };
+}
+
+const coord = (n) => {
+  const r = Math.round(n * 10) / 10;
+  return (r === 0 ? 0 : r).toFixed(1);
+};
+
+function dialTicks() {
+  const ticks = [];
+  for (let i = 0; i < 60; i += 1) {
+    const major = i % 5 === 0;
+    ticks.push('<path d="' + (major ? 'M0-86V-95' : 'M0-90V-95') + '" transform="rotate(' + i * 6 + ')" stroke-width="' + (major ? '3.5' : '1') + '"/>');
+  }
+  return '<g stroke="' + INK + '">' + ticks.join('') + '</g>';
+}
+
+function dialNumbers() {
+  const numbers = [];
+  for (let h = 1; h <= 12; h += 1) {
+    const a = (h * Math.PI) / 6;
+    numbers.push('<text x="' + coord(70 * Math.sin(a)) + '" y="' + coord(7 - 70 * Math.cos(a)) + '">' + h + '</text>');
+  }
+  return numbers.join('');
+}
+
+function dialHands(time) {
+  const hands = clockHands(time);
+  if (!hands) return '';
+  return '<g stroke="' + INK + '" stroke-linecap="round"><path d="M0 12V-48" stroke-width="8" transform="rotate(' + hands.hour + ')"/><path d="M0 16V-78" stroke-width="5" transform="rotate(' + hands.minute + ')"/></g>';
+}
+
+/** The 3D clock box: a drawing only, hidden from screen readers. Its hands show when the shift ended. */
+function clockBox(endTime) {
+  const svg = '<svg viewBox="-108 -108 216 216">' + dialTicks() + dialNumbers() + dialHands(endTime) + '<circle r="7" fill="' + PAGE_COLORS.red + '"/></svg>';
+  return '<div class="box" aria-hidden="true"><div class="f top"></div><div class="f sideL"></div><div class="f side"></div><div class="f front"><div class="dial">' + svg + '</div><div class="slot"></div></div></div>';
+}
+
+const splitLine = (label, upgrades, bases) => label + ': ' + plural(upgrades, 'upgrade') + ' + ' + plural(bases, 'base') + '.';
+
+/** The time card that comes out of the clock: real numbers, "?" for what is not known. */
+function clockCard(facts) {
+  const c = facts.counts ?? {};
+  const shift = facts.shift ?? {};
+  const timed = Boolean(shift.startTime && shift.endTime);
+  const rows = [
+    ['In', known(shift.startTime), ''],
+    ['Out', known(shift.endTime), ''],
+    ['On shift', timed ? known(shift.text) : '?', ''],
+    ['Tirion cost', facts.tirionCostKnown ? known(facts.tirionCostText) : '?', ''],
+    ['Ready', known(c.ready), ''],
+    ['Beat us', known(c.beatUs), ' class="no"'],
   ];
-  const stats = tiles.map(([n, label, sub]) => `<div class="stat"><b>${escapeHtml(n)}</b><span>${escapeHtml(label)}</span>${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</div>`).join('');
-  const cards = v.list.length === 0 ? '<p class="empty">Nothing is ready for review this time.</p>' : v.list.map((item) => `<li class="card ${escapeHtml(item.kind)}"><b>${escapeHtml(item.label)}</b>${item.packages ? ` <span>${escapeHtml(item.packages)}</span>` : ''}<p>${escapeHtml(doneText(item))}.${prLink(item)}</p></li>`).join('\n');
-  const highlights = [
-    v.star ? `<li><b>⭐ Star of the night</b> ${escapeHtml(v.star)}</li>` : '',
-    v.villain ? `<li><b>🦹 Villain of the night</b> ${escapeHtml(v.villain)}</li>` : '',
-    v.caught ? `<li><b>🕵️ Caught at ${escapeHtml(v.caught.time)}</b> ${escapeHtml(v.caught.text)}</li>` : '',
-  ].filter(Boolean);
-  const diary = v.diary.map((d) => `<li><time>${escapeHtml(d.time)}</time> <span class="emoji">${escapeHtml(d.emoji)}</span> <i>${escapeHtml(d.agent)}</i> ${escapeHtml(d.text)}</li>`).join('\n');
-  const beat = v.beat.length === 0 ? '<p>Nothing beat us: every job that reached the crew was proven or is waiting.</p>' : `<table><thead><tr><th>Repo</th><th>How many</th><th>Why</th></tr></thead><tbody>${v.beat.map((r) => `<tr><td>${escapeHtml(r.repo)}</td><td>${r.count}</td><td>${escapeHtml(r.why)}</td></tr>`).join('')}</tbody></table>`;
-  // The closed blocks of the markdown, as native <details> (lines escaped one by one).
+  const dl = rows.map(([dt, dd, cls]) => '<div' + cls + '><dt>' + dt + '</dt><dd>' + escapeHtml(dd) + '</dd></div>').join('');
+  const small = [];
+  if (c.baseRepairs > 0) small.push(splitLine('Ready', c.upgradesReady ?? 0, c.baseRepairs));
+  if (c.basesFailed > 0) small.push(splitLine('Beat us', c.upgradesFailed ?? 0, c.basesFailed));
+  const note = small.length > 0 ? '<small>' + small.map(escapeHtml).join('<br>') + '</small>' : '';
+  return '<div class="feed"><section class="ticket"><h2>Night shift, ' + escapeHtml(shiftDateText(facts.night)) + '</h2><dl>' + dl + '</dl>' + note + '</section></div>';
+}
+
+/** The score as a stamp, without its emoji; nothing when there is no score. */
+function scoreStamp(score) {
+  if (!score) return '';
+  const text = String(score).startsWith('🎯 ') ? String(score).slice('🎯 '.length) : String(score);
+  return '<p class="score">' + escapeHtml(text) + '</p>';
+}
+
+function heroHtml(facts) {
+  const v = facts.view;
+  const greeting = (facts.greeting ?? 'Hello') + '! The night crew is clocking out.';
+  const notes = v.notes.map((n) => '<p class="note">' + escapeHtml(n) + '</p>').join('');
+  const say = '<div class="say"><h1>' + escapeHtml(greeting) + '</h1><p class="lead">' + escapeHtml(v.sentence) + '</p>' + scoreStamp(facts.omegaScore) + notes + '</div>';
+  const scene = '<div class="scene"><div class="rig">' + clockBox(facts.shift?.endTime) + clockCard(facts) + '</div></div>';
+  return '<header class="hero"><div class="wrap">' + say + scene + '</div></header>';
+}
+
+const READY_KINDS = new Set(['base', 'tirion', 'green']);
+const safeUrl = (url) => (typeof url === 'string' && url.startsWith('https://') ? url : null);
+
+function prAnchor(item) {
+  const url = safeUrl(item.prUrl);
+  return url ? '<a href="' + escapeHtml(url) + '">PR ' + escapeHtml(item.prNumber ?? 'link') + '</a>' : '';
+}
+
+function stampOf(item) {
+  if (item.kind === 'base' && item.dependents > 0) return '<span class="mark">Merge first</span>';
+  if (item.kind === 'tirion') return '<span class="mark">Fixed</span>';
+  return '';
+}
+
+function timeCard(item) {
+  const pk = item.packages ? '<p class="pk">' + escapeHtml(item.packages) + '</p>' : '';
+  const link = prAnchor(item) || '<span>No PR link</span>';
+  const head = '<h3><b>' + escapeHtml(targetOf(item.id)) + '</b>' + escapeHtml(repoOfId(item.id) ?? item.label) + '</h3>';
+  const card = '<article class="card">' + head + pk + '<p>' + escapeHtml(capitalize(doneText(item))) + '.</p>' + stampOf(item) + '</article>';
+  return '<li class="' + escapeHtml(item.kind) + '">' + card + '<div class="lip">' + link + '</div></li>';
+}
+
+function rackCount(n) {
+  const cards = n === 1 ? '1 card in the rack, waiting for your review.' : n + ' cards in the rack, each waiting for your review.';
+  return '<p class="sub">' + cards + ' Nothing has been merged.</p>';
+}
+
+/** Drafts that need a person and gates still waiting: not ready, so not in the rack. */
+function draftsHtml(items) {
+  if (items.length === 0) return '';
+  const lines = items.map((item) => '<li><b>' + escapeHtml(item.label) + '</b>: ' + escapeHtml(doneText(item)) + '. ' + prAnchor(item) + '</li>');
+  return '<h3 class="also">Also waiting for you</h3><ul class="drafts">' + lines.join('') + '</ul>';
+}
+
+function readyHtml(list) {
+  const ready = list.filter((item) => READY_KINDS.has(item.kind));
+  const drafts = draftsHtml(list.filter((item) => !READY_KINDS.has(item.kind)));
+  const body = ready.length === 0 ? '<p class="sub empty">Nothing is ready for review this time.</p>' : rackCount(ready.length) + '<ul class="rack">' + ready.map(timeCard).join('') + '</ul>';
+  return '<section class="ready"><div class="wrap"><h2 class="t">Your coffee-break list</h2>' + body + drafts + '</div></section>';
+}
+
+function notesHtml(v) {
+  const parts = [];
+  if (v.star) parts.push('<div class="star"><h2>Star of the night</h2><p>' + escapeHtml(v.star) + '</p></div>');
+  if (v.villain) parts.push('<div><h2>Villain of the night</h2><p>' + escapeHtml(v.villain) + '</p></div>');
+  if (v.caught) parts.push('<div><h2>Caught at ' + escapeHtml(v.caught.time) + '</h2><p>' + escapeHtml(capitalize(v.caught.text)) + '</p></div>');
+  return parts.length === 0 ? '' : '<section class="notes"><div class="wrap">' + parts.join('') + '</div></section>';
+}
+
+function diaryHtml(diary) {
+  if (diary.length === 0) return '';
+  const lines = diary.map((d) => '<li><time>' + escapeHtml(d.time) + '</time><i>' + escapeHtml(d.agent) + '</i><span>' + escapeHtml(d.text) + '</span></li>');
+  return '<section class="log"><div class="wrap"><h2 class="t">Night diary</h2><ol>' + lines.join('') + '</ol></div></section>';
+}
+
+/** Tally marks in groups of five (four strokes and a slash), for 1 to 25; nothing above 25. */
+export function tallySvg(n) {
+  if (!Number.isInteger(n) || n < 1 || n > 25) return '';
+  const strokes = [];
+  let width = 0;
+  for (let i = 0; i < n; i += 1) {
+    const base = Math.floor(i / 5) * 44;
+    const p = i % 5;
+    if (p < 4) {
+      strokes.push('<path d="M' + (base + 3 + 9 * p) + ' 3l1 20"/>');
+      width = base + 12 + 9 * p;
+    } else {
+      strokes.push('<path d="M' + (base - 1) + ' 21L' + (base + 35) + ' 5"/>');
+      width = base + 39;
+    }
+  }
+  return '<svg class="tally" width="' + width + '" height="26" aria-hidden="true">' + strokes.join('') + '</svg>';
+}
+
+function beatHtml(beat) {
+  if (beat.length === 0) return '<section class="beat"><div class="wrap"><h2 class="t">What beat us</h2><p>Nothing beat us: every job that reached the crew was proven or is waiting.</p></div></section>';
+  // Biggest first; equal counts keep the report's order.
+  const rows = beat
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => b.row.count - a.row.count || a.index - b.index)
+    .map(({ row }) => '<tr><td>' + escapeHtml(row.repo) + '</td><td class="n"><b>' + escapeHtml(row.count) + '</b>' + tallySvg(row.count) + '</td><td>' + escapeHtml(row.why) + '</td></tr>');
+  return '<section class="beat"><div class="wrap"><h2 class="t">What beat us</h2><table><thead><tr><th>Repo</th><th>How many</th><th>Why</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></section>';
+}
+
+/** The markdown's closed blocks as native <details>, each line escaped, URLs linked. */
+function detailsHtml(md) {
   const blocks = [];
   const re = /<details><summary>([^<]*)<\/summary>\n\n([\s\S]*?)\n\n<\/details>/g;
   for (const m of md.matchAll(re)) {
     const lines = m[2].split('\n').filter((l) => !l.startsWith('```'));
-    blocks.push(`<details><summary>${escapeHtml(m[1])}</summary><ul>${lines.map((l) => `<li>${linkify(escapeHtml(l.replace(/^\s*(?:- |\d+\. )/, '')))}</li>`).join('')}</ul></details>`);
+    const items = lines.map((l) => '<li>' + linkify(escapeHtml(l.replace(/^\s*(?:- |\d+\. )/, ''))) + '</li>');
+    blocks.push('<details><summary>' + escapeHtml(m[1]) + '</summary><ul>' + items.join('') + '</ul></details>');
   }
-  const notes = v.notes.map((n) => `<p class="note">${escapeHtml(n)}</p>`).join('');
-  const P = PAGE_COLORS;
-  const title = `Morning report ${facts.night ?? facts.date ?? ''}: ${c.ready} ready, ${c.beatUs} beat us`;
+  return blocks.length === 0 ? '' : '<section class="more"><div class="wrap">' + blocks.join('') + '</div></section>';
+}
+
+function headHtml(facts) {
+  const c = facts.counts;
+  const title = 'Morning report ' + (facts.night ?? facts.date ?? '') + ': ' + c.ready + ' ready, ' + c.beatUs + ' beat us';
   const description = pageSummary(facts);
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<meta name="description" content="${escapeHtml(description)}">
-<meta property="og:title" content="${escapeHtml(title)}">
-<meta property="og:description" content="${escapeHtml(description)}">
-<meta property="og:type" content="article">
-<meta name="theme-color" content="${P.night}">
-<style>
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  html, body { max-width: 100%; }
-  body { margin: 0; font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: ${P.ink}; background: linear-gradient(180deg, ${P.dusk} 0, #f3b27a 320px, #fde6c8 560px, ${P.page} 900px) no-repeat, ${P.page}; min-height: 100vh; }
-  /* Text never sits on the gradient: the header has its own night band, everything else an opaque box. */
-  .sky { background: linear-gradient(180deg, ${P.night}, ${P.dusk}); }
-  header { color: ${P.skyText}; padding: 36px 20px 22px; max-width: 820px; margin: 0 auto; overflow-wrap: anywhere; }
-  header h1 { font-size: 26px; margin: 0 0 6px; }
-  header p { margin: 0; color: ${P.skySub}; }
-  main { max-width: 820px; margin: 0 auto; padding: 14px 20px 40px; overflow-wrap: anywhere; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 18px; }
-  .stat { background: ${P.card}; border-radius: 14px; padding: 14px; text-align: center; box-shadow: 0 6px 20px rgba(10, 20, 50, .18); min-width: 0; }
-  .stat b { display: block; font-size: 38px; line-height: 1.1; }
-  .stat span { display: block; color: ${P.muted}; font-weight: 600; }
-  .stat small { color: ${P.muted}; }
-  section { background: ${P.card}; border-radius: 14px; padding: 18px 20px; margin: 14px 0; box-shadow: 0 4px 16px rgba(80, 50, 20, .08); }
-  h2 { font-size: 18px; margin: 0 0 10px; }
-  .note { background: ${P.note}; border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
-  .cards { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-  .card { border: 1px solid #efe4d2; border-left: 5px solid #e6a04a; border-radius: 10px; padding: 10px 12px; }
-  .card.base { border-left-color: #3b6fd8; } .card.tirion { border-left-color: #2f9e5b; } .card.human, .card.waiting { border-left-color: #c2554a; }
-  .card span { color: ${P.muted}; } .card p { margin: 4px 0 0; }
-  .pr { white-space: nowrap; font-weight: 600; }
-  .highlights { list-style: none; padding: 0; margin: 0; } .highlights li { margin: 8px 0; }
-  .timeline { list-style: none; margin: 0; padding-left: 16px; border-left: 3px solid #e6a04a; }
-  .timeline li { position: relative; margin: 10px 0; padding-left: 6px; }
-  .timeline li::before { content: ""; position: absolute; left: -24px; top: .5em; width: 13px; height: 13px; border-radius: 50%; background: #e6a04a; border: 2px solid #fff; }
-  time { font-variant-numeric: tabular-nums; font-weight: 700; }
-  i { color: ${P.muted}; }
-  table { border-collapse: collapse; width: 100%; table-layout: fixed; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #efe4d2; vertical-align: top; overflow-wrap: anywhere; } th:nth-child(2), td:nth-child(2) { text-align: right; width: 5.5em; } th:first-child { width: 34%; }
-  details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; } details ul { padding-left: 20px; } details li { overflow-wrap: anywhere; font-size: 14px; }
-  a { color: ${P.link}; }
-  footer { background: ${P.page}; text-align: center; color: ${P.muted}; font-size: 13px; padding: 12px 16px 24px; overflow-wrap: anywhere; }
-  @media (max-width: 560px) { header { padding: 22px 14px 14px; } header h1 { font-size: 21px; } main { padding: 12px 10px 24px; } section { padding: 14px 12px; } .stat b { font-size: 28px; } .stats { grid-template-columns: 1fr 1fr; } }
-</style>
-</head>
-<body>
-<div class="sky"><header><h1>${escapeHtml(v.opening.replaceAll('**', ''))}</h1><p>${escapeHtml(v.sentence)}</p></header></div>
-<main>
-<div class="stats">${stats}</div>
-${facts.omegaScore ? `<p class="note score">${escapeHtml(facts.omegaScore)}</p>` : ''}
-${notes}
-<section><h2>☕ Your coffee-break list</h2><ul class="cards">
-${cards}
-</ul></section>
-${highlights.length > 0 ? `<section><h2>⭐ Star and villain</h2><ul class="highlights">${highlights.join('')}</ul></section>` : ''}
-${diary ? `<section><h2>📓 Night diary</h2><ul class="timeline">
-${diary}
-</ul></section>` : ''}
-<section><h2>💥 What beat us</h2>${beat}</section>
-<section><h2>More</h2>${blocks.join('\n')}</section>
-</main>
-<footer>Upgrade Night Crew · every number computed from the night's ledger, log and state<br><a href="morning-report.md">The report as markdown</a> · <a href="${PROJECT_URL}">The project on GitHub</a></footer>
-</body>
-</html>
-`;
+  return [
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>' + escapeHtml(title) + '</title>',
+    '<meta name="description" content="' + escapeHtml(description) + '">',
+    '<meta property="og:title" content="' + escapeHtml(title) + '">',
+    '<meta property="og:description" content="' + escapeHtml(description) + '">',
+    '<meta property="og:type" content="article">',
+    '<meta name="theme-color" content="' + PAGE_COLORS.wall + '">',
+  ].join('\n');
+}
+
+const P = PAGE_COLORS;
+const PAGE_CSS = `:root{color-scheme:light;--sign:"Bahnschrift","DIN Alternate","DIN Condensed","Roboto Condensed","Arial Narrow",sans-serif;--type:"Courier New",Courier,monospace}
+*{box-sizing:border-box}html,body{max-width:100%}body{margin:0;background:${P.dado};color:${P.ink};font:17px/1.5 var(--sign)}
+a{color:inherit}a:focus-visible,summary:focus-visible{outline:3px solid ${P.red};outline-offset:3px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 32px;overflow-wrap:anywhere}
+.hero{background:linear-gradient(${P.wallTop},${P.wall} 100%);border-bottom:14px solid ${P.deep};overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:1.05fr 1fr;gap:24px;min-height:790px}
+.say{align-self:center;padding:56px 0;min-width:0}
+h1{font-size:clamp(40px,6.4vw,82px);line-height:.98;letter-spacing:-.02em;font-weight:700;margin:0 0 22px;text-wrap:balance}
+.lead{font-size:22px;line-height:1.4;max-width:24em;margin:0}
+.score{margin:34px 0 0;max-width:25em;padding:14px 18px;border:3px solid ${P.punch};color:${P.punch};border-radius:4px;transform:rotate(-1.6deg);font-size:18px;line-height:1.35}
+.say .note{margin:18px 0 0;max-width:30em;background:${P.paper};padding:8px 12px;border-left:5px solid ${P.red}}
+.scene{perspective:1300px;position:relative;display:flex;justify-content:center;padding-top:52px}
+.rig{position:relative;width:310px;transform-style:preserve-3d;transform:rotateX(5deg) rotateY(-25deg)}
+.box{position:relative;width:310px;height:330px;transform-style:preserve-3d}
+.f{position:absolute;backface-visibility:hidden}
+.front{inset:0;transform:translateZ(60px);background:linear-gradient(160deg,#466b62,#2c4d46 60%,#26443d);border-radius:10px 10px 4px 4px;box-shadow:inset 0 2px 0 #7f9f95,inset 0 -3px 0 #162d28;display:grid;justify-items:center;padding-top:22px}
+.side{left:0;top:4px;width:120px;height:326px;transform-origin:0 0;transform:translateX(310px) translateZ(60px) rotateY(90deg);background:linear-gradient(90deg,#1d3832,#142924)}
+.sideL{left:0;top:4px;width:120px;height:326px;transform:translateX(-60px) rotateY(-90deg);background:linear-gradient(90deg,#547b71,#3c6057)}
+.top{left:0;top:0;width:310px;height:120px;transform:translateY(-60px) rotateX(90deg);background:#6b9186}
+.dial{width:216px;height:216px;border-radius:50%;background:${P.paper};box-shadow:0 0 0 9px #93a09b,0 0 0 11px #5d6b66,inset 0 5px 12px rgba(0,0,0,.35)}
+.dial svg{display:block;width:100%;height:100%}.dial text{font:700 19px var(--sign);text-anchor:middle;fill:${P.ink}}
+.slot{position:absolute;bottom:20px;left:22px;right:22px;height:30px;background:#0a1613;border-radius:4px;box-shadow:0 1px 0 #7f9f95,inset 0 5px 6px #000}
+.feed{position:absolute;left:32px;top:294px;width:246px;height:400px;transform:translateZ(63px);overflow:hidden}
+.ticket{background:${P.buff};padding:16px 18px 20px;clip-path:polygon(0 0,100% 0,100% calc(100% - 22px),calc(100% - 22px) 100%,0 100%);animation:feed 1.5s steps(9,end) .35s backwards}
+@keyframes feed{from{transform:translateY(-100%)}}
+.ticket h2{font-size:17px;margin:0 0 8px;padding-bottom:8px;border-bottom:2px solid ${P.ink}}
+.ticket dl{margin:0}.ticket div{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #a8955a;padding:5px 0;font-size:16px}
+.ticket dd{margin:0;font:700 23px/1.15 var(--type);color:${P.punch};letter-spacing:-.04em}.ticket small{display:block;font-size:13.5px;line-height:1.3;padding:5px 0;color:${P.cardNote}}
+.ticket .no dd{color:${P.red}}
+h2.t{font-size:clamp(30px,3.6vw,44px);line-height:1.08;letter-spacing:-.01em;margin:0 0 8px}
+.sub{margin:0 0 30px;font-size:18px;max-width:38em}
+.ready{color:${P.onDado};padding:66px 0 76px}
+.rack{list-style:none;margin:0;padding:22px 20px 0;display:grid;grid-template-columns:repeat(4,1fr);gap:0 16px;background:linear-gradient(#0f231f,#17322c);border:10px solid #93a09b;border-top-color:#b9c4bf;border-bottom-color:#5d6b66;box-shadow:0 30px 40px -18px rgba(0,0,0,.6),inset 0 12px 22px rgba(0,0,0,.6)}
+.rack li{perspective:700px;display:flex;flex-direction:column;position:relative;min-width:0}
+.card{flex:1;background:linear-gradient(${P.buff},${P.buff} 70%,${P.buff2});color:${P.ink};padding:14px 14px 26px;min-height:212px;transform-origin:50% 100%;transform:rotateX(-9deg);clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,0 100%);transition:transform .28s cubic-bezier(.2,.9,.3,1.2)}
+.rack li:hover .card,.rack li:focus-within .card{transform:rotateX(0) translateY(-12px)}
+.card h3{font-size:18px;line-height:1.15;margin:0 14px 8px 0;overflow-wrap:anywhere}.card h3 b{display:block;font-size:30px;line-height:1.05}
+.card .pk{font:700 14px/1.3 var(--type);color:${P.punch};margin:0 0 8px;overflow-wrap:anywhere}.card p{margin:0;font-size:15.5px;line-height:1.35}
+.mark{display:inline-block;margin-top:10px;padding:1px 9px;border:2.5px solid ${P.red};color:${P.red};font-weight:700;font-size:16px;transform:rotate(-4deg);border-radius:3px}.tirion .mark{border-color:${P.punch};color:${P.punch}}
+.lip{position:relative;z-index:1;margin:-14px -8px 22px;height:46px;background:linear-gradient(#cfd8d3,#93a09b 22%,#7c8a85 80%,#5d6b66);box-shadow:0 -7px 9px -4px rgba(0,0,0,.5),0 6px 8px rgba(0,0,0,.45);display:grid;place-items:center;border-radius:2px}
+.lip a,.lip span{background:${P.paper};color:${P.ink};padding:2px 16px;font-weight:700;font-size:17px;box-shadow:inset 0 1px 3px rgba(0,0,0,.5);min-height:30px}
+.also{font-size:20px;margin:34px 0 8px}.drafts{margin:0;padding-left:22px}.drafts li{margin:6px 0}
+.notes{background:${P.wall};padding:62px 0;border-top:14px solid ${P.deep}}
+.notes .wrap{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:44px}.notes h2{font-size:24px;line-height:1.15;margin:0 0 8px}.notes p{margin:0;max-width:30em}
+.notes .star h2{font-size:38px}.notes .star p{font-size:20px}
+.log{background:${P.buff};padding:62px 0}
+.log ol{list-style:none;margin:26px 0 0;padding:0;border-top:2px solid ${P.ink}}
+.log li{display:grid;grid-template-columns:92px 104px 1fr;gap:12px;align-items:baseline;border-bottom:1px solid #a8955a;padding:9px 0}
+.log time{font:700 26px/1 var(--type);color:${P.punch};letter-spacing:-.05em}.log li:nth-child(3n+1) time{transform:rotate(-1.5deg) translateX(3px)}.log li:nth-child(3n) time{transform:rotate(1deg)}
+.log i{font-style:normal;font-weight:700}
+.beat{background:${P.paper};padding:62px 0}
+table{width:100%;border-collapse:collapse;margin-top:22px}th{text-align:left;font-size:15px;border-bottom:2px solid ${P.ink};padding:6px 12px 6px 0}td{vertical-align:top;border-bottom:1px solid #b9b7a4;padding:12px 12px 12px 0;overflow-wrap:anywhere}td:first-child{font-weight:700}
+.n{white-space:nowrap}.n b{font-size:22px;margin-right:10px;color:${P.red}}.tally{vertical-align:-6px;stroke:${P.red};stroke-width:2.6;stroke-linecap:round;fill:none}
+.more{background:${P.paper};padding:0 0 60px}details{border-top:2px solid ${P.ink};padding:12px 0}summary{cursor:pointer;font-weight:700;font-size:19px}details ul{margin:10px 0 0;padding-left:22px}details li{font-size:15px;overflow-wrap:anywhere}
+footer{color:${P.footer};padding:30px 0 44px}footer p{margin:0 0 4px}footer a{margin-right:14px}
+@media(max-width:980px){.rack{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:820px){.wrap{padding:0 18px}.hero .wrap{grid-template-columns:1fr;gap:0;min-height:0}.say{padding:40px 0 0}.scene{padding-top:58px;height:730px}.rig{transform:rotateX(4deg) rotateY(-17deg) scale(.92);transform-origin:50% 0}.notes .wrap{grid-template-columns:1fr;gap:30px}
+.log li{grid-template-columns:78px 1fr;gap:2px 10px}.log li span{grid-column:2}table,tbody,tr,td{display:block}thead{display:none}tr{border-bottom:1px solid #b9b7a4;padding:12px 0}td{border:0;padding:0 0 4px}}
+@media(max-width:520px){.rack{grid-template-columns:1fr;padding:18px 16px 0;border-width:8px}.card{min-height:0}}
+@media(prefers-reduced-motion:reduce){.ticket{animation:none}.card{transition:none}}
+@media print{.scene{display:none}}`;
+
+/**
+ * The morning report as one self-contained page: a factory punch clock whose
+ * hands show when the shift ended, the clock's time card, the coffee-break list
+ * as time cards in a steel rack, star, villain and caught, the diary, what beat
+ * us with tally marks, and the rest in closed <details>. No scripts, no external
+ * files, no url(); all text is escaped.
+ */
+function dashboardHtml(facts) {
+  const v = facts.view;
+  const footer = '<footer><div class="wrap"><p>Upgrade Night Crew · every number is computed from the night’s ledger, log and state.</p><p><a href="morning-report.md">The report as markdown</a> <a href="' + PROJECT_URL + '">The project on GitHub</a></p></div></footer>';
+  const main = '<main>' + readyHtml(v.list) + notesHtml(v) + diaryHtml(v.diary) + beatHtml(v.beat) + detailsHtml(renderTemplate(facts)) + '</main>';
+  return ['<!doctype html>', '<html lang="en">', '<head>', headHtml(facts), '<style>', PAGE_CSS, '</style>', '</head>', '<body>', heroHtml(facts), main, footer, '</body>', '</html>', ''].join('\n');
 }
 
 /** Every number in `text` must appear in the facts (a cheap anti-invention check). */

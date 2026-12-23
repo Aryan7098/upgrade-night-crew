@@ -58,7 +58,9 @@ export function reportSiteSetting(env = process.env) {
   if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.search || url.hash) {
     return { error: `REPORT_SITE must be a plain https:// URL (no login, query or #), got "${value}"` };
   }
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+  let site = `${url.origin}${url.pathname}`;
+  while (site.endsWith('/')) site = site.slice(0, -1);
+  return site;
 }
 
 export const reportLinkPath = (folder, root = runsDir()) => path.join(root, folder, 'report-link.json');

@@ -1,0 +1,253 @@
+14:54  crew       crew is listening in #night-shift
+14:54  crew       first start: older messages in the channel are ignored
+14:54  crew       help from user 902135675573391400
+14:55  crew       status from user 902135675573391400
+16:19  crew       crew is listening in #night-shift
+16:19  crew       start from user 902135675573391400
+16:19  crew       shift crew-1584885678905360506 starting: barrelsby, ends 17:30
+16:19  night      shift started, ends 17:30, 1 repos, Tirion 0/60
+16:19  prep       barrelsby: fork master synced with upstream (none)
+16:19  prep       barrelsby: cloned Aryan7098/barrelsby (blob-less)
+16:20  prep       barrelsby: pushed night-shift/base at f30811f
+16:20  prep       barrelsby: opened draft PR #23 for night-shift/base
+16:20  ci         Aryan7098/barrelsby@f30811f: watching runs 51038436976
+16:20  ci         Aryan7098/barrelsby@f30811f: 1 failed, 3 cancelled of 4 jobs (build (12.x))
+16:20  triage     barrelsby#base@f30811f flaky-infra: Cache service responded with 400
+16:20  ci         Aryan7098/barrelsby: re-running the failed jobs of run 51038436976
+16:20  ci         Aryan7098/barrelsby@f30811f: re-polling saved runs 51038436976
+16:20  crew       repos from user 902135675573391400
+16:21  ci         Aryan7098/barrelsby@f30811f: 1 failed, 3 cancelled of 4 jobs (build (12.x))
+16:21  triage     barrelsby#base@f30811f flaky-infra: Cache service responded with 400
+16:21  crew       report from user 902135675573391400
+16:21  prep       barrelsby: reusing the clone, fetched origin
+16:21  fixer      barrelsby#base attempt 1: worktree barrelsby-base on night-shift/base
+16:21  fixer      barrelsby#base attempt 1: handing the base CI to Tirion
+16:21  crew       until from user 902135675573391400
+16:21  crew       end time changed from 17:30 to 17:00 at 16:21 (user 902135675573391400)
+16:22  fixer      barrelsby#base attempt 1: Tirion finished (completed, confidence medium), $0.23
+16:22  fixer      barrelsby#base attempt 1: pushed ad79f4b (5 files), $0.23
+16:22  fixer      barrelsby#base attempt 1: needs a human, the branch drops Node 12, 14, 16, 17 (CI matrix no longer tests Node 12, 14, 16, 17); keeping the PR a draft
+16:22  ci         Aryan7098/barrelsby@ad79f4b: watching runs 51038879593
+16:23  ci         Aryan7098/barrelsby@ad79f4b: 1 failed, 1 cancelled of 2 jobs (build (20.x))
+16:23  triage     barrelsby#base@ad79f4b code-break: builder/builder module has a › buildBarrels function that › uses the structure option and › should use the flat builder if in flat mode: AssertError: expected buildFlatBarrel to be called twice but was called once [Tests: 8 failed, 72 passed, 80 total]
+16:23  prep       barrelsby: reusing the clone, fetched origin
+16:23  fixer      barrelsby#base attempt 2: reusing worktree barrelsby-base, reset to origin/night-shift/base
+16:23  fixer      barrelsby#base attempt 2: handing the base CI to Tirion
+16:24  fixer      barrelsby#base attempt 2: Tirion finished (completed, confidence medium), $0.23
+16:24  fixer      barrelsby#base attempt 2: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+16:24  fixer      barrelsby#base attempt 2: pushed 3ea4321 (2 files), $0.23
+16:25  ci         Aryan7098/barrelsby@3ea4321: watching runs 51039299985
+16:25  ci         Aryan7098/barrelsby@3ea4321: all 2 jobs passed
+16:25  triage     barrelsby#base@3ea4321 passing
+16:25  prep       barrelsby: reusing the clone, fetched origin
+16:25  gate       barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s
+16:26  gate       barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s
+16:26  gate       barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s
+16:27  gate       barrelsby#base: SonarQube has not analysed 3ea4321 after 90 s, closed and reopened PR 23 to trigger it
+16:27  gate       barrelsby#base: SonarQube has not analysed the head of PR 23 (analysed ad79f4b, head 3ea4321), checking again in 30 s
+16:27  crew       until from user 902135675573391400
+16:27  crew       end time changed from 17:00 to 17:45 at 16:27 (user 902135675573391400)
+16:27  gate       barrelsby#base: everything passed, but it drops Node 12, 14, 16, 17: stays a draft for a human
+16:27  night      barrelsby#base@2026-12-22 needs-human: drops Node 12, 14, 16, 17: CI matrix no longer tests Node 12, 14, 16, 17
+16:27  night      barrelsby: base CI is green (needs a human: drops Node 12, 14, 16, 17), upgrades build on night-shift/base
+16:27  scout      barrelsby#732 brace-expansion 1.1.11 → 1.1.21, red since 2026-10-02
+16:27  scout      barrelsby#731 js-yaml 3.14.1 → 3.15.2, red since 2026-09-09
+16:27  scout      barrelsby#730 browserslist 4.19.1 → 4.28.8, red since 2026-09-04
+16:27  scout      barrelsby#729 @types/node 18.14.6 → 26.1.1, red since 2026-07-16
+16:27  scout      barrelsby#728 prettier 3.0.2 → 3.9.5, red since 2026-07-16
+16:27  scout      barrelsby#727 yargs 17.7.2 → 18.0.0, red since 2026-07-16
+16:27  scout      barrelsby#726 @types/signale 1.4.4 → 1.4.7, red since 2026-07-16
+16:27  scout      barrelsby#725 snyk 1.1114.0 → 1.1306.0, red since 2026-07-16
+16:27  scout      barrelsby: 8 red bot PRs queued
+16:27  prep       barrelsby: reusing the clone, fetched origin
+16:27  prep       barrelsby#732: pushed night-shift/pr-732 (night-shift/base + upstream PR) at 94456d6
+16:27  prep       barrelsby: opened draft PR #24 for night-shift/pr-732
+16:28  ci         Aryan7098/barrelsby@94456d6: watching runs 51039960665
+16:29  ci         Aryan7098/barrelsby@94456d6: all 2 jobs passed
+16:29  triage     barrelsby#732@94456d6 passing
+16:29  prep       barrelsby: reusing the clone, fetched origin
+16:29  gate       barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s
+16:29  gate       barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s
+16:30  gate       barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s
+16:30  gate       barrelsby#732: SonarQube has not analysed 94456d6 after 90 s, closed and reopened PR 24 to trigger it
+16:30  gate       barrelsby#732: SonarQube has not analysed the head of PR 24 (analysed none, head 94456d6), checking again in 30 s
+16:31  gate       barrelsby#732: PR 24 marked ready for review
+16:31  gate       barrelsby#732: passed, PR 24 is ready for review
+16:31  memory     barrelsby: stored 1 package fix hint (brace-expansion)
+16:31  night      barrelsby#732@d3e1782 passed
+16:31  prep       barrelsby: reusing the clone, fetched origin
+16:31  prep       barrelsby#731: pushed night-shift/pr-731 (night-shift/base + upstream PR) at 324359b
+16:31  prep       barrelsby: opened draft PR #25 for night-shift/pr-731
+16:31  ci         Aryan7098/barrelsby@324359b: watching runs 51040632527
+16:32  ci         Aryan7098/barrelsby@324359b: all 2 jobs passed
+16:32  triage     barrelsby#731@324359b passing
+16:32  prep       barrelsby: reusing the clone, fetched origin
+16:32  gate       barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s
+16:33  gate       barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s
+16:33  gate       barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s
+16:34  gate       barrelsby#731: SonarQube has not analysed 324359b after 90 s, closed and reopened PR 25 to trigger it
+16:34  gate       barrelsby#731: SonarQube has not analysed the head of PR 25 (analysed none, head 324359b), checking again in 30 s
+16:34  gate       barrelsby#731: PR 25 marked ready for review
+16:34  gate       barrelsby#731: passed, PR 25 is ready for review
+16:34  memory     barrelsby: stored 1 package fix hint (js-yaml)
+16:34  night      barrelsby#731@af5e2dd passed
+16:34  prep       barrelsby: reusing the clone, fetched origin
+16:34  prep       barrelsby#730: pushed night-shift/pr-730 (night-shift/base + upstream PR) at cf4ae31
+16:34  prep       barrelsby: opened draft PR #26 for night-shift/pr-730
+16:35  ci         Aryan7098/barrelsby@cf4ae31: watching runs 51041293654
+16:35  ci         Aryan7098/barrelsby@cf4ae31: all 2 jobs passed
+16:35  triage     barrelsby#730@cf4ae31 passing
+16:35  prep       barrelsby: reusing the clone, fetched origin
+16:35  gate       barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s
+16:36  gate       barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s
+16:36  gate       barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s
+16:37  gate       barrelsby#730: SonarQube has not analysed cf4ae31 after 90 s, closed and reopened PR 26 to trigger it
+16:37  gate       barrelsby#730: SonarQube has not analysed the head of PR 26 (analysed none, head cf4ae31), checking again in 30 s
+16:38  gate       barrelsby#730: PR 26 marked ready for review
+16:38  gate       barrelsby#730: passed, PR 26 is ready for review
+16:38  memory     barrelsby: stored 1 package fix hint (browserslist)
+16:38  night      barrelsby#730@df51c1c passed
+16:38  prep       barrelsby: reusing the clone, fetched origin
+16:38  prep       barrelsby#729: pushed night-shift/pr-729 (night-shift/base + upstream PR) at 3d2dfa8
+16:38  prep       barrelsby: opened draft PR #27 for night-shift/pr-729
+16:38  ci         Aryan7098/barrelsby@3d2dfa8: watching runs 51042000409
+16:39  ci         Aryan7098/barrelsby@3d2dfa8: 1 failed, 1 cancelled of 2 jobs (build (18.x))
+16:39  triage     barrelsby#729@3d2dfa8 code-break: node_modules/@types/node/ffi.d.ts(94,21): error TS1139: Type parameter declaration expected.
+16:39  prep       barrelsby: reusing the clone, fetched origin
+16:39  fixer      barrelsby#729 attempt 1: worktree barrelsby-729 on night-shift/pr-729
+16:39  fixer      barrelsby#729 attempt 1: memory gave 1 past fix/lesson for barrelsby
+16:39  fixer      barrelsby#729 attempt 1: memory hint: Proven fix in barrelsby for @types/node 18.14.6 → 26.1.1: @types/node 26 uses syntax that TypeScript 4.9.5 can't parse, causing TS1139 in ffi.d.ts.
+16:39  fixer      barrelsby#729 attempt 1: handing the upgrade to Tirion
+16:40  fixer      barrelsby#729 attempt 1: Tirion finished (completed, confidence medium), $0.26
+16:40  fixer      barrelsby#729 attempt 1: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+16:41  fixer      barrelsby#729 attempt 1: pushed ddc6c1d (2 files), $0.26
+16:41  ci         Aryan7098/barrelsby@ddc6c1d: watching runs 51042571221
+16:42  ci         Aryan7098/barrelsby@ddc6c1d: all 2 jobs passed
+16:42  triage     barrelsby#729@ddc6c1d passing
+16:42  reviewer   barrelsby#729: reviewing ddc6c1d
+16:42  prep       barrelsby: reusing the clone, fetched origin
+16:42  fixer      barrelsby#729 review: reusing worktree barrelsby-729, reset to origin/night-shift/pr-729
+16:42  reviewer   barrelsby#729: approved: Upgrading typescript to ^5.9.3 fixes the real cause: TS 4.9.5 can't parse @types/node 26's ffi.d.ts (TS1139). jest, ts-jest and @types/jest moving to 29 is required because ts-jest 27 only allows Typ…
+16:42  prep       barrelsby: reusing the clone, fetched origin
+16:42  gate       barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s
+16:43  gate       barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s
+16:43  gate       barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s
+16:44  gate       barrelsby#729: SonarQube has not analysed ddc6c1d after 90 s, closed and reopened PR 27 to trigger it
+16:44  gate       barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s
+16:45  gate       barrelsby#729: SonarQube has not analysed the head of PR 27 (analysed 3d2dfa8, head ddc6c1d), checking again in 30 s
+16:45  gate       barrelsby#729: PR 27 marked ready for review
+16:45  gate       barrelsby#729: passed, PR 27 is ready for review
+16:45  memory     barrelsby: stored 1 package fix hint (@types/node)
+16:45  night      barrelsby#729@7520167 passed
+16:45  prep       barrelsby: reusing the clone, fetched origin
+16:45  prep       barrelsby#728: pushed night-shift/pr-728 (night-shift/base + upstream PR) at b6e7c30
+16:45  prep       barrelsby: opened draft PR #28 for night-shift/pr-728
+16:45  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:46  crew       Discord is reachable again
+16:46  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:46  ci         Aryan7098/barrelsby@b6e7c30: watching runs 51043455607
+16:46  crew       Discord is reachable again
+16:46  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:46  ci         Aryan7098/barrelsby@b6e7c30: all 2 jobs passed
+16:46  triage     barrelsby#728@b6e7c30 passing
+16:46  prep       barrelsby: reusing the clone, fetched origin
+16:46  crew       Discord is reachable again
+16:46  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:46  gate       barrelsby#728: PR 28 marked ready for review
+16:46  gate       barrelsby#728: passed, PR 28 is ready for review
+16:46  memory     barrelsby: stored 1 package fix hint (prettier)
+16:46  night      barrelsby#728@e89b21c passed
+16:46  prep       barrelsby: reusing the clone, fetched origin
+16:46  prep       barrelsby#727: pushed night-shift/pr-727 (night-shift/base + upstream PR) at 7bb7f79
+16:47  prep       barrelsby: opened draft PR #29 for night-shift/pr-727
+16:47  crew       Discord is reachable again
+16:47  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:47  crew       Discord is reachable again
+16:47  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:47  ci         Aryan7098/barrelsby@7bb7f79: watching runs 51043704272
+16:47  crew       Discord is reachable again
+16:47  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:48  ci         Aryan7098/barrelsby@7bb7f79: 1 failed, 1 cancelled of 2 jobs (build (20.x))
+16:48  triage     barrelsby#727@7bb7f79 code-break: Test suite failed to run
+16:48  prep       barrelsby: reusing the clone, fetched origin
+16:48  fixer      barrelsby#727 attempt 1: worktree barrelsby-727 on night-shift/pr-727
+16:48  fixer      barrelsby#727 attempt 1: memory gave 1 past fix/lesson for barrelsby
+16:48  fixer      barrelsby#727 attempt 1: memory hint: Proven fix in barrelsby for yargs 17.7.2 → 18.0.0: Adapted to yargs 18 (ESM-only, no global instance).; Set babel-plugin-transform-import-meta to { module…
+16:48  fixer      barrelsby#727 attempt 1: handing the upgrade to Tirion
+16:48  crew       Discord is reachable again
+16:48  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:48  crew       Discord is reachable again
+16:48  crew       Discord answered HTTP 403 while posting a PR: the shift goes on, trying again in 20 s
+16:48  crew       Discord is reachable again
+16:49  fixer      barrelsby#727 attempt 1: Tirion finished (completed, confidence medium), $0.46
+16:49  fixer      barrelsby#727 attempt 1: package.json dependencies changed, npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+16:50  fixer      barrelsby#727 attempt 1: pushed 278d067 (8 files), $0.46
+16:50  ci         Aryan7098/barrelsby@278d067: watching runs 51044303391
+16:51  ci         Aryan7098/barrelsby@278d067: 1 failed of 2 jobs (build (18.x))
+16:51  triage     barrelsby#727@278d067 code-break: Test suite failed to run
+16:51  prep       barrelsby: reusing the clone, fetched origin
+16:51  fixer      barrelsby#727 attempt 2: reusing worktree barrelsby-727, reset to origin/night-shift/pr-727
+16:51  fixer      barrelsby#727 attempt 2: memory gave 1 past fix/lesson for barrelsby
+16:51  fixer      barrelsby#727 attempt 2: memory hint: Proven fix in barrelsby for yargs 17.7.2 → 18.0.0: Adapted to yargs 18 (ESM-only, no global instance).; Set babel-plugin-transform-import-meta to { module…
+16:51  fixer      barrelsby#727 attempt 2: handing the upgrade to Tirion
+16:51  fixer      barrelsby#727 attempt 2: Tirion finished (completed, confidence medium), $0.20
+16:51  fixer      barrelsby#727 attempt 2: pushed af0a327 (2 files), $0.20
+16:51  fixer      barrelsby#727 attempt 2: needs a human, the branch drops Node 6, 18 (CI matrix no longer tests Node 18; package.json engines.node ">=6.0.0" -> "^20.19.0 || ^22.12.0 || >=23"); keeping the PR a draft
+16:52  ci         Aryan7098/barrelsby@af0a327: watching runs 51044664310
+16:52  ci         Aryan7098/barrelsby@af0a327: all 2 jobs passed
+16:52  triage     barrelsby#727@af0a327 passing
+16:52  reviewer   barrelsby#727: reviewing af0a327
+16:52  prep       barrelsby: reusing the clone, fetched origin
+16:52  fixer      barrelsby#727 review: reusing worktree barrelsby-727, reset to origin/night-shift/pr-727
+16:53  reviewer   barrelsby#727: approved: Fixes the real cause: Jest couldn't parse ESM-only yargs 18, so babel-jest now converts yargs and its ESM-only dependencies to CommonJS. The code is adapted to yargs 18 having no global instance: arg…
+16:53  prep       barrelsby: reusing the clone, fetched origin
+16:53  gate       barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s
+16:54  gate       barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s
+16:54  gate       barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s
+16:55  gate       barrelsby#727: SonarQube has not analysed af0a327 after 90 s, closed and reopened PR 29 to trigger it
+16:55  gate       barrelsby#727: SonarQube has not analysed the head of PR 29 (analysed 278d067, head af0a327), checking again in 30 s
+16:56  gate       barrelsby#727: everything passed, but it drops Node 6, 18: stays a draft for a human
+16:56  night      barrelsby#727@3a8eb7b needs-human: drops Node 6, 18: CI matrix no longer tests Node 18; package.json engines.node ">=6.0.0" -> "^20.19.0 || ^22.12.0 || >=23"
+16:56  prep       barrelsby: reusing the clone, fetched origin
+16:56  prep       barrelsby#726: pushed night-shift/pr-726 (night-shift/base + upstream PR) at aa0a1ac
+16:56  prep       barrelsby: opened draft PR #30 for night-shift/pr-726
+16:56  ci         Aryan7098/barrelsby@aa0a1ac: watching runs 51045488184
+16:57  ci         Aryan7098/barrelsby@aa0a1ac: all 2 jobs passed
+16:57  triage     barrelsby#726@aa0a1ac passing
+16:57  prep       barrelsby: reusing the clone, fetched origin
+16:57  gate       barrelsby#726: PR 30 marked ready for review
+16:57  gate       barrelsby#726: passed, PR 30 is ready for review
+16:57  memory     barrelsby: stored 1 package fix hint (@types/signale)
+16:57  night      barrelsby#726@4e72414 passed
+16:57  prep       barrelsby: reusing the clone, fetched origin
+16:57  prep       barrelsby#725: pushed night-shift/pr-725 (night-shift/base + upstream PR) at 506d020
+16:57  prep       barrelsby: opened draft PR #31 for night-shift/pr-725
+16:58  ci         Aryan7098/barrelsby@506d020: watching runs 51045738872
+16:58  ci         Aryan7098/barrelsby@506d020: all 2 jobs passed
+16:58  triage     barrelsby#725@506d020 passing
+16:58  prep       barrelsby: reusing the clone, fetched origin
+16:58  gate       barrelsby#725: PR 31 marked ready for review
+16:58  gate       barrelsby#725: passed, PR 31 is ready for review
+16:58  memory     barrelsby: stored 1 package fix hint (snyk)
+16:58  night      barrelsby#725@00a9123 passed
+17:08  night      heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60
+17:18  night      heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60
+17:28  night      heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60
+17:28  scout      barrelsby#732 brace-expansion 1.1.11 → 1.1.21, red since 2026-10-02
+17:28  scout      barrelsby#731 js-yaml 3.14.1 → 3.15.2, red since 2026-09-09
+17:28  scout      barrelsby#730 browserslist 4.19.1 → 4.28.8, red since 2026-09-04
+17:28  scout      barrelsby#729 @types/node 18.14.6 → 26.1.1, red since 2026-07-16
+17:28  scout      barrelsby#728 prettier 3.0.2 → 3.9.5, red since 2026-07-16
+17:28  scout      barrelsby#727 yargs 17.7.2 → 18.0.0, red since 2026-07-16
+17:28  scout      barrelsby#726 @types/signale 1.4.4 → 1.4.7, red since 2026-07-16
+17:28  scout      barrelsby#725 snyk 1.1114.0 → 1.1306.0, red since 2026-07-16
+17:28  scout      barrelsby: 8 red bot PRs queued
+17:38  night      heartbeat: 9 jobs done, 0 waiting on a gate, Tirion 5/60
+17:45  reporter   morning report for 2026-12-22: model unavailable (no Omega model provider is configured for the Reporter; numbers and the plain template were computed in code), using the plain template
+17:45  reporter   wrote runs/2026-12-22/morning-report.md and morning-report.html (template)
+17:45  night      shift ended
+17:45  crew       shift crew-1584885678905360506 ended, the report goes to Discord next
+17:45  crew       posted the morning report to Discord (1194 characters)
+18:11  crew       help from user 902135675573391400
+18:11  crew       stop from user 902135675573391400
+18:32  night      process stopped (SIGINT)

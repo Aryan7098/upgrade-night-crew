@@ -1,0 +1,40 @@
+# Build journal
+
+How Upgrade Night Crew was built, from git log and Tirion's saved sessions. Times are IST.
+
+## How we worked
+
+- A person decides what to build and what counts as done.
+- Claude Code plans the work, writes the prompts and reviews the result.
+- Tirion writes the code.
+- SonarQube Cloud and the test suite check it.
+
+## Tirion's build sessions
+
+Cost is Tirion's own estimate.
+
+| Session | Cost | What was built |
+|---|---|---|
+| 20 Dec 21:46 to 22:10 | $2.31 | The foundation (crash-safe state, night log, env loader, tests, CI) and a first Scout. |
+| 21 Dec 13:12 to 20:51 | $33.92 | The crew itself: GitHub helper, Scout for red Dependabot PRs, Prep, CI Watcher, Triage, the Fixer (Tirion in a worktree), the Gatekeeper with SonarQube, and the night loop as one Omega workflow per upgrade. |
+| 21 Dec 22:58 to 22 Dec 00:50 | $3.18 | A shift's files stay in one folder across midnight; a refused protected-file edit gives up that job instead of stopping the night. |
+| 22 Dec 08:12 to 14:13 | $24.69 | Refusals, lockfiles and outages no longer stop a shift; the Reviewer; the gate only counts the exact commit SonarQube analysed; round-robin queue. |
+| 22 Dec 14:22 to 19:31 | $42.77 | Discord control (start, until, report, repos), the Discord demo, the setup check, own-repo support and write guards. |
+| 23 Dec from 10:37 | $34.26 by 13:57 | Resume tests for a kill in every step, re-running cancelled CI, the new morning report and web page, Omega scoring and tracing, base repair reviews, and this README work. |
+
+The 5 commits from 21 Dec, 21:11 to 21:29 (memory, report, demo mode, scan) were also written with Tirion, but that session is no longer in Tirion's saved list, so its cost is missing.
+
+## SonarQube issues fixed in our own code
+
+| Commit | What it fixed |
+|---|---|
+| `bc5891b` | Slow, backtracking regular expressions in the CI excerpt, Fixer and Gatekeeper, and other findings from the gate. |
+| `01578e0` | The last issues in the Reporter and Scout: CI log lines and "and" lists are split without a backtracking regular expression. |
+| `344e1b6` | The CLI's `main()` promise had no rejection handler; an error now sets exit code 1 with a message. |
+| `3df2dec` | A regular expression with `^` on only one alternative (S5850): the alternatives are grouped. |
+| `89dafb0` | The same regular expression, with the anchor moved inside the first group (S5850). |
+| `98ce182` | Five slow regular expressions (S8786) in publishing and the Reporter, replaced by small loops, bounded counts or `split`. |
+
+## What Claude Code did
+
+Planning, prompts, review and debugging, five commits (two checklist updates, the night log, one commit of Tirion's changes, and the new report picture), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.

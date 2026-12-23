@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morning report — 2026-12-22</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 40px 20px; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: #f5f4ef; color: #1d2330; }
+  main { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #ddd8cc; border-radius: 14px; padding: 34px 38px; box-shadow: 0 10px 30px rgba(20, 25, 40, .06); }
+  .lead { font-size: 19px; font-weight: 650; margin-top: 0; }
+  h2 { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: #6b6455; margin: 28px 0 8px; border-top: 1px solid #ece8dd; padding-top: 16px; }
+  .repo { background: #faf8f1; border-left: 3px solid #d4a72c; padding: 8px 12px; margin: 6px 0; border-radius: 0 8px 8px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  p { margin: 6px 0; }
+  ul { margin: 4px 0 0; padding-left: 22px; }
+  li { margin: 5px 0; overflow-wrap: anywhere; }
+  a { color: #0b63c5; }
+  footer { max-width: 760px; margin: 16px auto 0; color: #8a8476; font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<h1 style="display:none">Morning report 2026-12-22</h1>
+<p class="lead">Good morning. Night shift 14:54 → 17:45 (2h 50m), 7 repos, 8 red Dependabot PRs.</p>
+<p>The end time changed from 17:30 to 17:00 at 16:21.</p>
+<p>The end time changed from 17:00 to 17:45 at 16:27.</p>
+<p class="repo">barrelsby: 8 red PRs; base CI fixed (needs a human: drops Node 12, 14, 16, 17, https://github.com/Aryan7098/barrelsby/pull/23); 6 went green with no code change; 1 fixed by Tirion and proven; 1 draft needs a human.</p>
+<p class="repo">passport-saml: 0 red PRs.</p>
+<p class="repo">leasot: 0 red PRs.</p>
+<p class="repo">client_js: 0 red PRs.</p>
+<p class="repo">pino-caller: 0 red PRs.</p>
+<p class="repo">mercurius-federation: 0 red PRs.</p>
+<p class="repo">awesome-typescript-examples: 0 red PRs.</p>
+<p class="repo">2 code breaks handed to Tirion: 1 fixed and proven on CI + SonarQube gate · 0 gave up (see below)</p>
+<p class="repo">1 base fix (1 by Tirion); 6 PRs went green from the base fix alone.</p>
+<p class="repo">SonarQube sent 0 fixes back; the Gatekeeper rejected 0 changes by diff policy.</p>
+<p class="repo">Reviewer (a second Tirion session): 2 approved, 0 rejected, 0 skipped.</p>
+<p class="repo">barrelsby#729@7520167: approved</p>
+<p class="repo">barrelsby#727@3a8eb7b: approved</p>
+<p class="repo">Tirion spend: $1.77 · CI minutes waited: 7 · shift length: 2h 50m</p>
+<h2>Needs you:</h2>
+<ul>
+<li>Ready for review: barrelsby#732@d3e1782 — <a href="https://github.com/Aryan7098/barrelsby/pull/24">https://github.com/Aryan7098/barrelsby/pull/24</a></li>
+<li>Ready for review: barrelsby#731@af5e2dd — <a href="https://github.com/Aryan7098/barrelsby/pull/25">https://github.com/Aryan7098/barrelsby/pull/25</a></li>
+<li>Ready for review: barrelsby#730@df51c1c — <a href="https://github.com/Aryan7098/barrelsby/pull/26">https://github.com/Aryan7098/barrelsby/pull/26</a></li>
+<li>Ready for review: barrelsby#729@7520167 — <a href="https://github.com/Aryan7098/barrelsby/pull/27">https://github.com/Aryan7098/barrelsby/pull/27</a></li>
+<li>Ready for review: barrelsby#728@e89b21c — <a href="https://github.com/Aryan7098/barrelsby/pull/28">https://github.com/Aryan7098/barrelsby/pull/28</a></li>
+<li>Ready for review: barrelsby#726@4e72414 — <a href="https://github.com/Aryan7098/barrelsby/pull/30">https://github.com/Aryan7098/barrelsby/pull/30</a></li>
+<li>Ready for review: barrelsby#725@00a9123 — <a href="https://github.com/Aryan7098/barrelsby/pull/31">https://github.com/Aryan7098/barrelsby/pull/31</a></li>
+<li>Draft, needs a human: barrelsby#base@2026-12-22 — <a href="https://github.com/Aryan7098/barrelsby/pull/23">https://github.com/Aryan7098/barrelsby/pull/23</a> — drops Node 12, 14, 16, 17: CI matrix no longer tests Node 12, 14, 16, 17</li>
+<li>Draft, needs a human: barrelsby#727@3a8eb7b — <a href="https://github.com/Aryan7098/barrelsby/pull/29">https://github.com/Aryan7098/barrelsby/pull/29</a> — drops Node 6, 18: CI matrix no longer tests Node 18; package.json engines.node &quot;&gt;=6.0.0&quot; -&gt; &quot;^20.19.0 || ^22.12.0 || &gt;=23&quot;</li>
+</ul>
+<h2>What went wrong:</h2>
+<ul>
+<li>Nothing broke: every job that reached the crew was proven or is waiting.</li>
+</ul>
+<h2>Learned tonight:</h2>
+<ul>
+<li>Fix hint: brace-expansion 1.1.11 → 1.1.21 in barrelsby — no code change needed</li>
+<li>Fix hint: js-yaml 3.14.1 → 3.15.2 in barrelsby — no code change needed</li>
+<li>Fix hint: browserslist 4.19.1 → 4.28.8 in barrelsby — no code change needed</li>
+<li>Fix hint: prettier 3.0.2 → 3.9.5 in barrelsby — no code change needed</li>
+<li>Fix hint: @types/node 18.14.6 → 26.1.1 in barrelsby — @types/node 26 uses syntax that TypeScript 4.9.5 can't parse, causing TS1139 in ffi.d.ts.</li>
+<li>Fix hint: yargs 17.7.2 → 18.0.0 in barrelsby — Adapted to yargs 18 (ESM-only, no global instance).; Set babel-plugin-transform-import-meta to { module: 'ES6' } in babel.config.js.</li>
+<li>Fix hint: brace-expansion 1.1.11 → 1.1.21 in barrelsby — no code change needed</li>
+<li>Fix hint: js-yaml 3.14.1 → 3.15.2 in barrelsby — no code change needed</li>
+<li>Fix hint: browserslist 4.19.1 → 4.28.8 in barrelsby — no code change needed</li>
+<li>Fix hint: @types/node 18.14.6 → 26.1.1 in barrelsby — @types/node 26 uses syntax TypeScript 4.9.5 can't parse (TS1139 in ffi.d.ts).</li>
+<li>Fix hint: prettier 3.0.2 → 3.9.5 in barrelsby — no code change needed</li>
+<li>Fix hint: @types/signale 1.4.4 → 1.4.7 in barrelsby — no code change needed</li>
+<li>Fix hint: snyk 1.1114.0 → 1.1306.0 in barrelsby — no code change needed</li>
+</ul>
+</main>
+<footer>Upgrade Night Crew · every number computed from the night's ledger and log</footer>
+</body>
+</html>
