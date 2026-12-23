@@ -48,7 +48,7 @@ export function loadEnv(file = '.env') {
   const loaded = [];
   for (const [key, value] of Object.entries(parseEnv(text))) {
     // OMEGA_TELEMETRY in .env wins over the default this module set.
-    if (process.env[key] === undefined || (key === TELEMETRY_KEY && telemetryDefaulted && !loaded.includes(key))) {
+    if (process.env[key] === undefined || (key === TELEMETRY_KEY && telemetryDefaulted && String(value).trim() !== '')) {
       process.env[key] = value;
       loaded.push(key);
     }

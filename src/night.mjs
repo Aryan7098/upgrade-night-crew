@@ -45,7 +45,8 @@ import { scout } from './agents/scout.mjs';
 import { loadEnv, settings } from './env.mjs';
 import { createGit } from './git.mjs';
 import { createGitHub, GitHubError } from './github.mjs';
-import { localDate, log, setShiftDate } from './log.mjs';
+import { localDate, log, runsDir, setShiftDate } from './log.mjs';
+import { fileTraceSink, traceSpan, withSink } from './trace.mjs';
 import { createSonar } from './sonar.mjs';
 import { guardCrewWrites, guardGitPush } from './targets.mjs';
 import {
@@ -59,7 +60,7 @@ import {
   stateDir,
   writeJsonAtomic,
 } from './state.mjs';
-import { createRunner, createUpgradeWorkflow, DEFAULT_MAX_ATTEMPTS, isBase, jobStatePath, outcomeOf, progressOf } from './workflow.mjs';
+import { costOf, createRunner, createUpgradeWorkflow, DEFAULT_MAX_ATTEMPTS, isBase, jobStatePath, outcomeOf, progressOf } from './workflow.mjs';
 
 const MINUTE_MS = 60_000;
 const REASON_MAX_CHARS = 200;
@@ -298,6 +299,19 @@ async function runShift(options, hooks = {}) {
     }
   });
 
+  // The shift's trace: one span per job, its steps inside (trace.mjs). Appended, never overwritten.
+  const traceSink = options.traceSink ?? (options.trace === false ? null : fileTraceSink(path.join(runsDir(), shiftDate, 'trace.jsonl'), { logger }));
+  const traceJob = (job, run, extra = {}) =>
+    withSink(traceSink, () =>
+      traceSpan('job', run, async (r) => {
+        const state = await readJson(jobStatePath(job), {});
+        // A state file can outlive the shift: only this shift's sessions count.
+        const since = (s) => !Number.isFinite(meta.startedAt) || !(Date.parse(s?.at) < meta.startedAt);
+        const mine = { attempts: (state.attempts ?? []).filter(since), reviews: (state.reviews ?? []).filter(since) };
+        return { jobId: job.id, status: r ? outcomeOf(r).status : null, sha: state.headSha ?? null, costUsd: Math.round(costOf(mine) * 100) / 100, ...extra };
+      }),
+    );
+
   // Why the night stopped early ({at, reason}), for the morning report.
   let stopped = null;
   let reported = false;
@@ -408,7 +422,7 @@ async function runShift(options, hooks = {}) {
     const input = { job: refix ? { ...job, refix: true } : job };
     current = { jobId: job.id, job, input, runIds: {}, checkpoint: null, shiftDate };
     try {
-      return await finish(job, await runner.run(workflow, { input }));
+      return await finish(job, await traceJob(job, () => runner.run(workflow, { input })));
     } catch (err) {
       return finish(job, { status: 'failed', statusReason: err.message });
     }
@@ -439,7 +453,7 @@ async function runShift(options, hooks = {}) {
     let run;
     let olderGraph = null;
     try {
-      run = await runner.resume(workflow, { input: saved.input }, { checkpoint: saved.checkpoint });
+      run = await traceJob(saved.job, () => runner.resume(workflow, { input: saved.input }, { checkpoint: saved.checkpoint }), { resumed: true });
     } catch (err) {
       if (OLDER_GRAPH.test(err.message)) olderGraph = err.message;
       run = { status: 'failed', statusReason: err.message };
