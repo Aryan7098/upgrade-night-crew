@@ -11,11 +11,12 @@ Built for the WeMakeDevs Night Shift hackathon. The design notes are in [plannin
 
 ## What it did on its first full night
 
-On 22 December 2026 the crew ran from 22:30 to 08:30 (9h 59m) with no restart, on real open-source projects. Its last job ended at 04:57.
+On 22 December 2026 the crew ran from 22:30 to 08:30 (9h 59m) with no restart, on real open-source projects. One Discord message at 23:46 moved the end time from 05:30 to 08:30. Nobody touched it after that: 8h 43m. Its last job ended at 04:57.
 
 - **Upgrades:** 19 red upgrades tried, 7 ready, 12 given up.
 - **Base repairs:** 1 ready, 2 failed.
 - **Tirion:** 41 sessions, $9.58.
+- **Code breaks:** 13 handed to Tirion, 1 fixed and proven, 12 given up.
 - **Where the 7 came from:** Tirion fixed the code of 1, its base repair made 5 more pass, and 1 passed with no code change.
 - **🎯 Omega's score:** 7 of 8 ready results have full proof; 16 of 25 jobs ended with a real test answer. Check it yourself, with no `.env` and no keys: `npm run score -- 2026-12-22/rebuilt`.
 
@@ -26,12 +27,14 @@ On 22 December 2026 the crew ran from 22:30 to 08:30 (9h 59m) with no restart, o
 | chai 4 to 6 fix, green on Node 18 to 26 | [passport-saml PR 9](https://github.com/Aryan7098/passport-saml/pull/9) |
 | Full log | [runs/2026-12-22/night.log](runs/2026-12-22/night.log) |
 | Morning report | [runs/2026-12-22/rebuilt/morning-report.md](runs/2026-12-22/rebuilt/morning-report.md) |
+| Morning report as a web page | [aryan7098.github.io/…/morning-report.html](https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-22/rebuilt/morning-report.html) |
+| Afternoon trial run (the barrelsby fix in the video) | [runs/2026-12-22-trial/night.log](runs/2026-12-22-trial/night.log) |
 
 The crew itself never opens pull requests on the original projects: its PRs stay on `night-shift/` branches in the forks.
 
 | Sent to the original projects by a person (all open, not merged) | |
 |---|---|
-| [mercurius-federation PR 275](https://github.com/mercurius-js/mercurius-federation/pull/275) | The crew found this bug during the night; its fix was corrected by a person using Claude Code before sending. |
+| [mercurius-federation PR 275](https://github.com/mercurius-js/mercurius-federation/pull/275) | The crew hit this failing test during the night. A person corrected the fix with Claude Code and sent it. Approved by Matteo Collina, not merged yet. |
 | [CodelyTV PR 20](https://github.com/CodelyTV/awesome-typescript-examples/pull/20) | The crew's CI repair, with the actions pinned to commit SHAs. |
 | [npm-package-json-lint PR 2119](https://github.com/tclindner/npm-package-json-lint/pull/2119) | Written with Tirion. |
 
@@ -43,7 +46,7 @@ The report was rebuilt from the same saved data after the report format was impr
 
 ## One fix, start to finish
 
-Dependabot's upgrade of chai from 4.5.0 to 6.3.0 in passport-saml was red: chai 6 is ESM-only, so the CommonJS tests couldn't load it on Node 18. On 22 December the crew took it from red to ready in 4 minutes, with no human involved:
+Dependabot's upgrade of chai from 4.5.0 to 6.3.0 in passport-saml was red: chai 6 is ESM-only, so the CommonJS tests couldn't load it on Node 18. During the 22 December shift, in the early hours of 23 December, the crew took it from red to ready in 4 minutes, with no human involved:
 
 | Time | What happened |
 |---|---|
@@ -150,7 +153,7 @@ Then `npm run night`, or `npm run crew` and `start` in Discord.
 - `REPORT_REPO=owner/repo` (optional, off by default): after each shift the morning report is published to `runs/<shift date>/morning-report.md` and `morning-report.html` on the branch `night-shift/reports` of that repo, with an empty `.nojekyll` and an `index.html` that sends visitors to the newest report (created if needed, `[skip ci]` in the commit messages; no other branch or path is written), and Discord links to it. In a public repo the reports are public. If publishing fails, the log says so and Discord shows the local path; a restart never publishes or posts twice.
 - `REPORT_SITE=https://<user>.github.io/<repo>` (optional, off by default, needs `REPORT_REPO`): to open the report as a web page, turn on GitHub Pages in that repo (Settings > Pages > Deploy from a branch > `night-shift/reports` > `/ (root)`) and set its address here. After publishing, the crew asks for `<REPORT_SITE>/runs/<shift date>/morning-report.html` every 5 s for up to 2 minutes; once it answers, Discord links to the page, otherwise to the markdown file on GitHub, and the log says why. `npm run check` shows whether it is set and valid.
 - `npm test`: the test suite (on Windows PowerShell with scripts disabled, `npm.cmd test`).
-- `npm run coverage`: the test suite with Node's built-in coverage (`--experimental-test-coverage`, `src/` only). Measured on 23 December 2026: 95.53% of lines (84.06% of branches, 94.48% of functions).
+- `npm run coverage`: the test suite with Node's built-in coverage (`--experimental-test-coverage`, `src/` only). Measured on 23 December 2026: 95.60% of lines (84.34% of branches, 94.36% of functions).
 - `npm run score -- <folder>`: Omega's score of a night from `runs/<folder>/results.json` only (no `.env`, no keys); writes `eval.json` next to it. The end of every shift runs it by itself.
 - Each shift appends a trace to `runs/<shift date>/trace.jsonl`: one span per job, one per workflow step inside it, with ids and outcomes only (job id, step, route or status, sha, duration, cost). Omega's anonymous telemetry is off unless you set `OMEGA_TELEMETRY`.
 - `node --test --test-name-pattern="pull the plug" test/night.test.mjs`: only the kill-and-resume tests; they kill a night inside each of the 7 steps at the same time and restart it.
@@ -211,11 +214,14 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 - Triage is a set of text rules over the CI log; an unusual failure can be classified wrongly.
 - If SonarQube never analyses a PR, the job stays "waiting" in the report.
 - The morning report uses a plain template; no model writes its text.
+- SonarQube passed every change that reached it on the 22 December night, so sending its issues back to Tirion did not happen in that run.
+- There is no trace for the 22 December night, because tracing was added later.
+- Whether the crew's memory makes later fixes better has not been measured.
 
 ## Tools used
 
-- **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer.
-- **Claude Code**: planning and review of the work ([planning/](planning/)).
+- **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
+- **Claude Code**: planning, prompts, review and debugging, four commits (two checklist updates, the night log, and one commit of Tirion's changes), a correction to one upstream pull request, the README's report picture, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.
