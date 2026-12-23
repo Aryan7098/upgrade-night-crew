@@ -106,14 +106,25 @@ describe('the shift trace (traced + withTraceSink)', () => {
     const run = (killOnWaiting, env = {}) =>
       new Promise((resolve, reject) => {
         const child = spawn(process.execPath, [childScript], { env: { ...process.env, CHILD_RECORD: record, SHIFT_MS: '3000', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+        let output = '';
+        let timedOut = false;
         child.stdout.on('data', (chunk) => {
+          output += chunk;
           if (killOnWaiting && String(chunk).includes('WAITING')) child.kill('SIGKILL');
         });
-        const timer = setTimeout(() => child.kill('SIGKILL'), 60_000);
+        child.stderr.on('data', (chunk) => {
+          output += chunk;
+        });
+        // A busy computer can be slow; 120 s is far past a normal run (about 10 s).
+        const timer = setTimeout(() => {
+          timedOut = true;
+          child.kill('SIGKILL');
+        }, 120_000);
         child.on('error', reject);
         child.on('exit', (code) => {
           clearTimeout(timer);
-          resolve(code);
+          if (timedOut) reject(new Error(`the night child (KILL_STEP=${env.KILL_STEP ?? 'unset'}) did not finish within 120 s and was stopped. Its output:\n${output || '(none)'}`));
+          else resolve(code);
         });
       });
     assert.notEqual(await run(true, { KILL_STEP: 'fix' }), 0);
