@@ -1048,6 +1048,47 @@ ${body.join('\n')}
 `;
 }
 
+/** The project on GitHub, linked from the page's footer. */
+export const PROJECT_URL = 'https://github.com/Aryan7098/upgrade-night-crew';
+
+/**
+ * The page's colours. Every piece of text sits on an opaque colour from this list
+ * (cards, notes, the night band behind the header, the footer), never on the
+ * night-to-sunrise gradient itself, so each pair below is the real contrast.
+ */
+export const PAGE_COLORS = Object.freeze({
+  ink: '#1d2330',
+  muted: '#5b5446',
+  link: '#0b4fa0',
+  card: '#ffffff',
+  note: '#fff3d6',
+  night: '#0b1633',
+  dusk: '#1d3466',
+  skyText: '#f4f1ff',
+  skySub: '#c9d3f2',
+  page: '#fff7ec',
+});
+/** [text, background, where]: each must reach 4.5:1. */
+export const PAGE_CONTRAST = Object.freeze([
+  ['ink', 'card', 'card text'],
+  ['muted', 'card', 'labels in cards'],
+  ['link', 'card', 'links in cards'],
+  ['ink', 'note', 'notes'],
+  ['skyText', 'night', 'heading, top of the night band'],
+  ['skyText', 'dusk', 'heading, bottom of the night band'],
+  ['skySub', 'night', 'sentence, top of the night band'],
+  ['skySub', 'dusk', 'sentence, bottom of the night band'],
+  ['muted', 'page', 'footer'],
+  ['link', 'page', 'footer links'],
+]);
+
+/** "Good morning! 8 ready, 14 beat us, $9.58, 9h 59m": the page's description, from the facts. */
+export function pageSummary(facts) {
+  const c = facts.counts ?? {};
+  const cost = facts.tirionCostKnown ? facts.tirionCostText : 'cost unknown';
+  return `${facts.greeting ?? 'Hello'}! ${c.ready ?? 0} ready, ${c.beatUs ?? 0} beat us, ${cost}, ${facts.shift?.text ?? '0h 00m'}`;
+}
+
 const prLink = (item) => (/^https:\/\//.test(item.prUrl ?? '') ? ` <a class="pr" href="${escapeHtml(item.prUrl)}">PR ${escapeHtml(item.prNumber ?? 'link')}</a>` : '');
 
 /**
@@ -1082,48 +1123,59 @@ function dashboardHtml(facts) {
     blocks.push(`<details><summary>${escapeHtml(m[1])}</summary><ul>${lines.map((l) => `<li>${linkify(escapeHtml(l.replace(/^\s*(?:- |\d+\. )/, '')))}</li>`).join('')}</ul></details>`);
   }
   const notes = v.notes.map((n) => `<p class="note">${escapeHtml(n)}</p>`).join('');
+  const P = PAGE_COLORS;
+  const title = `Morning report ${facts.night ?? facts.date ?? ''}: ${c.ready} ready, ${c.beatUs} beat us`;
+  const description = pageSummary(facts);
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Morning report — ${escapeHtml(facts.night ?? facts.date ?? '')}</title>
+<title>${escapeHtml(title)}</title>
+<meta name="description" content="${escapeHtml(description)}">
+<meta property="og:title" content="${escapeHtml(title)}">
+<meta property="og:description" content="${escapeHtml(description)}">
+<meta property="og:type" content="article">
+<meta name="theme-color" content="${P.night}">
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2330; background: linear-gradient(180deg, #0b1633 0, #1d3466 260px, #f3b27a 520px, #fde6c8 760px, #fff7ec 1100px) no-repeat, #fff7ec; min-height: 100vh; }
-  header { color: #f4f1ff; padding: 36px 20px 18px; max-width: 820px; margin: 0 auto; }
+  html, body { max-width: 100%; }
+  body { margin: 0; font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: ${P.ink}; background: linear-gradient(180deg, ${P.dusk} 0, #f3b27a 320px, #fde6c8 560px, ${P.page} 900px) no-repeat, ${P.page}; min-height: 100vh; }
+  /* Text never sits on the gradient: the header has its own night band, everything else an opaque box. */
+  .sky { background: linear-gradient(180deg, ${P.night}, ${P.dusk}); }
+  header { color: ${P.skyText}; padding: 36px 20px 22px; max-width: 820px; margin: 0 auto; overflow-wrap: anywhere; }
   header h1 { font-size: 26px; margin: 0 0 6px; }
-  header p { margin: 0; color: #c9d3f2; }
-  main { max-width: 820px; margin: 0 auto; padding: 0 20px 40px; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 10px 0 18px; }
-  .stat { background: rgba(255, 255, 255, .92); border-radius: 14px; padding: 14px; text-align: center; box-shadow: 0 6px 20px rgba(10, 20, 50, .18); }
+  header p { margin: 0; color: ${P.skySub}; }
+  main { max-width: 820px; margin: 0 auto; padding: 14px 20px 40px; overflow-wrap: anywhere; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 18px; }
+  .stat { background: ${P.card}; border-radius: 14px; padding: 14px; text-align: center; box-shadow: 0 6px 20px rgba(10, 20, 50, .18); min-width: 0; }
   .stat b { display: block; font-size: 38px; line-height: 1.1; }
-  .stat span { display: block; color: #5b5446; font-weight: 600; }
-  .stat small { color: #8a7f6a; }
-  section { background: rgba(255, 255, 255, .9); border-radius: 14px; padding: 18px 20px; margin: 14px 0; box-shadow: 0 4px 16px rgba(80, 50, 20, .08); }
+  .stat span { display: block; color: ${P.muted}; font-weight: 600; }
+  .stat small { color: ${P.muted}; }
+  section { background: ${P.card}; border-radius: 14px; padding: 18px 20px; margin: 14px 0; box-shadow: 0 4px 16px rgba(80, 50, 20, .08); }
   h2 { font-size: 18px; margin: 0 0 10px; }
-  .note { background: #fff3d6; border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+  .note { background: ${P.note}; border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
   .cards { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
   .card { border: 1px solid #efe4d2; border-left: 5px solid #e6a04a; border-radius: 10px; padding: 10px 12px; }
   .card.base { border-left-color: #3b6fd8; } .card.tirion { border-left-color: #2f9e5b; } .card.human, .card.waiting { border-left-color: #c2554a; }
-  .card span { color: #6b6455; } .card p { margin: 4px 0 0; }
+  .card span { color: ${P.muted}; } .card p { margin: 4px 0 0; }
   .pr { white-space: nowrap; font-weight: 600; }
   .highlights { list-style: none; padding: 0; margin: 0; } .highlights li { margin: 8px 0; }
   .timeline { list-style: none; margin: 0; padding-left: 16px; border-left: 3px solid #e6a04a; }
   .timeline li { position: relative; margin: 10px 0; padding-left: 6px; }
   .timeline li::before { content: ""; position: absolute; left: -24px; top: .5em; width: 13px; height: 13px; border-radius: 50%; background: #e6a04a; border: 2px solid #fff; }
   time { font-variant-numeric: tabular-nums; font-weight: 700; }
-  i { color: #6b6455; }
-  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #efe4d2; vertical-align: top; } td:nth-child(2) { text-align: right; }
+  i { color: ${P.muted}; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #efe4d2; vertical-align: top; overflow-wrap: anywhere; } th:nth-child(2), td:nth-child(2) { text-align: right; width: 5.5em; } th:first-child { width: 34%; }
   details { margin: 8px 0; } summary { cursor: pointer; font-weight: 600; } details ul { padding-left: 20px; } details li { overflow-wrap: anywhere; font-size: 14px; }
-  a { color: #0b63c5; }
-  footer { text-align: center; color: #8a7f6a; font-size: 12px; padding-bottom: 24px; }
-  @media (max-width: 560px) { header { padding: 22px 14px 10px; } header h1 { font-size: 21px; } main { padding: 0 10px 24px; } section { padding: 14px; } .stat b { font-size: 28px; } .stats { grid-template-columns: 1fr 1fr; } }
+  a { color: ${P.link}; }
+  footer { background: ${P.page}; text-align: center; color: ${P.muted}; font-size: 13px; padding: 12px 16px 24px; overflow-wrap: anywhere; }
+  @media (max-width: 560px) { header { padding: 22px 14px 14px; } header h1 { font-size: 21px; } main { padding: 12px 10px 24px; } section { padding: 14px 12px; } .stat b { font-size: 28px; } .stats { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
-<header><h1>${escapeHtml(v.opening.replaceAll('**', ''))}</h1><p>${escapeHtml(v.sentence)}</p></header>
+<div class="sky"><header><h1>${escapeHtml(v.opening.replaceAll('**', ''))}</h1><p>${escapeHtml(v.sentence)}</p></header></div>
 <main>
 <div class="stats">${stats}</div>
 ${facts.omegaScore ? `<p class="note score">${escapeHtml(facts.omegaScore)}</p>` : ''}
@@ -1138,7 +1190,7 @@ ${diary}
 <section><h2>💥 What beat us</h2>${beat}</section>
 <section><h2>More</h2>${blocks.join('\n')}</section>
 </main>
-<footer>Upgrade Night Crew · every number computed from the night's ledger, log and state</footer>
+<footer>Upgrade Night Crew · every number computed from the night's ledger, log and state<br><a href="morning-report.md">The report as markdown</a> · <a href="${PROJECT_URL}">The project on GitHub</a></footer>
 </body>
 </html>
 `;
@@ -1257,10 +1309,11 @@ export async function report(options = {}) {
   const htmlPath = path.join(dir, 'morning-report.html');
   await writeFile(mdPath, `${text}\n`, 'utf8');
   // The dashboard is built from the facts; model prose gets the plain page of its own text.
-  await writeFile(htmlPath, renderHtml(text, usedTemplate ? facts : { ...facts, view: undefined }), 'utf8');
+  const html = renderHtml(text, usedTemplate ? facts : { ...facts, view: undefined });
+  await writeFile(htmlPath, html, 'utf8');
   logger('reporter', `wrote runs/${folder}/morning-report.md and morning-report.html (${usedTemplate ? 'template' : 'model'})`);
   // REPORT_REPO (off by default): publish the markdown once per shift; never throws, never waits long.
-  const reportUrl = options.publish === false ? null : await publishReport({ folder, markdown: `${text}\n`, env: options.env ?? process.env, gh: options.publishGh ?? null, logger, root: options.runsDir ?? runsDir() });
+  const reportUrl = options.publish === false ? null : await publishReport({ folder, markdown: `${text}\n`, html, env: options.env ?? process.env, gh: options.publishGh ?? null, site: options.publishSite ?? {}, logger, root: options.runsDir ?? runsDir() });
   return { ...facts, reportText: text, usedTemplate, reportUrl };
 }
 

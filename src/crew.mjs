@@ -313,7 +313,8 @@ function renderStory(facts, { limit, reportPath, reportUrl }) {
     const shown = v.list.filter((l) => l.kind === 'base' || l.kind === 'tirion').slice(0, 2);
     list = [...shown.map((item, i) => `${i + 1}. ${coffee(item)}`), `${shown.length + 1}. ${rest(v.list.filter((l) => !shown.includes(l)))}`];
   }
-  const link = reportUrl ? `[morning-report.md](<${reportUrl}>)` : `\`${reportPath}\``;
+  // The published page (REPORT_SITE) or the markdown file on GitHub, else the local path.
+  const link = reportUrl ? `[${/\.html$/.test(reportUrl) ? 'the morning report page' : 'morning-report.md'}](<${reportUrl}>)` : `\`${reportPath}\``;
   // Optional lines, dropped from the end of this list first when the message is too long.
   const optional = [
     v.star ? ['star', `⭐ **Star of the night**: ${v.star}`] : null,

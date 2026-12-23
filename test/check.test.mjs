@@ -84,6 +84,18 @@ describe('npm run check', () => {
     assert.match(find(bad, 'REPORT_REPO')[0].detail, /must be owner\/repo/);
   });
 
+  it('REPORT_SITE: not set is OK, a valid URL with REPORT_REPO is OK with the Pages steps, a bad one a FIX, without REPORT_REPO a WARN', async () => {
+    const run = (extra) => runChecks({ env: { ...ENV, ...extra }, targets: [], fetch: fakeFetch({ '/repos/me/reports': [200, { private: true, permissions: { push: true } }] }).fetch, exec: goodExec, nodeVersion: '24.1.0' });
+    assert.equal(find(await run({}), 'REPORT_SITE')[0].status, 'ok');
+    const good = find(await run({ REPORT_REPO: 'me/reports', REPORT_SITE: 'https://me.github.io/reports/' }), 'REPORT_SITE')[0];
+    assert.equal(good.status, 'ok');
+    assert.match(good.detail, /^https:\/\/me\.github\.io\/reports: .*Settings > Pages > Deploy from a branch > night-shift\/reports > \/ \(root\) in me\/reports/);
+    const bad = find(await run({ REPORT_REPO: 'me/reports', REPORT_SITE: 'http://me.github.io/reports' }), 'REPORT_SITE')[0];
+    assert.equal(bad.status, 'fix');
+    assert.match(bad.detail, /must be an https:\/\/ URL|must be a plain https:\/\/ URL/);
+    assert.equal(find(await run({ REPORT_SITE: 'https://me.github.io/reports' }), 'REPORT_SITE')[0].status, 'warn');
+  });
+
   it('names the exact thing to fix for tools and settings', async () => {
     const exec = async (command, args) => (command === 'git' ? { code: -1, stdout: '' } : args[0] === 'auth' ? { code: 1, stdout: '' } : { code: 0, stdout: 'tirion 1\n' });
     const results = await runChecks({ env: { SHIFT_END: '25:00' }, targets: TARGETS, fetch: fakeFetch().fetch, exec, nodeVersion: '22.11.0', envFileExists: false });
