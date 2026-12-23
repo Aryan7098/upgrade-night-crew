@@ -1,0 +1,154 @@
+08:30  crew       shift crew-1584979009190625301 ended, the report goes to Discord next
+08:30  crew       posted the morning report to Discord (1812 characters)
+09:32  night      process stopped (SIGINT)
+15:58  crew       crew is listening in #night-shift
+15:58  crew       start from user 902135675573391400
+15:58  crew       shift crew-1585242623273341080 starting: client_js, mercurius-federation, ends 16:45
+15:58  night      shift started, ends 16:45, 2 repos, Tirion 0/60
+15:58  prep       client_js: fork main synced with upstream (none)
+15:58  prep       client_js: reusing the clone, fetched origin
+15:58  prep       client_js: reusing night-shift/base at b2c4e22
+15:58  prep       client_js: reusing draft PR #2 for night-shift/base
+15:58  ci         Aryan7098/client_js@b2c4e22: watching runs 51117882478, 51117882158
+15:58  ci         Aryan7098/client_js@b2c4e22: 2 cancelled of 14 jobs (Test on Node.js v24.x and OS macOS-latest, Test on Node.js v26.x and OS macOS-latest)
+15:58  ci         Aryan7098/client_js: could not read the log of job 157855343158 (404)
+15:58  triage     client_js#base@b2c4e22 ci-cancelled: GitHub cancelled the CI jobs (no runner)
+15:58  ci         Aryan7098/client_js: re-running the failed jobs of run 51117882158
+15:58  ci         Aryan7098/client_js@b2c4e22: re-polling saved runs 51117882478, 51117882158
+15:58  ci         Aryan7098/client_js@b2c4e22: all 1 jobs passed
+15:58  triage     client_js#base@b2c4e22 passing
+15:58  night      client_js#base@2026-12-23 healthy: the base CI passes as it is
+15:58  night      client_js: base CI is green, upgrades build on main
+15:58  prep       mercurius-federation: fork main synced with upstream (none)
+15:58  prep       mercurius-federation: reusing the clone, fetched origin
+15:58  prep       mercurius-federation: reusing night-shift/base at df37c1b
+15:58  prep       mercurius-federation: reusing draft PR #2 for night-shift/base
+15:58  ci         Aryan7098/mercurius-federation@df37c1b: watching runs 51131675769, 51131663508
+15:58  ci         Aryan7098/mercurius-federation@df37c1b: 3 cancelled of 14 jobs (test (22.x, macOS-latest), test (24.x, macOS-latest), test (22.x, macOS-latest))
+15:58  ci         Aryan7098/mercurius-federation: could not read the log of job 157903746876 (404)
+15:58  triage     mercurius-federation#base@df37c1b ci-cancelled: GitHub cancelled the CI jobs (no runner)
+15:58  ci         Aryan7098/mercurius-federation: re-running the failed jobs of run 51131675769
+15:58  ci         Aryan7098/mercurius-federation: re-running the failed jobs of run 51131663508
+15:58  ci         Aryan7098/mercurius-federation@df37c1b: re-polling saved runs 51131675769, 51131663508
+16:08  night      process stopped (SIGINT)
+16:23  crew       picking up the unfinished shift crew-1585242623273341080 (client_js, mercurius-federation, ends 16:45)
+16:23  night      shift started, ends 16:45, 2 repos, Tirion 0/60
+16:23  night      picked up again from step 2 of 7 (mercurius-federation#base@2026-12-23): wait_ci
+16:23  ci         Aryan7098/mercurius-federation@df37c1b: re-polling saved runs 51131675769, 51131663508
+16:23  crew       crew is listening in #night-shift
+16:23  ci         Aryan7098/mercurius-federation@df37c1b: 3 cancelled of 14 jobs (test (24.x, macOS-latest), test (22.x, macOS-latest), test (22.x, macOS-latest))
+16:23  ci         Aryan7098/mercurius-federation: could not read the log of job 158505063329 (404)
+16:23  triage     mercurius-federation#base@df37c1b ci-cancelled: GitHub cancelled the CI jobs (no runner)
+16:23  night      mercurius-federation#base@2026-12-23 ci-cancelled: GitHub cancelled the CI jobs (no runner)
+16:23  prep       client_js: fork main synced with upstream (none)
+16:23  night      client_js: base CI is green, upgrades build on main
+16:23  prep       mercurius-federation: fork main synced with upstream (none)
+16:23  night      mercurius-federation: base CI is not green (ci-cancelled), skipping its upgrades tonight
+16:23  scout      client_js#852 @eslint/js 9.39.5 → 10.0.1, red since 2026-09-08
+16:23  scout      client_js#841 typescript 5.9.3 → 7.0.2, red since 2026-09-01
+16:23  scout      client_js#840 nock 13.5.6 → 14.0.17, red since 2026-09-01
+16:23  scout      client_js: 3 red bot PRs queued
+16:23  prep       client_js: reusing the clone, fetched origin
+16:23  prep       client_js#852: pushed night-shift/pr-852 (main + upstream PR) at 4ec539b
+16:23  prep       client_js: opened draft PR #3 for night-shift/pr-852
+16:23  crew       until from user 902135675573391400
+16:23  crew       end time changed from 16:45 to 18:45 at 16:23 (user 902135675573391400)
+16:23  ci         Aryan7098/client_js@4ec539b: watching runs 51314312372, 51314312353
+16:38  ci         Aryan7098/client_js@4ec539b: 1 failed, 1 cancelled of 14 jobs (Run Checks)
+16:38  triage     client_js#852@4ec539b code-break: 130:5  error  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+16:38  prep       client_js: reusing the clone, fetched origin
+16:38  fixer      client_js#852 attempt 1: worktree client_js-852 on night-shift/pr-852
+16:38  fixer      client_js#852 attempt 1: handing the upgrade to Tirion
+16:39  fixer      client_js#852 attempt 1: Tirion finished (completed, confidence high), $0.19
+16:39  fixer      client_js#852 attempt 1: pushed b2a16c9 (1 files), $0.19
+16:40  ci         Aryan7098/client_js@b2a16c9: watching runs 51317457595, 51317457770
+16:55  ci         Aryan7098/client_js@b2a16c9: 1 failed, 2 cancelled of 14 jobs (Run Checks)
+16:55  triage     client_js#852@b2a16c9 code-break: 142:5  error  There is no `cause` attached to the symptom error being thrown  preserve-caught-error
+16:55  prep       client_js: reusing the clone, fetched origin
+16:55  fixer      client_js#852 attempt 2: reusing worktree client_js-852, reset to origin/night-shift/pr-852
+16:55  fixer      client_js#852 attempt 2: handing the upgrade to Tirion
+16:56  fixer      client_js#852 attempt 2: Tirion finished (completed, confidence high), $0.24
+16:56  fixer      client_js#852 attempt 2: pushed d18b1a6 (1 files), $0.24
+16:56  ci         Aryan7098/client_js@d18b1a6: watching runs 51320573668, 51320573903
+17:11  ci         Aryan7098/client_js@d18b1a6: 1 cancelled of 14 jobs (Test on Node.js v22.x and OS macOS-latest)
+17:11  ci         Aryan7098/client_js: could not read the log of job 158542440971 (404)
+17:11  triage     client_js#852@d18b1a6 ci-cancelled: GitHub cancelled the CI jobs (no runner)
+17:11  ci         Aryan7098/client_js: re-running the failed jobs of run 51320573668 (after attempt 1)
+17:11  ci         Aryan7098/client_js@d18b1a6: re-polling saved runs 51320573668, 51320573903
+17:12  ci         Aryan7098/client_js@d18b1a6: all 14 jobs passed
+17:12  triage     client_js#852@d18b1a6 passing
+17:12  reviewer   client_js#852: reviewing d18b1a6
+17:12  prep       client_js: reusing the clone, fetched origin
+17:12  fixer      client_js#852 review: reusing worktree client_js-852, reset to origin/night-shift/pr-852
+17:13  reviewer   client_js#852: approved: The fix attaches the caught error as `cause` on the rethrown timeout Error in lib/cluster.js and lib/worker.js (in both, `err` is the catch parameter). This satisfies @eslint/js 10's preserve-caught-…
+17:13  prep       client_js: reusing the clone, fetched origin
+17:13  gate       client_js#852: PR 3 marked ready for review
+17:13  gate       client_js#852: passed, PR 3 is ready for review
+17:13  memory     client_js: stored 1 package fix hint (@eslint/js)
+17:13  night      client_js#852@89606d4 passed
+17:13  prep       client_js: reusing the clone, fetched origin
+17:13  prep       client_js#841: pushed night-shift/pr-841 (main + upstream PR) at 41c1ead
+17:13  prep       client_js: opened draft PR #4 for night-shift/pr-841
+17:14  ci         Aryan7098/client_js@41c1ead: watching runs 51323806248, 51323806023
+17:28  ci         Aryan7098/client_js@41c1ead: 10 failed, 1 cancelled of 14 jobs (Test on Node.js v22.x and OS macOS-latest, Test on Node.js v26.x and OS ubuntu-latest, Test on Node.js v26.x and OS windows-latest, Test on Node.js v24.x and OS ubuntu-latest, Test on Node.js v22.x and OS ubuntu-latest, Test on Node.js v24.x and OS windows-latest, Test on Node.js v26.x and OS macOS-latest, Test on Node.js v22.x and OS windows-latest, Run Checks, Run Benchmarks)
+17:28  triage     client_js#841@41c1ead code-break: npm error code ERESOLVE
+17:28  prep       client_js: reusing the clone, fetched origin
+17:28  fixer      client_js#841 attempt 1: worktree client_js-841 on night-shift/pr-841
+17:28  fixer      client_js#841 attempt 1: handing the upgrade to Tirion
+17:29  fixer      client_js#841 attempt 1: Tirion finished (completed, confidence low), $0.24
+17:29  fixer      client_js#841 attempt 1: pushed 659ffa5 (1 files), $0.24
+17:30  ci         Aryan7098/client_js@659ffa5: watching runs 51326834737, 51326834734
+17:45  ci         Aryan7098/client_js@659ffa5: 4 failed, 1 cancelled of 14 jobs (Test on Node.js v22.x and OS windows-latest, Test on Node.js v22.x and OS macOS-latest, Test on Node.js v22.x and OS ubuntu-latest, Run Checks)
+17:45  triage     client_js#841@659ffa5 code-break: npm error Unable to resolve reference $typescript
+17:45  prep       client_js: reusing the clone, fetched origin
+17:45  fixer      client_js#841 attempt 2: reusing worktree client_js-841, reset to origin/night-shift/pr-841
+17:45  fixer      client_js#841 attempt 2: handing the upgrade to Tirion
+17:46  fixer      client_js#841 attempt 2: Tirion finished (completed, confidence medium), $0.27
+17:46  fixer      client_js#841 attempt 2: pushed cb448d7 (1 files), $0.27
+17:47  ci         Aryan7098/client_js@cb448d7: watching runs 51330009503, 51330009400
+18:02  ci         Aryan7098/client_js@cb448d7: 1 failed, 2 cancelled of 14 jobs (Run Checks)
+18:02  triage     client_js#841@cb448d7 code-break: Error: typescript-eslint does not support TS 7.0.
+18:02  prep       client_js: reusing the clone, fetched origin
+18:02  fixer      client_js#841 attempt 3: reusing worktree client_js-841, reset to origin/night-shift/pr-841
+18:02  fixer      client_js#841 attempt 3: handing the upgrade to Tirion
+18:05  fixer      client_js#841 attempt 3: Tirion finished (completed, confidence medium), $0.60
+18:05  fixer      client_js#841 attempt 3: pushed baf46d2 (2 files), $0.60
+18:05  ci         Aryan7098/client_js@baf46d2: watching runs 51333552659, 51333552410
+18:08  crew       Discord failed (error) while reading the channel: the shift goes on, trying again in 20 s
+18:09  ci         Aryan7098/client_js@baf46d2: re-polling saved runs 51333552659, 51333552410
+18:09  ci         Aryan7098/client_js@baf46d2: re-polling saved runs 51333552659, 51333552410
+18:09  night      client_js#841@25a344b deferred: workflow failed: recheck_ci: fetch failed, trying again at the next watch (1 of 3)
+18:09  night      client_js#840@75d442e deferred: workflow failed: prep: git fetch --prune origin failed (exit 128): fatal: unable to access 'https://github.com/Aryan7098/client_js.git/': Could not resolve host: github.com, trying again at the next watch (1 of 3)
+18:14  crew       Discord is reachable again
+18:19  night      heartbeat: 37 jobs done, 0 waiting on a gate, Tirion 5/60
+18:29  night      heartbeat: 37 jobs done, 0 waiting on a gate, Tirion 5/60
+18:39  night      heartbeat: 37 jobs done, 0 waiting on a gate, Tirion 5/60
+18:39  scout      client_js#852 @eslint/js 9.39.5 → 10.0.1, red since 2026-09-08
+18:39  scout      client_js#841 typescript 5.9.3 → 7.0.2, red since 2026-09-01
+18:39  scout      client_js#840 nock 13.5.6 → 14.0.17, red since 2026-09-01
+18:39  scout      client_js: 3 red bot PRs queued
+18:39  prep       client_js: reusing the clone, fetched origin
+18:39  prep       client_js#841: reusing night-shift/pr-841 at baf46d2
+18:39  prep       client_js: reusing draft PR #4 for night-shift/pr-841
+18:39  ci         Aryan7098/client_js@baf46d2: watching runs 51333552659, 51333552410
+18:39  ci         Aryan7098/client_js@baf46d2: 2 cancelled of 14 jobs (Test on Node.js v24.x and OS macOS-latest, Test on Node.js v26.x and OS macOS-latest)
+18:39  ci         Aryan7098/client_js: could not read the log of job 158586610661 (404)
+18:39  triage     client_js#841@baf46d2 ci-cancelled: GitHub cancelled the CI jobs (no runner)
+18:39  ci         Aryan7098/client_js: re-running the failed jobs of run 51333552659 (after attempt 1)
+18:39  ci         Aryan7098/client_js@baf46d2: re-polling saved runs 51333552659, 51333552410
+18:55  ci         Aryan7098/client_js@baf46d2: 1 cancelled of 14 jobs (Test on Node.js v24.x and OS macOS-latest)
+18:55  ci         Aryan7098/client_js: could not read the log of job 158609300825 (404)
+18:55  triage     client_js#841@baf46d2 ci-cancelled: GitHub cancelled the CI jobs (no runner)
+18:55  night      client_js#841@25a344b ci-cancelled: GitHub cancelled the CI jobs (no runner)
+18:55  reporter   🎯 Omega's score: 1 of 1 ready result has full proof; 2 of 4 jobs ended with a real test answer. (runs/2026-12-23/eval.json)
+18:55  reporter   morning report for 2026-12-23: model unavailable (no Omega model provider is configured for the Reporter; numbers and the plain template were computed in code), using the plain template
+18:55  reporter   wrote runs/2026-12-23/morning-report.md and morning-report.html (template)
+18:55  reporter   published the morning report; waiting for https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-23/morning-report.html (every 5 s, at most 2 min)
+18:55  reporter   the report page is live: https://aryan7098.github.io/upgrade-night-crew/runs/2026-12-23/morning-report.html
+18:55  night      shift ended
+18:55  crew       shift crew-1585242623273341080 ended, the report goes to Discord next
+18:56  crew       posted the morning report to Discord (770 characters)
+20:47  crew       Discord is not reachable while reading the channel: the shift goes on, trying again in 20 s
+20:48  crew       Discord is reachable again
+20:53  crew       Discord is not reachable while reading the channel: the shift goes on, trying again in 20 s
+21:01  crew       Discord is reachable again

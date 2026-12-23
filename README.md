@@ -46,6 +46,16 @@ The report was rebuilt from the same saved data after the report format was impr
 
 <a href="runs/2026-12-22/rebuilt/morning-report.md"><img src="docs/morning-report.png" width="600" alt="The morning report of the 22 December 2026 night shift"></a>
 
+### We pulled the plug on it
+
+On 23 December, a short daytime run (15:58 to 18:55, two repos, $1.85) was stopped on purpose with Ctrl+C at 16:08 and started again at 16:23. It went on from step 2 of 7: `picked up again from step 2 of 7 (mercurius-federation#base@2026-12-23): wait_ci`.
+
+- **Ready:** 1 upgrade. Tirion fixed `@eslint/js` 9 to 10 in client_js in 2 attempts, in `lib/cluster.js` and `lib/worker.js`: [client_js PR 3](https://github.com/Aryan7098/client_js/pull/3).
+- **Beat us:** TypeScript 7 in client_js (GitHub cancelled a macOS job), and mercurius-federation, whose macOS jobs GitHub cancelled too. A third upgrade, nock, was queued but not finished.
+- **A bug this run found:** at 15:58 the log says `all 1 jobs passed` for client_js. That was too early: GitHub had not listed the re-run's jobs yet. Tirion fixed it before the 16:23 restart.
+
+[Log](runs/2026-12-23/night.log), [Omega trace](runs/2026-12-23/trace.jsonl), [report](runs/2026-12-23/morning-report.md).
+
 ## One fix, start to finish
 
 Dependabot's upgrade of chai from 4.5.0 to 6.3.0 in passport-saml was red: chai 6 is ESM-only, so the CommonJS tests couldn't load it on Node 18. During the 22 December shift, in the early hours of 23 December, the crew took it from red to ready in 4 minutes, with no human involved:
@@ -217,13 +227,13 @@ Crew posts when the shift starts, one line per PR that is ready or needs a human
 - If SonarQube never analyses a PR, the job stays "waiting" in the report.
 - The morning report uses a plain template; no model writes its text.
 - SonarQube passed every change that reached it on the 22 December night, so sending its issues back to Tirion did not happen in that run.
-- There is no trace for the 22 December night, because tracing was added later.
+- There is no trace for the 22 December night, because tracing was added later. The 23 December daytime run has [one](runs/2026-12-23/trace.jsonl).
 - Whether the crew's memory makes later fixes better has not been measured.
 
 ## Tools used
 
 - **Tirion**: wrote all of the code, and is the crew's Fixer and Reviewer. How it was built: [docs/build-journal.md](docs/build-journal.md).
-- **Claude Code**: planning, prompts, review and debugging, six commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, and the video link), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
+- **Claude Code**: planning, prompts, review and debugging, seven commits (two checklist updates, the night log, one commit of Tirion's changes, the new report picture, the video link, and the 23 December run), a correction to one upstream pull request, the README's report picture, the design sample for the report page, and the demo video.
 - **Omega** (`@future-agi/omega-core`, `@future-agi/omega-memory`): the workflow and its checkpoints, running Tirion as a subagent (the Fixer and the Reviewer), the Discord connector with its approval gate for posts, and the crew's memory of fixes and lessons.
 - **Omega SDK** (`@future-agi/omega-sdk`): `evaluate()` scores every night with four checks (full proof, a real test answer, an explanation, within the attempt limit) into `eval.json`; `traced()` and `withTraceSink()` write each shift's job and step spans to `trace.jsonl`.
 - **SonarQube Cloud**: quality gates on the target forks' PRs.

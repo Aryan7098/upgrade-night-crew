@@ -1,0 +1,123 @@
+{
+  "night": "2026-12-23",
+  "folder": "2026-12-23",
+  "attemptLimit": 3,
+  "jobs": [
+    {
+      "id": "client_js#base@2026-12-23",
+      "kind": "base",
+      "status": "healthy",
+      "ready": false,
+      "reason": "the base CI passes as it is",
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "b2c4e2211a01afb101dcabd2e02fbcd84b77c809",
+      "ci": {
+        "conclusion": "success",
+        "sha": "b2c4e2211a01afb101dcabd2e02fbcd84b77c809",
+        "jobs": {
+          "passed": 1,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 1
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "mercurius-federation#base@2026-12-23",
+      "kind": "base",
+      "status": "ci-cancelled",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 0,
+      "tirionChanged": false,
+      "headSha": "df37c1b5a239f6eae53361c228b4953aebea5651",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "df37c1b5a239f6eae53361c228b4953aebea5651",
+        "jobs": {
+          "passed": 11,
+          "failed": 0,
+          "cancelled": 3,
+          "total": 14
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 0
+    },
+    {
+      "id": "client_js#852@89606d4",
+      "kind": "upgrade",
+      "status": "passed",
+      "ready": true,
+      "reason": null,
+      "attempts": 2,
+      "tirionChanged": true,
+      "headSha": "d18b1a6a14154d9348e17946fff6b719ff378fc8",
+      "ci": {
+        "conclusion": "success",
+        "sha": "d18b1a6a14154d9348e17946fff6b719ff378fc8",
+        "jobs": {
+          "passed": 14,
+          "failed": 0,
+          "cancelled": 0,
+          "total": 14
+        }
+      },
+      "review": {
+        "status": "approved",
+        "sha": "d18b1a6a14154d9348e17946fff6b719ff378fc8"
+      },
+      "gate": {
+        "status": "passed",
+        "sha": "d18b1a6a14154d9348e17946fff6b719ff378fc8"
+      },
+      "costUsd": 0.74
+    },
+    {
+      "id": "client_js#841@25a344b",
+      "kind": "upgrade",
+      "status": "ci-cancelled",
+      "ready": false,
+      "reason": "ended with cancelled CI jobs, no test failed",
+      "attempts": 3,
+      "tirionChanged": true,
+      "headSha": "baf46d252ec587049e2b8c0221c75d83f90f3f9f",
+      "ci": {
+        "conclusion": "failure",
+        "sha": "baf46d252ec587049e2b8c0221c75d83f90f3f9f",
+        "jobs": {
+          "passed": 13,
+          "failed": 0,
+          "cancelled": 1,
+          "total": 14
+        }
+      },
+      "review": {
+        "status": null,
+        "sha": null
+      },
+      "gate": {
+        "status": null,
+        "sha": null
+      },
+      "costUsd": 1.11
+    }
+  ]
+}
